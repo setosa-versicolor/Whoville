@@ -226,6 +226,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(mainStreetDressing(L, colliders));
   world.add(whimsyDressing(L, colliders));
   world.add(caveMouth(L));
+  world.add(townProps(L, colliders, animated));
   {
     const lamp = curlyLamp(), sb = [], sg = [], sz = L.levelById.summit.z;
     for (let k = 0; k < 9; k++) {
@@ -553,7 +554,7 @@ const pick = (r, a) => a[Math.floor(r() * a.length)];
 // A low iron fence along the top of each retaining wall where the drop is real, open at
 // stair tops and Zig-Zag arrivals, with a lantern on every eighth post.
 function wallFences(L) {
-  const body = [], glow = [];
+  const body = [], glow = [], fairy = [];
   const IRON = '#2d2d2d';
   const gaps = [];   // [level id, angle, half-width in metres] where the fence must stay open
   for (const st of L.stairPaths) {
@@ -577,7 +578,9 @@ function wallFences(L) {
           body.push(rail);
         }
       }
-      if (n++ % 8 === 0) {
+      // Coloured fairy lights along the top rail, so the hill twinkles from afar at night.
+      if (prev) for (let q = 1; q <= 2; q++) { const u = q / 3; fairy.push([prev[0] + (x - prev[0]) * u, prev[1] + (y - prev[1]) * u, prev[2] + (z - prev[2]) * u + 0.98]); }
+      if (n++ % 5 === 0) {
         const lan = new THREE.SphereGeometry(0.17, 8, 6); lan.scale(1, 1.3, 1); lan.translate(x, z + 1.22, -y);
         glow.push(clean(tint(lan, '#ffd27a')));
         const cap = new THREE.ConeGeometry(0.2, 0.22, 6); cap.translate(x, z + 1.5, -y);
@@ -589,6 +592,10 @@ function wallFences(L) {
   const g = new THREE.Group();
   if (body.length) g.add(new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })));
   if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshBasicMaterial(), fairy.length);
+  const BULB = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'], mm = new THREE.Matrix4();
+  fairy.forEach(([x, y, z], i) => { bulbs.setMatrixAt(i, mm.makeTranslation(x, z, -y)); bulbs.setColorAt(i, new THREE.Color(BULB[i % 6])); });
+  g.add(bulbs);
   return g;
 }
 
@@ -645,6 +652,145 @@ function reindeerField(L, colliders, animated) {
   }
   // Graze: heads dip to the snow and lift to look around.
   animated.push((t) => { for (const h of herd) { const u = Math.sin(t * h.speed * 2 * Math.PI + h.phase); h.neck.rotation.z = u > 0 ? -0.9 * Math.min(1, u * 3) : 0.05 * Math.sin(t * 2 + h.phase); h.neck.rotation.y = u < 0 ? 0.4 * Math.sin(t * 0.7 + h.phase) : 0; } });
+  return g;
+}
+
+// Props that make places feel lived in: the summit balcony and plaza furniture, the Town
+// Square's stalls and light strings, and a snowman and signpost at each terrace meeting point.
+function signTexture(text) {
+  return canvasTexture(512, 160, (c, w, h) => {
+    c.fillStyle = '#6b4426'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#3f2615'; c.lineWidth = 10; c.strokeRect(5, 5, w - 10, h - 10);
+    c.fillStyle = '#fff3c4'; c.font = 'bold 56px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, w / 2, h / 2 + 3);
+  });
+}
+function snowman(r) {
+  const out = [];
+  [[0.75, 0.75], [0.55, 1.95], [0.38, 2.75]].forEach(([rad, y]) => { const b = new THREE.SphereGeometry(rad, 14, 10); b.translate(0, y, 0); out.push(clean(tint(b, '#ffffff'))); });
+  const nose = new THREE.ConeGeometry(0.07, 0.4, 8); nose.rotateZ(-Math.PI / 2); nose.translate(0.52, 2.75, 0); out.push(clean(tint(nose, '#f08a24')));
+  for (const s of [-1, 1]) { const e = new THREE.SphereGeometry(0.05, 6, 5); e.translate(0.33, 2.88, s * 0.13); out.push(clean(tint(e, '#222'))); }
+  for (let k = 0; k < 3; k++) { const bt = new THREE.SphereGeometry(0.06, 6, 5); bt.translate(0.53, 1.75 + k * 0.25, 0); out.push(clean(tint(bt, '#222'))); }
+  const scarf = new THREE.TorusGeometry(0.4, 0.09, 6, 16); scarf.rotateX(Math.PI / 2); scarf.translate(0, 2.42, 0);
+  out.push(clean(tint(scarf, ['#d62828', '#3fa7a0', '#f2c14e'][Math.floor(r() * 3)])));
+  const brim = new THREE.CylinderGeometry(0.42, 0.42, 0.05, 14); brim.translate(0, 3.08, 0); out.push(clean(tint(brim, '#2d2d2d')));
+  const crown = new THREE.CylinderGeometry(0.26, 0.28, 0.5, 14); crown.rotateZ(0.15); crown.translate(0.03, 3.35, 0); out.push(clean(tint(crown, '#2d2d2d')));
+  for (const s of [-1, 1]) out.push(sweep([new THREE.Vector3(0, 2.0, s * 0.45), new THREE.Vector3(0.1, 2.3, s * 0.95), new THREE.Vector3(0.05, 2.55, s * 1.25)], 0.035, '#5b3d27', { radial: 4, tubular: 6 }));
+  return out;
+}
+function bench() {
+  const out = [];
+  const seat = new THREE.BoxGeometry(0.55, 0.1, 2.0); seat.translate(0, 0.5, 0); out.push(clean(tint(seat, '#7a4b2a')));
+  const back = new THREE.BoxGeometry(0.1, 0.55, 2.0); back.translate(-0.28, 0.85, 0); out.push(clean(tint(back, '#7a4b2a')));
+  for (const z of [-0.85, 0.85]) { const leg = new THREE.BoxGeometry(0.5, 0.5, 0.08); leg.translate(0, 0.25, z); out.push(clean(tint(leg, '#2d2d2d'))); }
+  const sn = new THREE.BoxGeometry(0.5, 0.08, 1.9); sn.translate(0, 0.59, 0); out.push(clean(tint(sn, '#ffffff')));
+  return out;
+}
+function stall(r) {
+  const out = [], c = ['#c8423a', '#2f5e8c', '#3fa7a0', '#d9a441'][Math.floor(r() * 4)];
+  const base = new THREE.BoxGeometry(2.2, 1.0, 3.0); base.translate(0, 0.5, 0); out.push(clean(tint(base, '#9a6b47')));
+  const goods = new THREE.BoxGeometry(1.8, 0.25, 2.6); goods.translate(0.1, 1.12, 0); out.push(clean(tint(goods, ['#f4c542', '#e2504f', '#8cc152'][Math.floor(r() * 3)])));
+  for (const [x, z] of [[-1, -1.4], [-1, 1.4], [1, -1.4], [1, 1.4]]) { const p = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5); p.translate(x, 1.3, z); out.push(clean(tint(p, '#5b3d27'))); }
+  for (let k = 0; k < 6; k++) { const st = new THREE.BoxGeometry(2.6, 0.08, 0.55); st.rotateZ(0.3); st.translate(0.1, 2.75, -1.4 + 0.28 + k * 0.5); out.push(clean(tint(st, k % 2 ? '#fff6ea' : c))); }
+  const sn = new THREE.BoxGeometry(2.4, 0.12, 3.0); sn.rotateZ(0.3); sn.translate(0.1, 2.88, 0); out.push(clean(tint(sn, '#ffffff')));
+  return out;
+}
+function townProps(L, colliders, animated) {
+  const body = [], glow = [], signs = [];
+  const r = rng('props');
+  const put = (geoms, x, y, z, face, list = body) => {
+    const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), face), new THREE.Vector3(1, 1, 1));
+    for (const g of geoms) list.push(g.clone().applyMatrix4(m));
+  };
+  const BULB = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'];
+
+  // --- Summit viewing balcony: a stone deck on curly brackets with a railing and a telescope.
+  const B = L.balcony, ca = Math.cos(B.a), sa = Math.sin(B.a);
+  const at = (u, v) => [u * ca - v * sa, u * sa + v * ca];
+  const len = B.r1 - B.r0, [mx, my] = at((B.r0 + B.r1) / 2, 0);
+  const deck = new THREE.BoxGeometry(len, 0.5, B.half * 2); deck.translate(0, -0.25, 0);
+  put([clean(tint(deck, '#cfc6bd'))], mx, my, B.z, B.a);
+  const snowDeck = new THREE.BoxGeometry(len - 0.2, 0.06, B.half * 2 - 0.2); put([clean(tint(snowDeck, '#ffffff'))], mx, my, B.z + 0.03, B.a);
+  for (const v of [-B.half + 0.2, B.half - 0.2]) {
+    const pts = [at(B.r0 + 1, v), at(B.r1 - 0.2, v)];
+    body.push(sweep(pts.map(([x, y]) => V(x, y, B.z + 1.05)), 0.07, '#2d2d2d', { radial: 5, tubular: 2 }));
+    for (let u = B.r0 + 1; u <= B.r1 - 0.1; u += 1.2) { const [x, y] = at(u, v); const p = new THREE.CylinderGeometry(0.05, 0.05, 1.05, 5); p.translate(x, B.z + 0.52, -y); body.push(clean(tint(p, '#2d2d2d'))); }
+  }
+  { const pts = [at(B.r1 - 0.2, -B.half + 0.2), at(B.r1 - 0.2, B.half - 0.2)]; body.push(sweep(pts.map(([x, y]) => V(x, y, B.z + 1.05)), 0.07, '#2d2d2d', { radial: 5, tubular: 2 })); }
+  for (const t of [0.25, 0.6, 0.9]) { // curly brackets under the deck
+    const u = B.r0 + len * t;
+    for (const v of [-B.half + 0.4, B.half - 0.4]) {
+      const [x0, y0] = at(B.r0 - 0.5, v), [x1, y1] = at(u, v);
+      body.push(sweep([V(x1, y1, B.z - 0.5), V((x0 + x1) / 2, (y0 + y1) / 2, B.z - 2.2), V(x0, y0, B.z - 4.5)], 0.18, '#8d8f98', { radial: 6, tubular: 10 }));
+    }
+  }
+  { // telescope on a tripod, pointing down at the town
+    const [tx, ty] = at(B.r1 - 1.4, 0.8), tel = [];
+    for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2, leg = new THREE.CylinderGeometry(0.04, 0.04, 1.4, 4); leg.rotateZ(0.25); leg.rotateY(a); leg.translate(Math.cos(a) * 0.18, 0.65, Math.sin(a) * 0.18); tel.push(clean(tint(leg, '#5b3d27'))); }
+    const tube = new THREE.CylinderGeometry(0.12, 0.18, 1.5, 10); tube.rotateZ(Math.PI / 2 - 0.35); tube.translate(0.2, 1.45, 0); tel.push(clean(tint(tube, '#c9a227')));
+    put(tel, tx, ty, B.z, B.a);
+    colliders.push({ x: tx, y: ty, r: 0.5, zMin: B.z - 1, zMax: B.z + 2 });
+  }
+  { const [lx, ly] = at(B.r1 - 0.25, 0); const lan = new THREE.SphereGeometry(0.25, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lx, B.z + 1.5, -ly); glow.push(clean(tint(lan, '#ffd27a'))); LAMP_POOLS.push(at(B.r1 - 2, 0)); }
+
+  // --- Summit plaza: benches facing out, a snowman, and a little decorated fir.
+  const sz = L.levelById.summit.z;
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + 0.55, rr = 20;
+    put(bench(), rr * Math.cos(a), rr * Math.sin(a), sz, a + Math.PI);
+    colliders.push({ x: rr * Math.cos(a), y: rr * Math.sin(a), r: 1.0, zMin: sz - 1, zMax: sz + 1.2 });
+  }
+  put(snowman(r), 24 * Math.cos(-1.2), 24 * Math.sin(-1.2), sz, 0.3);
+  colliders.push({ x: 24 * Math.cos(-1.2), y: 24 * Math.sin(-1.2), r: 0.8, zMin: sz - 1, zMax: sz + 3.5 });
+  { const fx = 21 * Math.cos(2.1), fy = 21 * Math.sin(2.1), fir = [];
+    [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y]) => { const c = new THREE.ConeGeometry(rad, h, 8); c.translate(0, y + h / 2, 0); fir.push(clean(tint(c, '#2f7d46'))); });
+    put(fir, fx, fy, sz, 0);
+    for (let k = 0; k < 18; k++) { const t = r(), h = 0.5 + t * 2.6, rad = 1.3 * (1 - t * 0.75) + 0.05, a = r() * 6.28; const b = new THREE.OctahedronGeometry(0.09); b.translate(fx + Math.cos(a) * rad, sz + h, -(fy + Math.sin(a) * rad)); glow.push(clean(tint(b, BULB[k % 6]))); }
+    colliders.push({ x: fx, y: fy, r: 1.2, zMin: sz - 1, zMax: sz + 4 });
+  }
+
+  // --- Town Square: benches round the tree, market stalls, and strings of lights from the tree.
+  const [qx, qy] = L.square.pos, QR = L.square.radius;
+  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + 0.2, rr = 17; put(bench(), qx + rr * Math.cos(a), qy + rr * Math.sin(a), 0, a + Math.PI); colliders.push({ x: qx + rr * Math.cos(a), y: qy + rr * Math.sin(a), r: 1.0, zMin: -1, zMax: 1.2 }); }
+  for (let k = 0; k < 6; k++) {
+    const a = Math.PI * 0.35 + (k / 5) * Math.PI * 1.3, rr = QR - 9, x = qx + rr * Math.cos(a), y = qy + rr * Math.sin(a);
+    put(stall(r), x, y, 0, a + Math.PI);
+    colliders.push({ x, y, r: 1.7, zMin: -1, zMax: 3 });
+  }
+  put(snowman(r), qx + 26, qy - 14, 0, Math.PI);
+  colliders.push({ x: qx + 26, y: qy - 14, r: 0.8, zMin: -1, zMax: 3.5 });
+  const top = V(qx, qy, 33.5), strands = 10;
+  for (let k = 0; k < strands; k++) {
+    const a = (k / strands) * Math.PI * 2 + 0.1, rr = QR - 3, px = qx + rr * Math.cos(a), py = qy + rr * Math.sin(a);
+    const pole = new THREE.CylinderGeometry(0.1, 0.14, 8, 6); pole.translate(px, 4, -py); body.push(clean(tint(pole, '#2d3a2e')));
+    colliders.push({ x: px, y: py, r: 0.3, zMin: -1, zMax: 8 });
+    const end = V(px, py, 7.8), mid = top.clone().lerp(end, 0.5); mid.y -= 4;
+    const curve = new THREE.QuadraticBezierCurve3(top, mid, end);
+    body.push(clean(tint(new THREE.TubeGeometry(curve, 24, 0.03, 3), '#222')));
+    for (let q = 1; q < 22; q++) { const p = curve.getPoint(q / 22); const b = new THREE.OctahedronGeometry(0.13); b.translate(p.x, p.y - 0.12, p.z); glow.push(clean(tint(b, BULB[(q + k) % 6]))); }
+  }
+
+  // --- Meeting points: a snowman and a signpost pointing up to the next terrace.
+  const names = Object.fromEntries(L.town.streets.map((st) => [st.id, st.name]));
+  for (const m of L.merges) {
+    const lo = m.lo, rr = lo.R + 7.5;
+    for (const [da, what] of [[-1, 'sign'], [1, 'snowman']]) {
+      const a = m.a + (da * 9) / rr, x = rr * Math.cos(a), y = rr * Math.sin(a), z = lo.zAt(a);
+      if (what === 'snowman') { put(snowman(r), x, y, z, a + Math.PI); colliders.push({ x, y, r: 0.8, zMin: z - 1, zMax: z + 3.5 }); continue; }
+      const post = new THREE.CylinderGeometry(0.09, 0.11, 3.2, 6); post.translate(x, z + 1.6, -y); body.push(clean(tint(post, '#5b3d27')));
+      colliders.push({ x, y, r: 0.3, zMin: z - 1, zMax: z + 3 });
+      signs.push({ text: `↑ ${names[m.hi.id] ?? 'Summit'}`, x, y, z: z + 2.5, face: m.a + (da * Math.PI) / 2 });
+    }
+  }
+  const g = new THREE.Group();
+  const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  bm.castShadow = true; bm.receiveShadow = true;
+  g.add(bm, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  for (const sg of signs) {
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshStandardMaterial({ map: signTexture(sg.text), side: THREE.DoubleSide, roughness: 0.9 }));
+    board.position.copy(V(sg.x, sg.y, sg.z)); board.rotation.y = sg.face; g.add(board);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.15, 0.25), SNOW); cap.position.copy(V(sg.x, sg.y, sg.z + 0.45)); cap.rotation.y = sg.face; g.add(cap);
+  }
   return g;
 }
 

@@ -4,6 +4,7 @@ import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
+import { chimneySmoke } from './smoke.js';
 
 // Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
 
@@ -141,10 +142,11 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
     h.height = parts.height;
     setCap(h, parts.cap, place);
+    if (parts.smoke) smokeTops.push(parts.smoke.clone().applyMatrix4(place));
   };
 
   // Lot buildings: pick a prototype and record an instance.
-  const protos = new Map();
+  const protos = new Map(), smokeTops = [];
   const addLot = (b, kind) => {
     const wc = nearest(W_CLASSES, b.w), dc = nearest(D_CLASSES, b.d), v = hashStr(b.id) % VARIANTS;
     const key = `${kind}-${wc}-${dc}-${v}`;
@@ -156,6 +158,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     p.list.push({ b, mtx, sx, sz, tint: new THREE.Color().setHSL(r(), 0.35, 0.86 + r() * 0.1), near: false });
     b.height = p.parts.height;
     setCap(b, p.parts.cap, mtx, Math.max(sx, sz));
+    if (p.parts.smoke) smokeTops.push(p.parts.smoke.clone().applyMatrix4(mtx));
   };
 
   L.houses.forEach((h, i) => {
@@ -265,10 +268,13 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     cards.geometry.instanceCount = far;
     for (const k of ['aPos', 'aInfo', 'aTile', 'aTint', 'aFade']) A[k].needsUpdate = true;
   }
+  const smoke = chimneySmoke(smokeTops, { perChimney: lite ? 2 : 3 });
+  group.add(smoke.mesh);
   group.userData.prototypes = protos.size;
   return {
     group,
     updateLOD,
+    smoke,
     atlas,
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards.geometry.instanceCount, total: all.length }),
     setNight(on) {

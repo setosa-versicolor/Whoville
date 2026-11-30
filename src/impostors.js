@@ -70,7 +70,7 @@ void main() {
   float lit = smoothstep(0.68, 0.9, c.a);          // lit windows
   float white = smoothstep(0.75, 0.95, min(c.r, min(c.g, c.b)));
   vec3 base = c.rgb * mix(vTint, vec3(1.0), white);
-  vec3 col = mix(base * uLight, c.rgb * 1.15, lit);
+  vec3 col = mix(base * uLight, c.rgb * 1.6, lit);
   col = mix(col, uHazeColor, uHaze);              // a touch of distance haze
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

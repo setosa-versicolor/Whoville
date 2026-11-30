@@ -192,6 +192,7 @@ function whereAmI() {
   const { x, y, z } = player.pos;
   const r = Math.hypot(x, y);
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
+  if (L.onBalcony(x, y)) return 'Summit balcony';
   if (L.onBridge(x, y)) return 'North Bridge';
   const lv = L.levelAt(r);
   if (lv) {
@@ -271,6 +272,7 @@ function frame() {
   player.update(dt);
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   houses.updateLOD(camera, t);
+  houses.smoke.update(t, wind, mode === 'night');
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;

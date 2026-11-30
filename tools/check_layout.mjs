@@ -63,6 +63,13 @@ for (let i = 0; i < L.stairPaths.length; i++) for (let j = i + 1; j < L.stairPat
     if (b) { check(false, `${b.id} blocks the Zig-Zag ${rp.lo.id}-${rp.hi.id}`); break; }
   }
 }
+// Nothing on the trail from Crumpit, and nothing under the summit balcony.
+for (const b of [...L.houses, ...L.fillers]) {
+  if (b.id === 'bricklebaum') continue;
+  const r = (b.w ? Math.max(b.w, b.d) : b.size) / 2;
+  check(!L.nearTrail(b.x, b.y, r + 2), `${b.id} stands on the Crumpit trail`);
+  check(!L.underBalcony(b.x, b.y, r) || b.street === 'summit', `${b.id} is under the summit balcony`);
+}
 console.log(`stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral), merges: ${L.merges.length}`);
 // Row streets: no two lots (homes or shops) may overlap.
 const lots = [...L.houses.filter((h) => h.w), ...L.fillers];

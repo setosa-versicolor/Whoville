@@ -377,7 +377,8 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   else if (!shop && extra < 0.6 && main.H > 6.5 && main.y0 === 0 && main.halfW(0) > 2) frontStair(out, r, main, { rise: 3.2, dir: doorZ > main.midZ(0) ? -1 : 1, trim: s.trim });
   if (r() < 0.25 && !mainRoof.alongZ) cupola(out, r, mainRoof, { wall: pick(r, WALLS), trim: s.trim });
   if (!mainRoof.alongZ) window(out, r, { x: mainRoof.gableX + 0.02, y: main.topY + 0.85, z: mainRoof.tz, w: 0.7, h: 0.7, kind: r() < 0.6 ? 'porthole' : s.window, trim: s.trim });
-  chimney(out, r, { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) });
+  const chim = { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) };
+  chimney(out, r, chim);
 
   // A stone foundation reaching underground, so the building sits on sloping streets.
   for (let k = 0; k < 9; k++) {
@@ -386,5 +387,5 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     out.body.push(clean(tint(course, c.getStyle())));
   }
   const cap = { lx: mainRoof.tx, lz: mainRoof.tz, base: main.topY, top: mainRoof.top, r: mainRoof.across + 0.3 };
-  return { ...out, cap, height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
+  return { ...out, cap, smoke: new THREE.Vector3(chim.x, chim.yTop + 0.7, chim.z), height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
 }

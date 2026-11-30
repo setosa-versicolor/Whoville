@@ -137,6 +137,7 @@ export function buildLayout(town) {
       }
     }
     stairHeights(x, y, (z) => out.push(z));
+    if (L.onBalcony(x, y)) out.push(balc.z);
     if (L.onBridge(x, y)) out.push(0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
     return out;
   };
@@ -191,6 +192,13 @@ export function buildLayout(town) {
   L.nearStair = (x, y, d) => stairPaths.some((st) => x > st.box[0] - d && x < st.box[2] + d && y > st.box[1] - d && y < st.box[3] + d
     && st.pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < d + st.w / 2));
 
+  // A viewing balcony jutting out from the summit plaza, so you can look down over the town.
+  const balc = { a: (shape.balcony_deg ?? -40) * DEG, r0: levelById.summit.outer - 2, r1: levelById.summit.outer + 10, half: 3, z: levelById.summit.z };
+  L.balcony = balc;
+  const balcLocal = (x, y) => [x * Math.cos(balc.a) + y * Math.sin(balc.a), -x * Math.sin(balc.a) + y * Math.cos(balc.a)];
+  L.onBalcony = (x, y) => { const [u, v] = balcLocal(x, y); return u > balc.r0 && u < balc.r1 && Math.abs(v) < balc.half; };
+  L.underBalcony = (x, y, pad) => { const [u, v] = balcLocal(x, y); return u > balc.r0 - pad && u < balc.r1 + pad && Math.abs(v) < balc.half + pad; };
+
   // Highest walkable surface (no allocation; used per-vertex by the snow layer).
   L.topSurface = (x, y) => {
     let best = L.terrainHeight(x, y);
@@ -205,6 +213,7 @@ export function buildLayout(town) {
         best = Math.max(best, rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
       }
       stairHeights(x, y, (z) => { if (z > best) best = z; });
+      if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
     }
     if (L.onBridge(x, y)) best = Math.max(best, 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
     return best;
@@ -252,7 +261,7 @@ function placeHouses(L) {
       const valid = (a) => !L.ramps.some((rp) => L.angleIn(a, rp.a1 - 0.25, rp.a1 + 0.25) && rp.hi.id === 'summit')
         && !L.nearStair(r * Math.cos(a), r * Math.sin(a), 6)
         && !(a > Math.PI * 0.66 || a < -Math.PI * 0.66); // colonnade on the west side
-      for (const a of spread(valid, n, r)) add('summit', r * Math.cos(a), r * Math.sin(a), lv.z, a, 7.5);
+      for (const a of spread(valid, n, r)) { add('summit', r * Math.cos(a), r * Math.sin(a), lv.z, a, 7.5); Object.assign(houses.at(-1), { w: 6.6, d: 6 }); }
       continue;
     }
     if (L.town.terraces?.row) continue;     // terraces are row streets: placed below with lots
@@ -286,7 +295,17 @@ function placeHouses(L) {
   // the street's homes are spread evenly among them and the rest become shops (L.fillers).
   // Other streets keep a few detached houses spaced along them.
   const avoid = [L.landmarks.who_foods, L.landmarks.bricklebaum].filter(Boolean);
+  const trail = L.cave.trail.map((p) => [p[0], p[1]]);
+  L.nearTrail = (x, y, d) => {
+    for (let i = 1; i < trail.length; i++) {
+      const [ax, ay] = trail[i - 1], [bx, by] = trail[i], dx = bx - ax, dy = by - ay;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < d) return true;
+    }
+    return false;
+  };
   const blocked = (hx, hy, s, pad = 0) =>
+    L.nearTrail(hx, hy, 6 + pad) ||
     avoid.some((l) => Math.hypot(hx - l.pos[0], hy - l.pos[1]) < 14 + pad) ||
     Math.hypot(hx - L.square.pos[0], hy - L.square.pos[1]) < L.square.radius + 6 + pad ||
     Math.hypot(hx, hy) < L.hillRadius + 4 + pad ||
@@ -354,6 +373,7 @@ function placeHouses(L) {
           const ok = (() => {
             if (lv.mergeAt(mid) > 0.3) return false;
             if (L.nearStair(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
+            if (L.underBalcony(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
             // Keep the whole Zig-Zag leg clear, plus a margin at both ends (legs run either way round).
             if (side < 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(mid, Math.min(rp.a0, rp.a1) - (w / 2 + 8) / rc, Math.max(rp.a0, rp.a1) + (w / 2 + 8) / rc))) return false;
             if (side > 0 && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(mid, rp.a1) < 10 / rc)) return false;
