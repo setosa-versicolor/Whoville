@@ -1,0 +1,335 @@
+{
+  "version": "0.1",
+  "spec": "docs/layout-spec.md",
+  "units": "meters",
+  "origin": "base of giant tree; +x east, +y north, z up",
+  "total_houses": 223,
+  "heist": {
+    "darkness_hours": 7,
+    "real_minutes": 21,
+    "final_house": "cindy_lou"
+  },
+  "streets": [
+    {
+      "id": "oak",
+      "name": "Oak Street",
+      "type": "cul-de-sac",
+      "path": [
+        [
+          0,
+          380
+        ],
+        [
+          60,
+          420
+        ],
+        [
+          90,
+          460
+        ]
+      ],
+      "houses": 6,
+      "sides": "both",
+      "canon": true,
+      "notes": "Max's first scouting tally (F3)"
+    },
+    {
+      "id": "north",
+      "name": "North Road",
+      "type": "spoke",
+      "bearing_deg_from_east": 90,
+      "path": [
+        [
+          0,
+          90
+        ],
+        [
+          0,
+          470
+        ]
+      ],
+      "houses": 5,
+      "sides": "both",
+      "notes": "Bricklebaum's house is the last before the trailhead"
+    },
+    {
+      "id": "maple",
+      "name": "Maple Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": 0,
+      "path": [
+        [
+          90,
+          0
+        ],
+        [
+          400,
+          0
+        ]
+      ],
+      "houses": 7,
+      "sides": "both"
+    },
+    {
+      "id": "spruce",
+      "name": "Spruce Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": 45,
+      "path": [
+        [
+          64,
+          64
+        ],
+        [
+          283,
+          283
+        ]
+      ],
+      "houses": 8,
+      "sides": "both"
+    },
+    {
+      "id": "holly",
+      "name": "Holly Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": 135,
+      "path": [
+        [
+          -64,
+          64
+        ],
+        [
+          -283,
+          283
+        ]
+      ],
+      "houses": 7,
+      "sides": "both",
+      "notes": "Leads on to Lookout Hill"
+    },
+    {
+      "id": "elm",
+      "name": "Elm Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": 180,
+      "path": [
+        [
+          -90,
+          0
+        ],
+        [
+          -400,
+          0
+        ]
+      ],
+      "houses": 7,
+      "sides": "both"
+    },
+    {
+      "id": "fir",
+      "name": "Fir Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": -135,
+      "path": [
+        [
+          -64,
+          -64
+        ],
+        [
+          -283,
+          -283
+        ]
+      ],
+      "houses": 8,
+      "sides": "both"
+    },
+    {
+      "id": "pine",
+      "name": "Pine Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": -90,
+      "path": [
+        [
+          0,
+          -90
+        ],
+        [
+          0,
+          -400
+        ]
+      ],
+      "houses": 7,
+      "sides": "both"
+    },
+    {
+      "id": "birch",
+      "name": "Birch Lane",
+      "type": "spoke",
+      "bearing_deg_from_east": -45,
+      "path": [
+        [
+          64,
+          -64
+        ],
+        [
+          283,
+          -283
+        ]
+      ],
+      "houses": 8,
+      "sides": "both",
+      "notes": "Leads on to Reindeer Field"
+    },
+    {
+      "id": "inner",
+      "name": "Inner Loop",
+      "type": "ring",
+      "radius": 150,
+      "wobble": {
+        "amp": 12,
+        "freq": 5
+      },
+      "houses": 32,
+      "sides": "both"
+    },
+    {
+      "id": "middle",
+      "name": "Middle Loop",
+      "type": "ring",
+      "radius": 280,
+      "wobble": {
+        "amp": 18,
+        "freq": 6
+      },
+      "houses": 56,
+      "sides": "both"
+    },
+    {
+      "id": "outer",
+      "name": "Outer Loop",
+      "type": "ring",
+      "radius": 400,
+      "wobble": {
+        "amp": 25,
+        "freq": 7
+      },
+      "houses": 72,
+      "sides": "outer"
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "tree",
+      "name": "Giant Christmas tree",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "height": 30,
+      "canon": true
+    },
+    {
+      "id": "square",
+      "name": "Town Square",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "radius": 90,
+      "canon": true
+    },
+    {
+      "id": "grocery",
+      "name": "Grocery store",
+      "pos": [
+        -55,
+        60,
+        0
+      ],
+      "canon": true
+    },
+    {
+      "id": "town_hall",
+      "name": "Town Hall / Mayor's office",
+      "pos": [
+        0,
+        -70,
+        0
+      ]
+    },
+    {
+      "id": "post_office",
+      "name": "Post office",
+      "pos": [
+        60,
+        55,
+        0
+      ],
+      "canon": false
+    },
+    {
+      "id": "cindy_lou",
+      "name": "Cindy Lou's house",
+      "pos": [
+        25,
+        -150,
+        0
+      ],
+      "street": "inner",
+      "canon": true,
+      "heist_order": "last"
+    },
+    {
+      "id": "bricklebaum",
+      "name": "Bricklebaum's house",
+      "pos": [
+        0,
+        440,
+        4
+      ],
+      "street": "north",
+      "canon": true
+    },
+    {
+      "id": "trailhead",
+      "name": "Crumpit Trailhead",
+      "pos": [
+        0,
+        470,
+        6
+      ]
+    },
+    {
+      "id": "crumpit_cave",
+      "name": "Grinch's cave, Mount Crumpit",
+      "pos": [
+        0,
+        1400,
+        320
+      ],
+      "canon": true,
+      "trail_length_m": 1200
+    },
+    {
+      "id": "lookout_hill",
+      "name": "Lookout Hill",
+      "pos": [
+        -450,
+        450,
+        60
+      ]
+    },
+    {
+      "id": "reindeer_field",
+      "name": "Reindeer field",
+      "pos": [
+        520,
+        -380,
+        2
+      ],
+      "canon": true
+    }
+  ]
+}
