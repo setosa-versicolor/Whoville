@@ -17,8 +17,8 @@ python3 -m http.server 8000     # or: npx serve
 ```
 
 **Controls:** WASD to move, Shift to run, Space to jump. Drag to look (double-click locks the mouse),
-and scroll to zoom. E pilfers a house, N toggles day and night, M opens the big map, and H hides
-the help. 1–4 travel to the Overlook, Bridge, Town Square and Summit.
+and scroll to zoom. E pilfers a house, N toggles day and night, M opens the big map, G summons a
+gale, and H hides the help. 1–4 travel to the Overlook, Bridge, Town Square and Summit.
 
 URL options for testing: `?spot=1..4`, `?mode=day`, and `&yaw=` `&pitch=` `&dist=` to set the camera.
 Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower machines.
@@ -26,7 +26,10 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
 ## Snow
 
 The snow is built from fast approximations that run in real time, not a full physics
-simulation. Everything is driven by one gusty wind field (`src/snow/wind.js`).
+simulation. Everything is driven by one wind field (`src/snow/wind.js`). Most of the time it's a light wind
+of 10–20 km/h with small gusts. Every 4–8 minutes a gale builds over about 10 seconds,
+blows at 45–65 km/h for 25–50 seconds, then dies away. The first gale arrives a minute or
+two in, and **G** summons one on demand.
 
 - **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
   snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up

@@ -23,7 +23,7 @@ void main() {
   vec3 wp = vec3(uCam.x + rel.x, uGround + p.y, uCam.z + rel.z);
   float size = 0.05 + 0.07 * aSeed.y;
   float edge = 1.0 - smoothstep(0.3, 0.5, max(abs(rel.x) / uBox.x, abs(rel.z) / uBox.z));
-  vAlpha = edge * smoothstep(0.3, 0.8, uGust) * 0.6;
+  vAlpha = edge * smoothstep(0.45, 0.85, uGust) * 0.6;
 #else
   // Flakes: fall at their own terminal speed, carried by the wind (light ones more),
   // with a lazy tumble that gets more violent when it gusts.

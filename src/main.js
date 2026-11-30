@@ -129,6 +129,7 @@ const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.h
 let clock = 0;
 
 addEventListener('keydown', (e) => {
+  if (e.code === 'KeyG') wind.startGale();
   if (e.code === 'KeyN') { mode = mode === 'day' ? 'night' : 'day'; applyMode(); }
   if (e.code === 'KeyM') minimap.classList.toggle('big');
   if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
