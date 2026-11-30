@@ -27,12 +27,44 @@ export function buildLayout(town) {
     return { r: lo.inner + 3, width: 6, a0: leg.from_deg * DEG, a1: leg.to_deg * DEG, z0: lo.z, z1: hi.z, lo, hi };
   });
 
-  // Stairs cut straight through each wall at the listed bearings.
-  const stairs = [];
-  for (let i = 0; i < levels.length - 1; i++) {
-    for (const b of streets.stairs.bearings_deg) {
-      stairs.push({ a: b * DEG, rIn: levels[i].inner - 0.01, rOut: levels[i].inner + 15, zTop: levels[i + 1].z, zBot: levels[i].z, width: 5 });
-    }
+  // ---------- terrace shape ----------
+  // Each terrace rises and falls as it goes round the hill. At one bearing per pair of
+  // neighbouring terraces the lower street climbs and the upper one dips until they meet,
+  // so you can walk straight up (a "merge"). The north face stays flat for the Zig-Zag.
+  const shape = town.terrace_shape ?? {};
+  const UND = shape.undulation_m ?? 3;
+  const [n0, n1] = (shape.flat_sector_deg ?? [40, 140]).map((d) => d * DEG);
+  const FADE = 15 * DEG;
+  const northFactor = (a) => {
+    a = norm(a);
+    const d = a < n0 ? n0 - a : a > n1 ? a - n1 : 0;
+    const dd = Math.min(d, a < n0 ? a + 2 * Math.PI - n1 : Infinity);
+    if (a >= n0 && a <= n1) return 0;
+    const t = Math.min(1, Math.min(d, dd) / FADE);
+    return t * t * (3 - 2 * t);
+  };
+  const merges = (shape.merges ?? []).map((m) => {
+    const lo = levelById[m.between[0]], hi = levelById[m.between[1]], rb = lo.inner, gap = hi.z - lo.z;
+    const dLo = lo.id === 'base' ? 0 : gap / 2;
+    return { lo, hi, a: m.bearing_deg * DEG, w: Math.min(0.75, (m.half_arc_m ?? 70) / rb), dLo, dHi: gap - dLo };
+  });
+  const bumpAt = (m, a) => { const d = angDist(a, m.a); return d >= m.w ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / m.w)); };
+  const phaseRnd = seeded('terraces');
+  for (const lv of levels) {
+    const wavy = lv.id !== 'base' && lv.id !== 'summit';
+    const p1 = phaseRnd() * 6.28, p2 = phaseRnd() * 6.28;
+    lv.zAt = (a) => {
+      let z = lv.z, keep = northFactor(a);
+      for (const m of merges) {
+        const b = m.lo === lv || m.hi === lv ? bumpAt(m, a) : 0;
+        if (!b) continue;
+        if (m.lo === lv) z += m.dLo * b; else z -= m.dHi * b;
+        keep *= 1 - b;
+      }
+      if (wavy) z += UND * (0.6 * Math.sin(2 * a + p1) + 0.4 * Math.sin(3 * a + p2)) * keep;
+      return z;
+    };
+    lv.mergeAt = (a) => Math.max(0, ...merges.filter((m) => m.lo === lv || m.hi === lv).map((m) => bumpAt(m, a)));
   }
 
   const river = landmarks.river;
@@ -45,7 +77,7 @@ export function buildLayout(town) {
   const cave = landmarks.crumpit_cave;
 
   const L = {
-    town, streets, landmarks, levels, levelById, hillRadius, ramps, stairs,
+    town, streets, landmarks, levels, levelById, hillRadius, ramps, merges, northFactor,
     river: riverSpec, bridge: bridgeSpec, square, overlook, cave,
   };
 
@@ -84,7 +116,7 @@ export function buildLayout(town) {
   L.terrainHeight = (x, y) => {
     const r = Math.hypot(x, y);
     const lv = L.levelAt(r);
-    if (lv) return lv.z;
+    if (lv) return lv.zAt(Math.atan2(y, x));
     return L.landHeight(x, y);
   };
 
@@ -98,17 +130,60 @@ export function buildLayout(town) {
         out.push(rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
       }
     }
-    for (const s of stairs) {
-      const along = x * Math.cos(s.a) + y * Math.sin(s.a);
-      const across = -x * Math.sin(s.a) + y * Math.cos(s.a);
-      if (Math.abs(across) < s.width / 2 && along > s.rIn && along < s.rOut) {
-        const t = (along - s.rIn) / (s.rOut - s.rIn);
-        out.push(s.zTop + (s.zBot - s.zTop) * t);
-      }
-    }
+    stairHeights(x, y, (z) => out.push(z));
     if (L.onBridge(x, y)) out.push(0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
     return out;
   };
+
+  // ---------- whimsical staircases ----------
+  // Where neighbouring terraces don't meet, stairs link them: "swoop" stairs that curl off the
+  // upper edge and wind down along the wall face, and spiral stair towers with a bridge back
+  // to the upper street. Each stair is a 3D centreline path with a width; a spiral overlaps
+  // itself in plan, so a point can be on several steps at different heights.
+  const stairPaths = [];
+  const stairRnd = seeded('stairs');
+  const nearMerge = (lo, hi, a) => merges.some((m) => (m.lo === lo || m.hi === lo || m.lo === hi || m.hi === hi) && bumpAt(m, a) > 0);
+  for (let i = 0; i < levels.length - 1; i++) {
+    const lo = levels[i], hi = levels[i + 1], rb = lo.inner;
+    const ok = (a) => hi.zAt(a) - lo.zAt(a) > 5 && northFactor(a) >= 1 && !nearMerge(lo, hi, a);
+    const valid = [];
+    for (let d = -180; d < 180; d += 1) if (ok(d * DEG)) valid.push(d * DEG);
+    const count = shape.stairs_per_pair ?? 3;
+    // Stairs must keep clear of each other (at similar heights).
+    const clash = (pts) => stairPaths.some((st) => st.pts.some((q) => pts.some((p) => Math.abs(p[2] - q[2]) < 5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 6)));
+    pickEven(valid, Math.min(count, valid.length)).forEach((a, k) => {
+      const spiral = hi.id === 'summit' || (i + k) % 2 === 1;
+      if (spiral) { const st = spiralStair(lo, hi, rb, a, stairRnd); if (!clash(st.pts)) stairPaths.push(st); return; }
+      for (const dir of [1, -1]) {
+        const st = swoopStair(lo, hi, rb, a, stairRnd, ok, dir);
+        if (!clash(st.pts)) { stairPaths.push(st); return; }
+      }
+      const st = spiralStair(lo, hi, rb, a, stairRnd);      // no room to swoop: corkscrew instead
+      if (!clash(st.pts)) stairPaths.push(st);
+    });
+  }
+  for (const st of stairPaths) {
+    const xs = st.pts.map((p) => p[0]), ys = st.pts.map((p) => p[1]);
+    st.box = [Math.min(...xs) - st.w, Math.min(...ys) - st.w, Math.max(...xs) + st.w, Math.max(...ys) + st.w];
+  }
+  // Heights of every stair tread under (x, y).
+  function stairHeights(x, y, cb) {
+    for (const st of stairPaths) {
+      const [x0, y0, x1, y1] = st.box;
+      if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+      const P = st.pts, hw = st.w / 2;
+      for (let j = 1; j < P.length; j++) {
+        const ax = P[j - 1][0], ay = P[j - 1][1], bx = P[j][0], by = P[j][1];
+        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+        if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < hw) cb(P[j - 1][2] + (P[j][2] - P[j - 1][2]) * t);
+      }
+    }
+  }
+  L.stairPaths = stairPaths;
+  L.onStair = (x, y) => { let hit = false; stairHeights(x, y, () => { hit = true; }); return hit; };
+  L.nearStair = (x, y, d) => stairPaths.some((st) => x > st.box[0] - d && x < st.box[2] + d && y > st.box[1] - d && y < st.box[3] + d
+    && st.pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < d + st.w / 2));
 
   // Highest walkable surface (no allocation; used per-vertex by the snow layer).
   L.topSurface = (x, y) => {
@@ -123,12 +198,7 @@ export function buildLayout(town) {
         const t = (norm(a) - norm(rp.a0)) / (norm(rp.a1) - norm(rp.a0));
         best = Math.max(best, rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
       }
-      for (const s of stairs) {
-        const along = x * Math.cos(s.a) + y * Math.sin(s.a);
-        if (along <= s.rIn || along >= s.rOut) continue;
-        if (Math.abs(-x * Math.sin(s.a) + y * Math.cos(s.a)) >= s.width / 2) continue;
-        best = Math.max(best, s.zTop + (s.zBot - s.zTop) * ((along - s.rIn) / (s.rOut - s.rIn)));
-      }
+      stairHeights(x, y, (z) => { if (z > best) best = z; });
     }
     if (L.onBridge(x, y)) best = Math.max(best, 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
     return best;
@@ -141,7 +211,8 @@ export function buildLayout(town) {
   L.snowDepthAt = (x, y) => {
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
-    if (L.topSurface(x, y) > L.terrainHeight(x, y) + 0.05) return 0.07; // ramp or stair deck
+    if (L.onStair(x, y)) return 0;                                       // stairs carry their own snow
+    if (L.topSurface(x, y) > L.terrainHeight(x, y) + 0.05) return 0.07; // ramp deck
     const r = Math.hypot(x, y);
     const lv = L.levelAt(r);
     if (lv) return lv.id === 'summit' ? 0.12 : Math.abs(r - lv.R) < 4.2 ? 0.1 : 0.3;
@@ -157,7 +228,7 @@ export function buildLayout(town) {
   L.houses = placeHouses(L);
   // The house nearest the spec's Cindy Lou position is hers (the heist's last stop).
   const cl = landmarks.cindy_lou?.pos;
-  if (cl) L.cindyLou = L.houses.filter((h) => h.z === cl[2]).reduce((a, b) => (Math.hypot(a.x - cl[0], a.y - cl[1]) < Math.hypot(b.x - cl[0], b.y - cl[1]) ? a : b));
+  if (cl) L.cindyLou = L.houses.filter((h) => h.street === (landmarks.cindy_lou.street ?? 't1')).reduce((a, b) => (Math.hypot(a.x - cl[0], a.y - cl[1]) < Math.hypot(b.x - cl[0], b.y - cl[1]) ? a : b));
   return L;
 }
 
@@ -173,7 +244,7 @@ function placeHouses(L) {
     if (lv.id === 'summit') {
       const n = lv.houses, r = 29;
       const valid = (a) => !L.ramps.some((rp) => L.angleIn(a, rp.a1 - 0.25, rp.a1 + 0.25) && rp.hi.id === 'summit')
-        && !L.stairs.some((s) => angDist(a, s.a) < 0.3)
+        && !L.nearStair(r * Math.cos(a), r * Math.sin(a), 6)
         && !(a > Math.PI * 0.66 || a < -Math.PI * 0.66); // colonnade on the west side
       for (const a of spread(valid, n, r)) add('summit', r * Math.cos(a), r * Math.sin(a), lv.z, a, 7.5);
       continue;
@@ -189,7 +260,8 @@ function placeHouses(L) {
         if (side.face === 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(a, rp.a0 - 0.12, rp.a1 + 0.12))) return false;
         // Ramp arrivals land on the outer edge of the upper level.
         if (side.face === Math.PI && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(a, rp.a1) < 0.16)) return false;
-        if (L.stairs.some((s) => angDist(a, s.a) < 12 / side.r)) return false;
+        if (L.nearStair(x, y, 6.5)) return false;
+        if (lv.mergeAt(a) > 0.3) return false;      // keep the climb between terraces clear
         if (lv.id === 'base' && side.face === Math.PI) {
           if (angDist(a, Math.PI / 2) < 0.12) return false; // bridge landing
           if (angDist(a, Math.PI) < 0.08) return false;     // Main Street junction
@@ -198,7 +270,7 @@ function placeHouses(L) {
       };
       for (const a of spread(valid, side.n, side.r)) {
         // Facing: the direction the front door points (toward the street centerline).
-        add(lv.id, side.r * Math.cos(a), side.r * Math.sin(a), lv.z, side.face === 0 ? a : a + Math.PI, 8);
+        add(lv.id, side.r * Math.cos(a), side.r * Math.sin(a), lv.zAt(a), side.face === 0 ? a : a + Math.PI, 8);
       }
     }
   }
@@ -252,6 +324,48 @@ function placeHouses(L) {
     }
   }
   return houses;
+}
+
+// ---------- stair builders ----------
+const STEP_SLOPE = 0.62;   // rise per metre walked: steep, storybook stairs
+function polar(r, a, z) { return [r * Math.cos(a), r * Math.sin(a), z]; }
+
+// Leaves the upper edge, curls out over the wall and winds down along its face in an S-curve.
+function swoopStair(lo, hi, rb, a, rnd, ok, preferDir) {
+  let dir = preferDir ?? (rnd() < 0.5 ? 1 : -1);
+  const rc = rb + 2.3, zTop = hi.zAt(a);
+  const spanFor = (d) => { let S = (zTop - lo.zAt(a)) / STEP_SLOPE; for (let k = 0; k < 3; k++) S = (zTop - lo.zAt(a + (d * (S + 2)) / rc)) / STEP_SLOPE; return S; };
+  // Wind whichever way stays clear of merges and the flat north face.
+  let S = spanFor(dir);
+  const clear = (d, S) => { for (let s = 0; s <= S + 3; s += 2) if (!ok(a + (d * s) / rc)) return false; return true; };
+  if (preferDir === undefined && !clear(dir, S) && clear(-dir, spanFor(-dir))) { dir = -dir; S = spanFor(dir); }
+  const pts = [polar(rb - 1.6, a, zTop), polar(rb + 0.4, a + (dir * 0.6) / rb, zTop)];
+  const n = Math.ceil(S / 0.35);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, s = 1.6 + t * S, ang = a + (dir * s) / rc;
+    const z = Math.max(zTop + (lo.zAt(a + (dir * (1.6 + S)) / rc) - zTop) * t, lo.zAt(ang) + 0.02);
+    pts.push(polar(rc + 0.9 * Math.sin(Math.PI * t) * Math.sin(Math.PI * t * 2), ang, z));
+  }
+  const end = a + (dir * (1.6 + S + 1.4)) / rc;
+  pts.push(polar(rc, end, lo.zAt(end)));
+  return { kind: 'swoop', pts, w: 2.2, lo: lo.id, hi: hi.id };
+}
+
+// A corkscrew of steps round a stone column, with a little bridge back to the upper street.
+function spiralStair(lo, hi, rb, a, rnd) {
+  const cr = rb + 3.4, cx = cr * Math.cos(a), cy = cr * Math.sin(a);
+  const zBot = lo.zAt(a), zTop = hi.zAt(a), rise = zTop - zBot, pitch = 4.2, turns = rise / pitch;
+  const dir = rnd() < 0.5 ? 1 : -1, R = 1.7;
+  const phiEnd = a + Math.PI, phi0 = phiEnd - dir * turns * Math.PI * 2;
+  const n = Math.ceil((turns * Math.PI * 2 * R) / 0.35), pts = [];
+  // Step onto the bottom from the street.
+  pts.push([cx + Math.cos(phi0) * (R + 1.2), cy + Math.sin(phi0) * (R + 1.2), zBot]);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, phi = phi0 + dir * t * turns * Math.PI * 2;
+    pts.push([cx + Math.cos(phi) * R, cy + Math.sin(phi) * R, zBot + rise * t]);
+  }
+  pts.push(polar(rb - 0.2, a, zTop), polar(rb - 1.8, a, zTop));
+  return { kind: 'spiral', pts, w: 2.4, col: [cx, cy], R, zBot, zTop, lo: lo.id, hi: hi.id };
 }
 
 // Do two rectangular lots overlap (with `pad` metres of clearance)? Separating-axis test.

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
 import { applySnowLook } from './snow/look.js';
-import { curlyLamp, topiary } from './whimsy.js';
+import { curlyLamp, topiary, sweep, curlPoints } from './whimsy.js';
 import { inLot } from './layout.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
@@ -40,31 +40,51 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(waterMesh);
 
   // ---------- the terraced hill ----------
+  // Built from the layout's height functions, so it undulates exactly like the physics:
+  // a snowy top surface per terrace, a cobbled street on it, and a brick retaining wall at
+  // each boundary whose height follows the gap between the two terraces (zero where they meet).
   const brick = brickTexture();
-  for (const lv of L.levels) {
-    if (lv.z <= 0) continue;
-    const circ = 2 * Math.PI * lv.outer;
-    const tex = brick.clone(); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(circ / 7, lv.z / 3.5); tex.needsUpdate = true;
-    const wallMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95 });
-    const cyl = new THREE.CylinderGeometry(lv.outer, lv.outer + 0.6, lv.z, 160, 1, false);
-    const mesh = new THREE.Mesh(cyl, [wallMat, SNOW, SNOW]);
-    mesh.position.y = lv.z / 2;
-    mesh.receiveShadow = true; mesh.castShadow = true;
-    world.add(mesh);
-    // Snow lip along the top of each wall.
-    const lip = new THREE.TorusGeometry(lv.outer, 0.55, 6, 160);
-    lip.rotateX(Math.PI / 2);
-    const lipMesh = new THREE.Mesh(lip, SNOW); lipMesh.position.y = lv.z; world.add(lipMesh);
-  }
-  // Ring streets on every terrace.
-  for (const lv of L.levels) {
-    if (lv.id === 'summit') {
-      const plaza = new THREE.CircleGeometry(lv.outer - 2, 64); plaza.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(plaza, COBBLE); m.position.y = lv.z + 0.04; m.receiveShadow = true; world.add(m);
-      continue;
+  brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
+  const wallMat = new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, side: THREE.DoubleSide });
+  const ANG = 360;
+  const annulus = (r0, r1, zFn, lift = 0, rings = 4) => {
+    const pos = [], idx = [];
+    for (let i = 0; i <= ANG; i++) {
+      const a = (i / ANG) * Math.PI * 2, z = zFn(a) + lift;
+      for (let j = 0; j <= rings; j++) { const r = r0 + ((r1 - r0) * j) / rings; pos.push(...V(r * Math.cos(a), r * Math.sin(a), z).toArray()); }
+      if (i < ANG) for (let j = 0; j < rings; j++) { const q = i * (rings + 1) + j; idx.push(q, q + 1, q + rings + 1, q + 1, q + rings + 2, q + rings + 1); }
     }
-    const ring = new THREE.RingGeometry(lv.R - 4, lv.R + 4, 160); ring.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(ring, COBBLE); m.position.y = lv.z + 0.04; m.receiveShadow = true; world.add(m);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  for (let i = 0; i < L.levels.length; i++) {
+    const lv = L.levels[i];
+    const top = new THREE.Mesh(annulus(Math.max(0.01, lv.inner), lv.outer, lv.zAt, 0, lv.id === 'summit' ? 2 : 6), SNOW);
+    top.receiveShadow = true; world.add(top);
+    if (lv.id !== 'summit') {
+      const st = new THREE.Mesh(annulus(lv.R - 4, lv.R + 4, lv.zAt, 0.04, 2), COBBLE);
+      st.receiveShadow = true; world.add(st);
+    } else {
+      const plaza = new THREE.Mesh(annulus(0.01, lv.outer - 2, lv.zAt, 0.04, 2), COBBLE); plaza.receiveShadow = true; world.add(plaza);
+    }
+    if (i === 0) continue;
+    // Retaining wall between this terrace and the one below it.
+    const lo = L.levels[i - 1], rb = lv.outer, pos = [], uv = [], idx = [], lip = [];
+    for (let k = 0; k <= ANG; k++) {
+      const a = (k / ANG) * Math.PI * 2, zt = lv.zAt(a), zb = lo.zAt(a) - 0.2;
+      pos.push(...V(rb * Math.cos(a), rb * Math.sin(a), zt).toArray(), ...V((rb + 0.5) * Math.cos(a), (rb + 0.5) * Math.sin(a), zb).toArray());
+      uv.push((a * rb) / 7, zt / 3.5, (a * rb) / 7, zb / 3.5);
+      if (k < ANG) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
+      if (k % 3 === 0) lip.push(V(rb * Math.cos(a), rb * Math.sin(a), zt + 0.05));
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const wall = new THREE.Mesh(g, wallMat); wall.castShadow = true; wall.receiveShadow = true; world.add(wall);
+    // Snow lip along the wall top, thinning to nothing where the terraces meet.
+    const gapAt = (t) => { const a = t * Math.PI * 2; return lv.zAt(a) - lo.zAt(a); };
+    world.add(new THREE.Mesh(sweep(lip, (t) => 0.5 * Math.min(1, Math.max(0, gapAt(t) - 0.3) / 1.5) + 0.01, '#ffffff', { radial: 6, tubular: 240 }), SNOW));
   }
 
   // Zig-zag ramps: a deck on brick arches, climbing along each wall.
@@ -98,23 +118,8 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(new THREE.Mesh(mergeGeometries(wallParts), new THREE.MeshStandardMaterial({ color: '#a8584a', roughness: 0.95, side: THREE.DoubleSide })));
   world.add(new THREE.Mesh(mergeGeometries(parapetParts.map((g) => g.attributes.color ? g : clean(tint(g, '#f6f2ef')))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 
-  // Stairs: solid steps down the face of each wall.
-  const steps = [];
-  for (const s of L.stairs) {
-    const n = Math.round((s.zTop - s.zBot) / 0.5);
-    for (let i = 0; i < n; i++) {
-      const d0 = s.rIn + ((s.rOut - s.rIn) * i) / n, d1 = s.rIn + ((s.rOut - s.rIn) * (i + 1)) / n;
-      const top = s.zTop - ((s.zTop - s.zBot) * i) / n;
-      const g = new THREE.BoxGeometry(d1 - d0 + 0.02, top - s.zBot, s.width);
-      const mid = (d0 + d1) / 2;
-      g.translate(mid, s.zBot + (top - s.zBot) / 2, 0);
-      g.rotateY(s.a);
-      steps.push(clean(tint(g, i % 2 ? '#cfc6c6' : '#ddd6d6')));
-    }
-  }
-  const stairMesh = new THREE.Mesh(mergeGeometries(steps), new THREE.MeshStandardMaterial({ vertexColors: true }));
-  stairMesh.castShadow = true; stairMesh.receiveShadow = true;
-  world.add(stairMesh);
+  // Whimsical staircases between terraces.
+  world.add(buildStairs(L, colliders));
 
   // ---------- flat streets ----------
   const flat = (x, y) => Math.max(0, L.landHeight(x, y));
@@ -356,6 +361,85 @@ function whimsyDressing(L, colliders) {
   g.add(bodyMesh, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   return g;
 }
+
+// Swoop stairs and spiral stair towers: stone treads with snow, curly iron railings,
+// stone piers or a central column, lanterns at the top and bottom.
+function buildStairs(L, colliders) {
+  const body = [], glow = [], snow = [];
+  const r = rng('stair-dressing');
+  const STONE = ['#a19a95', '#8d8f98', '#b3aaa2'], IRON = '#2d2d2d';
+  const lamp = curlyLamp();
+  const putLamp = (x, y, z, face) => {
+    const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), face), new THREE.Vector3(1, 1, 1));
+    for (const g of lamp.body) body.push(g.clone().applyMatrix4(m));
+    for (const g of lamp.glow) glow.push(g.clone().applyMatrix4(m));
+  };
+  for (const st of L.stairPaths) {
+    const P = st.pts, hw = st.w / 2;
+    const rails = [[], []];
+    let lastZ = -1e9;
+    for (let j = 1; j < P.length; j++) {
+      const [ax, ay, az] = P[j - 1], [bx, by, bz] = P[j];
+      const mx = (ax + bx) / 2, my = (ay + by) / 2, len = Math.hypot(bx - ax, by - ay);
+      const heading = Math.atan2(by - ay, bx - ax);
+      const zTread = Math.max(az, bz);
+      // A tread: deep stone slab, with a little snow on top.
+      const tread = new THREE.BoxGeometry(len + 0.06, 0.32, st.w);
+      tread.rotateY(heading); tread.translate(mx, zTread - 0.14, -my);
+      body.push(clean(tint(tread, STONE[j % 3])));
+      if (Math.abs(zTread - lastZ) > 0.05) {
+        const sn = new THREE.BoxGeometry(len * 0.8, 0.06, st.w * 0.9); sn.rotateY(heading); sn.translate(mx, zTread + 0.04, -my);
+        snow.push(clean(sn)); lastZ = zTread;
+      }
+      // Railings on both edges.
+      for (const side of [0, 1]) {
+        const s = side ? 1 : -1, nx = -Math.sin(heading) * s * (hw - 0.1), ny = Math.cos(heading) * s * (hw - 0.1);
+        if (st.kind === 'spiral' && side === 0 && j > 1 && j < P.length - 2) continue;   // inner edge hugs the column
+        rails[side].push(V(mx + nx, my + ny, zTread + 1.0));
+        if (j % 4 === 0) { const post = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 4); post.translate(mx + nx, zTread + 0.5, -(my + ny)); body.push(clean(tint(post, IRON))); }
+      }
+      // Swoop stairs stand on stone piers.
+      if (st.kind === 'swoop' && j % 16 === 8) {
+        const ground = L.terrainHeight(mx, my);
+        const h = zTread - ground;
+        if (h > 0.8) { const pier = new THREE.CylinderGeometry(0.28, 0.4, h, 8); pier.translate(mx, ground + h / 2 - 0.2, -my); body.push(clean(tint(pier, '#8d8f98'))); }
+      }
+    }
+    for (const rail of rails) {
+      if (rail.length < 4) continue;
+      body.push(sweep(rail.filter((_, i) => i % 2 === 0 || i === rail.length - 1), 0.05, IRON, { radial: 5, tubular: Math.min(200, rail.length * 2) }));
+      // Curly scroll where the railing ends at the bottom.
+      const b = rail[st.kind === 'spiral' ? 0 : rail.length - 1];
+      const curl = sweep(curlPoints(1.3, 0.3, 0, 20).map((p) => new THREE.Vector3(p.x, p.z * 0.2, p.z)), 0.045, IRON, { radial: 4, tubular: 24 });
+      curl.rotateX(Math.PI / 2); curl.translate(b.x, b.y - 0.3, b.z);
+      body.push(curl);
+    }
+    if (st.kind === 'spiral') {
+      // The column: stone drum, a pointed snowy cap and a lantern.
+      const [cx, cy] = st.col, h = st.zTop - st.zBot + 2.4;
+      const col = new THREE.CylinderGeometry(0.5, 0.65, h, 10); col.translate(cx, st.zBot + h / 2, -cy);
+      body.push(clean(tint(col, '#9a8f86')));
+      const cone = new THREE.ConeGeometry(1.0, 2.2, 10); cone.translate(cx, st.zBot + h + 1.0, -cy);
+      body.push(clean(tint(cone, pick(r, ['#c8423a', '#3f7f8c', '#8a5a9e', '#d9a441']))));
+      const capSnow = new THREE.SphereGeometry(0.85, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5); capSnow.scale(1, 0.6, 1); capSnow.translate(cx, st.zBot + h + 0.15, -cy);
+      snow.push(clean(capSnow));
+      const lantern = new THREE.SphereGeometry(0.32, 10, 8); lantern.scale(1, 1.3, 1); lantern.translate(cx, st.zBot + h - 0.3, -cy);
+      glow.push(clean(tint(lantern, '#ffd27a')));
+      colliders.push({ x: cx, y: cy, r: 0.6, zMin: st.zBot - 1, zMax: st.zTop + 4 });
+    } else {
+      // Lanterns at the top and bottom of a swoop stair.
+      const t = P[0], b = P.at(-1);
+      putLamp(t[0] - Math.sin(Math.atan2(t[1], t[0])) * 1.6, t[1] + Math.cos(Math.atan2(t[1], t[0])) * 1.6, t[2], Math.atan2(t[1], t[0]) + Math.PI);
+      putLamp(b[0] + Math.cos(Math.atan2(b[1], b[0])) * 1.4, b[1] + Math.sin(Math.atan2(b[1], b[0])) * 1.4, b[2], Math.atan2(b[1], b[0]));
+    }
+  }
+  const g = new THREE.Group();
+  const bodyMesh = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+  bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+  g.add(bodyMesh, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })), new THREE.Mesh(mergeGeometries(snow), SNOW));
+  return g;
+}
+const pick = (r, a) => a[Math.floor(r() * a.length)];
 
 function caveMouth(L) {
   const [x, y, z] = L.cave.pos;

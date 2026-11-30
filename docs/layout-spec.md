@@ -1,4 +1,4 @@
-# Whoville Layout Spec (v0.5)
+# Whoville Layout Spec (v0.6)
 
 This spec describes a walkable Whoville for a browser game where you play the Grinch.
 It is based on the 2018 animated film *The Grinch*. The machine-readable version is
@@ -6,6 +6,8 @@ It is based on the 2018 animated film *The Grinch*. The machine-readable version
 `python3 tools/render_plan.py` draws [`plan.svg`](plan.svg) from that data.
 
 ![Plan](plan.png)
+
+**Changes in v0.6:** the terraces now undulate. Neighbouring terraces meet at one point per pair, so you can walk up, and generated swoop and spiral staircases link them everywhere else; the old straight stairs are gone. Main Street and Holly Lane are row streets, packed with lots, with shops filling the gaps between homes. See `terrace_shape` in `town.json`.
 
 **Changes in v0.5:** we built the 3D prototype and rescaled the hill to match the aerial still. It's now about as tall as it is wide, at about 125 m from the river to the top of the clock tower. Each terrace step is 16 m. Oak Street moved to the river's north bank, and the zig-zag ramps now climb along the face of each retaining wall.
 

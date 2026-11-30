@@ -1,5 +1,5 @@
 {
- "version": "0.5",
+ "version": "0.6",
  "spec": "docs/layout-spec.md",
  "units": "meters",
  "origin": "center of the hill's base; +x east, +y north, z up (river level = 0)",
@@ -138,12 +138,7 @@
    "name": "Terrace stairs",
    "type": "stairs",
    "houses": 0,
-   "bearings_deg": [
-    0,
-    180,
-    270
-   ],
-   "notes": "Straight stairs through each retaining wall. None on the north face, which has the Zig-Zag."
+   "notes": "Generated: whimsical swoop and spiral staircases where terraces don't meet (see terrace_shape)"
   },
   {
    "id": "oak",
@@ -455,5 +450,48 @@
   "band_half_width": 12.5,
   "street_width": 8,
   "wall": "brick above z=0"
+ },
+ "terrace_shape": {
+  "undulation_m": 3,
+  "flat_sector_deg": [
+   40,
+   140
+  ],
+  "stairs_per_pair": 3,
+  "merges": [
+   {
+    "between": [
+     "base",
+     "t1"
+    ],
+    "bearing_deg": 225,
+    "half_arc_m": 75
+   },
+   {
+    "between": [
+     "t1",
+     "t2"
+    ],
+    "bearing_deg": 340,
+    "half_arc_m": 70
+   },
+   {
+    "between": [
+     "t2",
+     "t3"
+    ],
+    "bearing_deg": 190,
+    "half_arc_m": 60
+   },
+   {
+    "between": [
+     "t3",
+     "t4"
+    ],
+    "bearing_deg": 300,
+    "half_arc_m": 45
+   }
+  ],
+  "notes": "Terraces undulate; at each merge the lower street rises and the upper dips until they meet. Elsewhere whimsical stairs (swoop and spiral) link them. North face stays flat for the Zig-Zag."
  }
 }

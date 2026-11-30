@@ -112,7 +112,13 @@ export function buildHouses(L) {
     h.cap = { x: c.x, z: c.z, base: h.z + parts.cap.base, top: h.z + parts.cap.top, r: parts.cap.r };
   };
   L.houses.forEach((h, i) => {
-    add(h, h.w ? buildLot(h.id, h, 'home') : houseParts(h.id, h.size));
+    const parts = h.w ? buildLot(h.id, h, 'home') : houseParts(h.id, h.size);
+    if (!h.w) {
+      // Terraces undulate: a stone plinth keeps hill houses grounded on the slope.
+      const plinth = new THREE.CylinderGeometry(h.size * 0.42, h.size * 0.47, 2.6, 12); plinth.translate(0, -1.2, 0);
+      parts.body.push(clean(tint(plinth, '#8d8f98')));
+    }
+    add(h, parts);
     const front = h.w ? h.d / 2 : h.size / 2;
     const door = V(h.x + Math.cos(h.facing) * (front + 0.3), h.y + Math.sin(h.facing) * (front + 0.3), h.z + 2.3);
     h.door = { x: h.x + Math.cos(h.facing) * (front + 1.5), y: h.y + Math.sin(h.facing) * (front + 1.5) };

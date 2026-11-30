@@ -224,6 +224,8 @@ function drawMinimap() {
   }
   c.strokeStyle = '#d9534f'; c.lineWidth = Math.max(2, 5 * s);
   for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
+  c.fillStyle = '#e0a526';
+  for (const st of L.stairPaths) { const p = st.pts[Math.floor(st.pts.length / 2)]; const [px, py] = P(p[0], p[1]); c.beginPath(); c.arc(px, py, 2.5, 0, 7); c.fill(); }
   c.fillStyle = '#2f7d46';
   c.beginPath(); c.arc(...P(L.square.pos[0], L.square.pos[1]), Math.max(3, 12 * s), 0, 7); c.fill();
   c.fillStyle = '#8b93a6';

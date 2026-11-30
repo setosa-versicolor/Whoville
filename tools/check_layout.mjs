@@ -32,6 +32,28 @@ for (const rp of L.ramps) {
   check(L.surfaces(x1, y1).some((z) => Math.abs(z - rp.z1) < 0.5), `ramp ${rp.lo.id} end not at ${rp.z1}`);
 }
 
+// Terraces: walls never go negative (an upper terrace below a lower one), and every merge
+// actually brings the two streets level.
+for (let i = 0; i < L.levels.length - 1; i++) {
+  const lo = L.levels[i], hi = L.levels[i + 1];
+  let minDiff = Infinity;
+  for (let d = 0; d < 360; d += 0.5) { const a = (d * Math.PI) / 180; minDiff = Math.min(minDiff, hi.zAt(a) - lo.zAt(a)); }
+  check(minDiff > -0.05, `${hi.id} dips below ${lo.id} by ${(-minDiff).toFixed(2)} m`);
+}
+for (const m of L.merges) check(Math.abs(m.hi.zAt(m.a) - m.lo.zAt(m.a)) < 0.05, `merge ${m.lo.id}-${m.hi.id} doesn't meet`);
+// Every stair starts on the upper street and ends on the lower one.
+for (const st of L.stairPaths) {
+  const [a, b] = [st.pts[0], st.pts.at(-1)];
+  const top = st.kind === 'spiral' ? b : a, bot = st.kind === 'spiral' ? a : b;
+  check(Math.abs(L.terrainHeight(top[0], top[1]) - top[2]) < 0.6, `${st.kind} stair ${st.lo}-${st.hi} top is off the street (${top[2].toFixed(1)} vs ${L.terrainHeight(top[0], top[1]).toFixed(1)})`);
+  check(Math.abs(L.terrainHeight(bot[0], bot[1]) - bot[2]) < 0.6, `${st.kind} stair ${st.lo}-${st.hi} bottom is off the street`);
+}
+for (let i = 0; i < L.stairPaths.length; i++) for (let j = i + 1; j < L.stairPaths.length; j++) {
+  const A = L.stairPaths[i], B = L.stairPaths[j];
+  const near = A.pts.some((p) => B.pts.some((q) => Math.abs(p[2] - q[2]) < 5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 5));
+  check(!near, `stairs collide: ${A.kind} ${A.lo}-${A.hi} and ${B.kind} ${B.lo}-${B.hi}`);
+}
+console.log(`stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral), merges: ${L.merges.length}`);
 // Row streets: no two lots (homes or shops) may overlap.
 const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
 for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++)

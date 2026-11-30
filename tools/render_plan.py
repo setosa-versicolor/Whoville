@@ -58,7 +58,7 @@ for leg in streets["ramp"]["legs"]:
 # stairs
 for s in town["streets"]:
     if s["type"] == "terrace" and s["id"] != "t4":
-        for b in streets["stairs"]["bearings_deg"]:
+        for b in streets["stairs"].get("bearings_deg", []):
             a = math.radians(b)
             p1 = P((s["radius"]) * math.cos(a), s["radius"] * math.sin(a))
             p2 = P((s["radius"] - 2 * half) * math.cos(a), (s["radius"] - 2 * half) * math.sin(a))

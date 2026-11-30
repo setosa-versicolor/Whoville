@@ -54,6 +54,28 @@ two in, and **G** summons one on demand.
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 
+## The hill
+
+The terraces aren't flat rings. Each one **rises and falls** as it goes round the hill (by up
+to about 3 m either way), so the streets climb and dip and the retaining walls change height.
+For each pair of neighbouring terraces there's one **meeting point** where the lower street
+rises and the upper one dips until they're level, so you can walk straight up. The four meeting
+points are staggered round the hill (southwest, southeast, west, southeast again), so the
+easy way up spirals. Everywhere else, **whimsical staircases** link the terraces:
+
+- **Swoop stairs:** leave the upper edge, curl out over the wall and wind down its face in
+  an S-curve, on stone piers, with curly iron railings and a lantern at each end.
+- **Spiral stair towers:** steps corkscrew round a stone column with a snowy pointed cap
+  and a lantern, then a short bridge leads back to the upper street. The summit is reached
+  this way.
+
+The north face stays flat so the Zig-Zag ramp still works. It's all configured under
+`terrace_shape` in `layout/town.json`, and `npm run check` verifies that walls never go
+negative, merges meet, stairs land on streets and no two stairs collide.
+
+![The undulating hill](docs/hill-undulating.png)
+![A swoop stair and a spiral tower](docs/hill-stairs.png)
+
 ## Storybook streets
 
 Main Street and Holly Lane are **row streets** (`"row": true` in `town.json`). Rectangular
