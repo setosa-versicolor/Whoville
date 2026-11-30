@@ -1,5 +1,5 @@
 {
-  "version": "0.1",
+  "version": "0.2",
   "spec": "docs/layout-spec.md",
   "units": "meters",
   "origin": "base of giant tree; +x east, +y north, z up",
@@ -242,7 +242,7 @@
     },
     {
       "id": "grocery",
-      "name": "Grocery store",
+      "name": "Who Foods Market",
       "pos": [
         -55,
         60,
@@ -290,7 +290,8 @@
         4
       ],
       "street": "north",
-      "canon": true
+      "canon": true,
+      "notes": "at the bottom of Mount Crumpit (CGW)"
     },
     {
       "id": "trailhead",
@@ -300,6 +301,17 @@
         470,
         6
       ]
+    },
+    {
+      "id": "city_entrance",
+      "name": "City entrance",
+      "pos": [
+        0,
+        -470,
+        0
+      ],
+      "canon": true,
+      "notes": "canon that it exists; position is our guess"
     },
     {
       "id": "crumpit_cave",
@@ -331,5 +343,10 @@
       ],
       "canon": true
     }
-  ]
+  ],
+  "street_style": {
+    "straight_segments_max_m": 40,
+    "buildings_never_straight": true,
+    "palette": "warm, saturated, bright"
+  }
 }

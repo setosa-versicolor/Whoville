@@ -1,4 +1,4 @@
-# Whoville Layout Spec (v0.1)
+# Whoville Layout Spec (v0.2)
 
 This spec describes a walkable Whoville for a browser game where you play the Grinch.
 It is based on the 2018 animated film *The Grinch*. The machine-readable version is
@@ -22,8 +22,18 @@ column says how sure we are of each fact.
 | F8 | There is a **grocery store** in town. The Grinch goes there on a food run. | Plot summaries | High |
 | F9 | Reindeer live in a **field** outside town, where the Grinch finds Fred. | Plot summary | Medium (location not given) |
 | F10 | There is a **hill above town**. | Plot summary | Low |
+| F11 | The grocery store is the **Who Foods Market**. | CGW article, 2018 [C1] | High |
+| F12 | The town has a fixed internal layout: "where Cindy-Lou's house is compared to the town square, compared to the **entrance to the city** and the Who Foods Market". | CGW [C1], quoting the filmmakers | High |
+| F13 | The layout "followed **real-world logic**": "you could actually build a real-life Whoville and it would make sense as a town." | CGW [C1] | High |
+| F14 | Whoville is a **"bustling city" with shops, restaurants and a town square**. It was made "so big that it seemed impossible to steal Christmas there in just one night." | CGW [C1], quoting the co-director | High |
+| F15 | **Bricklebaum lives at the bottom of the mountain.** | CGW [C1] | High |
+| F16 | The buildings are "teetering, swerving". "Each house and store has a specific shape, which was **never straight**." The palette is "warm, saturated, bright, happy". | CGW [C1] | High |
+| F17 | Heist shots were composed for what is being stolen, "rather than be beholden to where things were in town". The heist sequence is **not** a reliable map. | CGW [C1] | High |
 
-**To verify by rewatching:** F1–F3 (the exact wording, and whether "28 houses an hour" is
+[C1]: Computer Graphics World, "Spoiler Alert!" (2018) — https://www.cgw.com/Publications/CGW/2018/Volume-41-Issue-4-Edition-4-2018-/Spoiler-Alert-.aspx
+
+**To verify by rewatching:** where the **city entrance** is (F12), 
+ F1–F3 (the exact wording, and whether "28 houses an hour" is
 part of the line), how Oak Street is placed relative to Mount Crumpit, and any overhead
 shots of the town that show its street pattern.
 
@@ -49,7 +59,8 @@ ring-and-spoke plan, distances, and districts). Change it freely.
 ## 4. Overall plan
 
 Whoville is a **ring-and-spoke** town. Three wobbly ring roads circle the square, and
-eight lanes run out from it like spokes. The roads curve on purpose: every street
+eight lanes run out from it like spokes. Like the film, the plan should still make sense as a real town (F13).
+The roads curve on purpose: every street
 should bend, and straight segments longer than about 40 m look wrong for the style.
 
 ```
@@ -75,7 +86,7 @@ should bend, and straight segments longer than about 40 m look wrong for the sty
 
 | District | Area | Character |
 |----------|------|-----------|
-| Town Square | r < 90 m | Tree, shops, Town Hall. No houses. |
+| Town Square | r < 90 m | Tree, shops, restaurants, Town Hall. No houses (F14). |
 | Square Side | Inner Loop | Dense, tall, narrow houses |
 | Middle Who | Middle Loop + spoke stretches | Typical Who family homes |
 | Hillside | Outer Loop | Larger lots that climb the bowl's edge |
@@ -109,12 +120,13 @@ Houses on spokes sit only on the stretches *between* rings, never right at a jun
 |----|----------|-----------------|-------|
 | `tree` | Giant Christmas tree | (0, 0) | About 30 m tall, visible from anywhere in town |
 | `square` | Town Square | r < 90 | Open plaza ringed by shops |
-| `grocery` | Grocery store | (-55, 60) | NW corner of the square (F8) |
+| `grocery` | Who Foods Market | (-55, 60) | NW corner of the square (F8, F11) |
 | `town_hall` | Town Hall / Mayor's office | (0, -70) | S side of the square, facing the tree |
 | `post_office` | Post office | (60, 55) | NE corner. Not confirmed from the film. |
 | `cindy_lou` | Cindy Lou's house | (25, -150) | On the Inner Loop. The final heist house (F6). |
 | `bricklebaum` | Bricklebaum's house | (0, 440) | North Road, the last house before the trail (F7) |
-| `trailhead` | Crumpit Trailhead | (0, 470) | Where the town ends and the mountain begins |
+| `trailhead` | Crumpit Trailhead | (0, 470) | Where the town ends and the mountain begins. Bricklebaum is next door (F15). |
+| `city_entrance` | City entrance (gate) | (0, -470) | Main road in from the south, opposite Crumpit (F12). The position is our guess. |
 | `crumpit_cave` | Grinch's cave | (0, 1400) z=320 | Reached by a switchback trail about 1.2 km long |
 | `lookout_hill` | Lookout Hill | (-450, 450) z=60 | Overlooks the town (F10) |
 | `reindeer_field` | Reindeer field | (520, -380) | Past the end of Birch Lane (F9) |
@@ -142,12 +154,14 @@ generates them from the street definitions.
 
 - `t` is the position along the street's centerline, from 0 to 1.
 - `side` is the side of the street, L or R, relative to the street's direction.
+- No wall or roofline is ever straight (F16). Following the film's approach, build each house
+  from a small kit of parts (roofs, chimneys, windows, garlands) that snap onto a warped base shape.
 - `style` comes from a small set of procedural Seuss-inspired house shapes: `tall-lean`,
   `round-dome`, `stacked`, `wide-cottage`, `twisty-tower`.
 
 ## 9. Open questions
 
-1. Rewatch the planning scene to confirm F1–F3, and look for any overhead shots of the
+1. Rewatch the planning scene to confirm F1–F3, find where the city entrance is, and look for any overhead shots of the
    street pattern.
 2. Should the Grinch's walk down from Crumpit be playable, or should it be a cutscene?
 3. View style: top-down 2D, or third-person 3D (three.js)?
