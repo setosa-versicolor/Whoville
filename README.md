@@ -54,26 +54,30 @@ two in, and **G** summons one on demand.
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 
-## Whimsical streets
+## Storybook streets
 
-Main Street and Holly Lane are built with a procedural house kit (`src/whimsy.js`). It draws
-on the general style of early concept sketches for the town, without copying any one drawing:
+Main Street and Holly Lane use a procedural storybook house generator (`src/whohouse.js`).
+It's an original design in a whimsical, Seussian architectural style:
 
-- **Bodies:** tall towers with bulging, wobbly, leaning walls, stacked in floors that each
-  have their own little overhang.
-- **Roofs:** mushroom caps with drooping brims, cones that curl over at the tip, onion domes,
-  and floppy brims that sag on one side, each with shingle bands and its own snow.
-- **Details:** bendy chimney pipes, round and arched windows in fat frames, shutters, arched
-  doors with round steps, outdoor spiral staircases, balconies, side turrets, curly finials
-  and pennants.
-- **Shops on Main Street:** striped awnings and glowing signs on curly brackets.
-- **Street dressing:** curly lamp posts and spiral topiaries on Holly Lane, and lantern-hung
-  arches over Main Street.
+- **Bodies:** tall, narrow buildings with flat walls whose outline flares at a stone base,
+  pinches in, leans and twists as it rises. They're lofted from soft-cornered rectangles,
+  with board siding.
+- **Roofs:** arched (rounded or pointed) and buried under a thick, bevelled slab of snow that
+  overhangs the walls, with drips along its edges.
+- **Windows:** tall pointed-arch windows in fat trim, with flared shutters and snow on the
+  sills, plus round gable windows and wreaths.
+- **Details:** stacked-stone chimneys with snow caps, a garland of coloured lights along the
+  roof edge, and pointed-arch doors with steps. Some houses get a taller tower joined to the
+  side (its roof turned the other way) or a curving outdoor stair up to a side door.
+- **Shops on Main Street:** a shop window, a striped awning and a glowing sign.
+- **Street dressing:** curly lamp posts and spiral topiaries on Holly Lane, and lantern arches
+  over Main Street.
 
-To roll the kit out to another street, add it to `WHIMSY_STREETS` in `src/houses.js`.
+To roll this out to another street, add it to `WHIMSY_STREETS` in `src/houses.js`.
 
 ![Holly Lane](docs/holly-lane.png)
-![Main Street at night](docs/main-street-night.png)
+![Main Street](docs/main-street-day.png)
+![A house at night](docs/house-closeup-night.png)
 
 ## The character
 

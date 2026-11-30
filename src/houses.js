@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
-import { whimsyHouse } from './whimsy.js';
+import { whoHouse } from './whohouse.js';
 
-// Streets rebuilt with the whimsical house kit (see whimsy.js).
+// Streets rebuilt with the storybook house generator (see whohouse.js).
 export const WHIMSY_STREETS = new Set(['main', 'holly']);
 
 const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }));
@@ -101,7 +101,7 @@ export function buildHouses(L) {
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
   L.houses.forEach((h, i) => {
-    const parts = WHIMSY_STREETS.has(h.street) ? whimsyHouse(h.id, h.size, { shop: h.street === 'main' }) : houseParts(h.id, h.size);
+    const parts = WHIMSY_STREETS.has(h.street) ? whoHouse(h.id, h.size, { shop: h.street === 'main' }) : houseParts(h.id, h.size);
     // House-local +x is the door; rotate it to face the street.
     const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
     for (const g of parts.body) bodies.push(g.applyMatrix4(place));
