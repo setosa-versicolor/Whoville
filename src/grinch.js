@@ -240,7 +240,7 @@ export class Player {
   stumble(reason) {
     if (this.tumble) return;
     const sp = Math.hypot(this.hv.x, this.hv.y);
-    const v = Math.max(3.2, sp * 0.9), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
+    const v = Math.max(4.5, sp * 0.95), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
     // A fall from height goes straight into the dive; anything else staggers first.
     this.tumble = { stage: reason === 'fall' ? 'dive' : 'stagger', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v,
       pitch: 0, pitchV: reason === 'fall' ? 5 : 0, roll: 0, rollV: (Math.random() - 0.5) * 3, landed: false, furrow: 0, reason };
@@ -275,7 +275,7 @@ export class Player {
       }
       case 'dive':
       case 'slide': {     // dive forward, belly-flop (heels kicking up behind), slide
-        move(ice ? 0.45 : 1.6 + depth * 7);
+        move(ice ? 0.45 : 1.25 + depth * 3);
         T.pitchV += (-(T.pitch - Math.PI / 2) * (T.landed ? 30 : 16) - T.pitchV * (T.landed ? 3.2 : 1.5)) * dt;
         T.pitch += T.pitchV * dt;
         T.rollV += (-T.roll * 14 - T.rollV * 3) * dt; T.roll += T.rollV * dt;
@@ -287,8 +287,8 @@ export class Player {
         }
         const sp = Math.hypot(T.vx, T.vy);
         T.furrow += sp * dt;
-        if (T.landed && T.furrow > 0.35 && sp > 0.4) { T.furrow = 0; this.onTumbleSlide?.(this.pos.x, this.pos.y, this.pos.z, this.heading, sp, ice); }
-        if (T.landed && T.t > 0.9 && sp < 0.5) next('lie');
+        if (T.landed && T.furrow > 0.15) { T.furrow = 0; this.onTumbleSlide?.(this.pos.x, this.pos.y, this.pos.z, this.heading, sp, ice); }
+        if (T.landed && T.t > 0.5 && sp < 0.35) { next('lie'); this.rig.lieTurn = Math.random() < 0.5 ? 1.05 : -1.05; this.onTumbleRest?.(this.pos.x, this.pos.y, this.pos.z, this.heading, ice); }
         break;
       }
       case 'lie': {       // lies there, then lifts his head and shakes the snow off his face
@@ -334,7 +334,7 @@ export class Player {
     this.model.quaternion.copy(q);
     const lie = Math.sin(Math.min(Math.PI / 2, Math.max(0, T.pitch)));
     // Lying, his body rests on the snow; pushing up, his chest rises off it.
-    const lift = stage === 'push' ? 0.3 + 0.15 * Math.min(1, T.t / 0.5) : 0.3;
+    const lift = stage === 'push' ? 0.24 + 0.2 * Math.min(1, T.t / 0.5) : stage === 'lie' ? 0.2 : 0.26;
     this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + lift * lie));
     this.vel.set(this.tumble ? T.vx : 0, 0, this.tumble ? -T.vy : 0);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);

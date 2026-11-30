@@ -434,10 +434,27 @@ export class CharacterRig {
       Object.assign(T, { headx: -0.75, heady: 0, torsox: -0.1 });
       return { T, k: 110, c: 10 };
     }
-    if (stage === 'slide' || stage === 'lie') {
-      // Limp; in the second half of lying there he lifts his head and shakes the snow off his face.
-      if (stage === 'lie' && t > 0.45) { T.headx = -1.0; T.heady = Math.sin(t * 22) * 0.6 * Math.max(0, 1 - (t - 0.45) / 0.5); }
-      return { T, k: stage === 'slide' ? 26 : 34, c: 3.4 };
+    // Lying face-down, angles for a limb to lie along the ground (body pitched 90 degrees):
+    // shoulder x near -PI points the arm ahead along the snow, hip x near 0 the leg behind.
+    if (stage === 'slide') {
+      // Ploughing along: arms flung forward and a little up, heels kicked up behind, flailing.
+      both((s, sd) => {
+        T['sh' + s + 'x'] = -Math.PI - 0.35 + Math.sin(t * 9 + sd) * 0.15; T['sh' + s + 'z'] = sd * (0.75 + Math.sin(t * 7 + sd * 2) * 0.12); T['el' + s] = -0.15;
+        T['hip' + s + 'x'] = 0.3 + Math.sin(t * 8 + sd) * 0.15; T['hip' + s + 'z'] = sd * 0.25; T['knee' + s] = 0.9 + Math.sin(t * 10 + sd) * 0.3; T['ank' + s] = 0.4;
+      });
+      Object.assign(T, { headx: -0.55, heady: 0, torsox: 0, torsoz: 0 });
+      return { T, k: 70, c: 8 };
+    }
+    if (stage === 'lie') {
+      // Flat out in the snow: arms in a loose V along the ground, legs straight, cheek on the
+      // snow. Then he lifts his head and shakes the snow off his face.
+      both((s, sd) => {
+        T['sh' + s + 'x'] = -Math.PI + 0.1; T['sh' + s + 'z'] = sd * 0.85; T['el' + s] = 0.05;
+        T['hip' + s + 'x'] = -0.08; T['hip' + s + 'z'] = sd * 0.22; T['knee' + s] = 0.06; T['ank' + s] = 0.9;
+      });
+      Object.assign(T, { headx: 0.15, heady: this.lieTurn ?? 1.0, torsox: 0, torsoz: 0 });
+      if (t > 0.55) { T.headx = -0.9; T.heady = Math.sin(t * 22) * 0.6 * Math.max(0, 1 - (t - 0.55) / 0.45); }
+      return { T, k: 55, c: 11 };
     }
     if (stage === 'push') {
       // Arms straight down to the ground under his chest, legs straight behind.

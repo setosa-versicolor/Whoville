@@ -369,10 +369,20 @@ player.onTumbleImpact = (x, y, z, speed, ice) => {
   trail.stamp(x + Math.cos(player.heading) * 0.8, -(y + Math.sin(player.heading) * 0.8), player.heading, 2.2, 1.1, 1, 1.2);
   puffs.burst(x, -y, z + 0.3, 80, 1.5);
 };
+// While he slides, his whole body ploughs a continuous groove: stamped every 15 cm, centred on
+// his torso (about 1.1 m ahead of his feet when lying), as long as he is.
 player.onTumbleSlide = (x, y, z, heading, speed, ice) => {
-  if (ice) { if (Math.random() < 0.5) puffs.kick(x, -y, z + 0.05, heading, false, 3); return; }
-  trail.stamp(x + Math.cos(heading) * 0.8, -(y + Math.sin(heading) * 0.8), heading, 1.4, 0.95, 0.9, 0.8);
-  puffs.kick(x, -y, z + 0.2, heading, true, 6);
+  if (ice) { if (Math.random() < 0.3) puffs.kick(x, -y, z + 0.05, heading, false, 2); return; }
+  const cx = x + Math.cos(heading) * 1.1, cy = y + Math.sin(heading) * 1.1;
+  trail.stamp(cx, -cy, heading, 2.3, 0.9, 0.85, 0.55);
+  if (speed > 0.6 && Math.random() < 0.5) puffs.kick(cx + Math.cos(heading) * 1.1, -(cy + Math.sin(heading) * 1.1), z + 0.2, heading, true, 4);
+};
+// Where he comes to rest: a full body print, a little deeper, with the arms' V ahead.
+player.onTumbleRest = (x, y, z, heading, ice) => {
+  if (ice) return;
+  const at = (d, side = 0) => [x + Math.cos(heading) * d - Math.sin(heading) * side, -(y + Math.sin(heading) * d + Math.cos(heading) * side)];
+  trail.stamp(...at(1.1), heading, 2.4, 1.0, 1, 0.7);
+  for (const s of [-1, 1]) trail.stamp(...at(2.35, s * 0.55), heading + s * 0.75, 1.1, 0.35, 1, 0.5);
 };
 // Clumps of snow dropping off him as his coat fades.
 player.rig.onClumpFall = (p) => {
