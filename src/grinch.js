@@ -155,6 +155,14 @@ export class Player {
     this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + depth * 0.15));
     this.model.rotation.y = this.heading + Math.PI / 2;
     this.phase += moving ? dt * (run ? 11 : 7.5) : 0;
+    // Snow settles on him while he stands still; when he sets off, he shakes it off.
+    const snowfall = this.wind?.snowfall ?? 0.5;
+    if (!moving) this.rig.snow = Math.min(1, this.rig.snow + dt * (0.01 + 0.05 * snowfall));
+    else if (this.rig.snow > 0.18 && this.rig.shakeT === 0) { this.rig.shakeT = 0.7; this.onShake?.(this.pos.x, this.pos.y, this.pos.z, this.rig.snow); }
+    if (this.rig.shakeT > 0) this.rig.snow = Math.max(0, this.rig.snow - dt * 2.2);
+    else if (moving) this.rig.snow = Math.max(0, this.rig.snow - dt * 0.05);
+    this.breathT = (this.breathT ?? 1) - dt;
+    if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
     this.rig.animate(dt, { phase: this.phase, moving, run, onGround: this.onGround });
     if (dt > 0) this.vel.set((this.pos.x - x0) / dt, this.vz, -(this.pos.y - y0) / dt);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
@@ -176,7 +184,7 @@ export class Player {
       return { f, cx, cy, cz };
     };
     let best = clearFrac(this.pitch);
-    for (const lift of [0.35, 0.7]) {
+    for (const lift of [0.35, 0.7, 1.1]) {
       if (best.f > 0.6) break;
       const alt = clearFrac(Math.min(1.35, this.pitch + lift));
       if (alt.f > best.f + 0.15) best = alt;

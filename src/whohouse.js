@@ -380,6 +380,11 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   const chim = { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) };
   chimney(out, r, chim);
 
+  // Drifts heaped against the back and sides; small heaps by the front corners (door left clear).
+  const drift = (x, z, lx, lz, h) => { const g = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); out.snow.push(clean(g)); };
+  for (let k = 0; k < 2; k++) drift(-d / 2 + 0.2, -w / 4 + (k * w) / 2 + (r() - 0.5), 1.3 + r() * 0.5, w * 0.32, 0.55 + r() * 0.45);
+  for (const sgn of [-1, 1]) drift(-d * 0.1 + (r() - 0.5) * d * 0.3, sgn * (w / 2 + 0.05), d * 0.38, 0.75 + r() * 0.3, 0.45 + r() * 0.4);
+  for (const sgn of [-1, 1]) if (r() < 0.7) drift(d / 2 + 0.1, sgn * (w / 2 - 0.5), 0.6 + r() * 0.3, 0.6 + r() * 0.3, 0.3 + r() * 0.25);
   // A stone foundation reaching underground, so the building sits on sloping streets.
   for (let k = 0; k < 9; k++) {
     const c = col('#8a8278').multiplyScalar(0.78 + ((k * 7) % 5) * 0.06);

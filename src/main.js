@@ -60,7 +60,7 @@ function applyMode() {
 applyMode();
 
 // ---------- world ----------
-const { world, colliders, animated, nightLights } = buildWorld(L, { lite });
+const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
 houses = buildHouses(L, { lite, renderer });
@@ -84,7 +84,9 @@ const wind = new Wind();
 if (params.has('wind')) wind.override = +params.get('wind');
 const trail = new TrailMap(64, lite ? 512 : 1024);
 const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
-const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500 } : {});
+const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500, near: 200 } : {});
+flakes.lamps = lampGlobes;
+if (params.has('snow')) wind.snowOverride = +params.get('snow');
 const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
@@ -116,7 +118,9 @@ player.onLand = (x, y, z, impact) => {
   trail.stamp(x, -y, player.heading, 0.9 + s * 0.5, 0.8 + s * 0.4, 1, 0.9);
   puffs.burst(x, -y, z + d * 0.6, Math.round(20 + 40 * s), 0.6 + s);
 };
-let nearRoofs = [], roofTimer = 0;
+let nearRoofs = [], nearTrees = [], nearWalls = [], roofTimer = 0;
+player.onShake = (x, y, z, amount) => puffs.shakeOff(x, -y, z, amount);
+player.onBreath = (mouth, heading) => puffs.breath(mouth, heading, mode === 'night');
 const SPOTS = {
   Digit1: [L.overlook.pos[0], L.overlook.pos[1] - 10, -90],
   Digit2: [L.bridge.x, L.bridge.y1 + 8, -90],
@@ -277,8 +281,14 @@ function frame() {
   if (roofTimer <= 0) {
     roofTimer = 0.5;
     nearRoofs = [...L.houses, ...L.fillers].filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < (lite ? 40 : 60) && Math.abs(h.z - player.pos.z) < 40);
+    const px = player.pos.x, pz = -player.pos.y;
+    nearTrees = trees.filter((t) => Math.hypot(t[0] - px, t[1] - pz) < (lite ? 45 : 70));
+    nearWalls = wallTops.filter((w) => Math.hypot(w[0] - px, w[1] - pz) < (lite ? 40 : 60));
   }
   puffs.roofs(nearRoofs, dt);
+  puffs.trees(nearTrees, dt);
+  puffs.walls(nearWalls, dt);
+  puffs.whirls(dt, { x: player.pos.x, z: -player.pos.y });
   puffs.update(dt);
   trail.update(renderer, dt);
   snowLayer.update(player.pos.x, -player.pos.y);
@@ -304,5 +314,5 @@ function frame() {
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera };
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops };
 requestAnimationFrame(frame);

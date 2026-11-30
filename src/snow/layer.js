@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SNOW_GLSL } from './look.js';
+import { patchSnowFragment } from './look.js';
 
 // A dense blanket of deformable snow that follows the Grinch.
 // The ground is split into tiles (8 m, ~12 cm between vertices). Tiles stay fixed in the
@@ -61,7 +61,7 @@ float snowH(vec2 xz, float depth, float fade) {
   vPress = trS.r * fade; vRim = trS.g * fade;
   vDepth = aDepth;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\n  vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'varying float vPress; varying float vRim; varying float vDepth; varying vec3 vSnowWorld;\n' + SNOW_GLSL + sh.fragmentShader
+      sh.fragmentShader = 'varying float vPress; varying float vRim; varying float vDepth;\n' + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', /* glsl */ `#include <clipping_planes_fragment>
   // Where the blanket would stretch down a wall, there is no snow.
   vec3 fN = normalize(cross(dFdx(vSnowWorld), dFdy(vSnowWorld)));
@@ -74,7 +74,8 @@ float snowH(vec2 xz, float depth, float fade) {
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.72, 0.9), pr * 0.7);
   diffuseColor.rgb *= 1.0 - 0.18 * pr;                      // compacted snow scatters less light
   diffuseColor.rgb *= 1.0 + 0.06 * clamp(vRim, 0.0, 1.0);   // fresh rims catch the light`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, 1.0 - clamp(vPress, 0.0, 1.0));');
+      // Shared snow look: relief (flattened where pressed), blue shadows, contact darkening, sparkle.
+      patchSnowFragment(sh, { sparkle: '1.0 - clamp(vPress, 0.0, 1.0)', relief: '1.0 - clamp(vPress, 0.0, 1.0)' });
     };
     return mat;
   }

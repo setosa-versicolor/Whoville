@@ -51,6 +51,19 @@ two in, and **G** summons one on demand.
   knock clumps off the eaves. A clump thumps down in a burst of powder and leaves a mound.
 - **Kicked-up snow** (`particles.js`): each step and landing throws powder that the wind carries off.
 
+- **The snow itself** (`look.js`): every snow surface has soft lumps and wind ripples bent into
+  its shading, cool blue shadows with a faint inner glow, contact darkening where it meets
+  buildings, walls and posts (from a top-down map baked at load), and twinkling ice crystals.
+- **Drifts and banks:** snow heaps against the backs and sides of buildings and along the foot
+  of every retaining wall, and banks run along street edges (open at doors and stairs). Snow
+  also sits on fence rails, lamps and benches.
+- **Weather:** snowfall comes and goes, from flurries to heavy spells, and is heaviest in a gale.
+  Flakes come in mixed sizes, big soft ones drift past the camera, and at night flakes glint in
+  lamplight. `&snow=0..1` pins the snowfall.
+- **Reactions:** gusts shake clumps off trees and stream powder off the wall tops, little
+  whirls of snow chase down the streets, snow settles on the Grinch's fur while he stands
+  still (he shakes it off when he moves), and his breath puffs in the cold.
+
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
-import { applySnowLook } from './snow/look.js';
+import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
 import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
 import { inLot, angDist } from './layout.js';
 
@@ -12,6 +12,7 @@ const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9
 
 // Street-lamp positions, collected by the dressing functions; warm light pools go under them.
 const LAMP_POOLS = [];
+const TREE_SPOTS = [];   // [three x, three z, ground y, scale] for trees that shed snow
 function lampPools(L) {
   const tex = canvasTexture(128, 128, (c, w) => {
     const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
@@ -28,7 +29,7 @@ function lampPools(L) {
 
 // Everything except the 223 houses and the Grinch.
 export function buildWorld(L, { lite = false } = {}) {
-  LAMP_POOLS.length = 0;
+  LAMP_POOLS.length = 0; TREE_SPOTS.length = 0;
   const world = new THREE.Group();
   const colliders = []; // {x, y, r, zMin, zMax}
   const animated = [];
@@ -175,6 +176,9 @@ export function buildWorld(L, { lite = false } = {}) {
   // Whimsical staircases between terraces.
   world.add(buildStairs(L, colliders));
 
+  // ---------- drifts and banks ----------
+  world.add(driftsAndBanks(L));
+
   // ---------- flat streets ----------
   const flat = (x, y) => Math.max(0, L.landHeight(x, y));
   for (const s of L.town.streets.filter((s) => s.path)) {
@@ -247,10 +251,19 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(forest(L, rand, lite ? 2800 : 6500));
   world.add(mountains(rand));
 
+  bakeSnowAO(L, colliders);
   // Night-only: warm pools of lamplight on the snow.
   const nightLights = lampPools(L);
   world.add(nightLights);
-  return { world, colliders, animated, nightLights };
+  // Lamp globes (for flakes catching their light): just above each pool, roughly lamp height.
+  const lampGlobes = LAMP_POOLS.map(([x, y]) => V(x, y, Math.max(0, L.topSurface(x, y)) + 4.3));
+  // Points along the top of every retaining wall, for snow streaming off in strong wind.
+  const wallTops = [];
+  for (let i = 1; i < L.levels.length; i++) {
+    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer, steps = Math.ceil((2 * Math.PI * rb) / 4);
+    for (let k = 0; k < steps; k++) { const a = (k / steps) * Math.PI * 2; if (lv.zAt(a) - lo.zAt(a) > 2) wallTops.push([rb * Math.cos(a), -rb * Math.sin(a), lv.zAt(a)]); }
+  }
+  return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops };
 }
 
 // Quad strip from pairs of points.
@@ -573,6 +586,7 @@ function wallFences(L) {
       const post = new THREE.CylinderGeometry(0.06, 0.08, 1.0, 5); post.translate(x, z + 0.5, -y);
       body.push(clean(tint(post, IRON)));
       if (prev) {
+        body.push(sweep([V(prev[0], prev[1], prev[2] + 1.02), V(x, y, z + 1.02)], 0.07, '#ffffff', { radial: 5, tubular: 1 }));
         for (const h of [0.45, 0.95]) {
           const rail = sweep([V(prev[0], prev[1], prev[2] + h), V(x, y, z + h)], 0.035, IRON, { radial: 4, tubular: 1 });
           body.push(rail);
@@ -794,6 +808,114 @@ function townProps(L, colliders, animated) {
   return g;
 }
 
+// Contact darkening for snow: a top-down map of the town where snow meets buildings, walls,
+// posts and props, softened with blur. Snow shaders sample it by world position.
+function bakeSnowAO(L, colliders) {
+  const X0 = -500, X1 = 260, Y0 = -300, Y1 = 300;          // world x and y (north)
+  const W = 1536, H = Math.round((W * (Y1 - Y0)) / (X1 - X0)), sc = W / (X1 - X0);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  // Canvas row 0 is three.js z = z0 = -Y1 (the north edge), so world y maps to row (Y1 - y).
+  const px = (x, y) => [(x - X0) * sc, (Y1 - y) * sc];
+  g.globalCompositeOperation = 'multiply';
+  // Walls: darker snow along the foot of every retaining wall (on the lower terrace).
+  for (let i = 1; i < L.levels.length; i++) {
+    const rb = L.levels[i].outer, [cx, cy] = px(0, 0);
+    const grad = g.createRadialGradient(cx, cy, rb * sc, cx, cy, (rb + 4) * sc);
+    grad.addColorStop(0, 'rgb(120,120,120)'); grad.addColorStop(1, 'rgb(255,255,255)');
+    g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, (rb + 4) * sc, 0, Math.PI * 2); g.arc(cx, cy, rb * sc, 0, Math.PI * 2, true); g.fill();
+  }
+  // Buildings and props: blurred shadows of their footprints (drawn off-canvas, shadow only).
+  const OFF = 100000;
+  g.shadowOffsetX = OFF; g.shadowColor = 'rgba(0,0,0,0.42)'; g.shadowBlur = 4.5 * sc;
+  g.fillStyle = '#000';
+  for (const b of [...L.houses, ...(L.fillers ?? [])]) {
+    const [x, y] = px(b.x, b.y), w = (b.w ?? b.size) * sc * 1.02, d = (b.d ?? b.size) * sc * 1.02;
+    g.save(); g.translate(x - OFF, y); g.rotate(-b.facing); g.fillRect(-d / 2, -w / 2, d, w); g.restore();
+  }
+  g.shadowColor = 'rgba(0,0,0,0.35)'; g.shadowBlur = 1.5 * sc;
+  for (const k of colliders) {
+    if (k.r > 3 || k.zMin > 2) continue;
+    const [x, y] = px(k.x, k.y);
+    g.beginPath(); g.arc(x - OFF, y, Math.max(1, k.r * sc), 0, Math.PI * 2); g.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  SNOW_UNIFORMS.uSnowAO.value = tex;
+  SNOW_UNIFORMS.uAOBox.value.set(X0, -Y1, X1 - X0, Y1 - Y0);
+}
+
+// Snow that has piled up: drifts along the foot of every retaining wall (deepest where the wall
+// is tall), and ploughed banks along both edges of every street, open at doors and stairs.
+function driftsAndBanks(L) {
+  const n1 = (x) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
+  const noise = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return n1(i) * (1 - u) + n1(i + 1) * u; };
+  // A ridge: rows of [x, y, z] across it at each sample (world coords), stitched into a strip.
+  const strips = [];
+  const ridge = (rows) => {
+    const cols = rows[0].length, pos = [], idx = [];
+    rows.forEach((row) => row.forEach(([x, y, z]) => pos.push(x, z, -y)));
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < cols - 1; j++) {
+      const q = i * cols + j;
+      idx.push(q, q + 1, q + cols, q + 1, q + cols + 1, q + cols);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    strips.push(g);
+  };
+  const doors = [...L.houses, ...(L.fillers ?? [])].map((b) => { const f = (b.d ?? b.size) / 2; return [b.x + Math.cos(b.facing) * f, b.y + Math.sin(b.facing) * f]; });
+  const nearDoor = (x, y) => doors.some(([dx, dy]) => Math.abs(dx - x) < 2.4 && Math.abs(dy - y) < 2.4 && Math.hypot(dx - x, dy - y) < 2.2);
+  const blockedAt = (x, y) => L.nearStair(x, y, 2.5) || nearDoor(x, y);
+
+  // Wall-foot drifts on the lower terrace.
+  for (let i = 1; i < L.levels.length; i++) {
+    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer, rows = [];
+    const steps = Math.ceil((2 * Math.PI * rb) / 0.8);
+    for (let k = 0; k <= steps; k++) {
+      const a = (k / steps) * Math.PI * 2 - Math.PI, ca = Math.cos(a), sa = Math.sin(a);
+      const gap = lv.zAt(a) - lo.zAt(a), zl = lo.zAt(a);
+      let h = Math.min(1.1, gap / 3) * (0.55 + 0.6 * noise(k * 0.11 + i * 9));
+      if (L.ramps.some((rp) => rp.lo.id === lo.id && L.angleIn(a, Math.min(rp.a0, rp.a1) - 0.05, Math.max(rp.a0, rp.a1) + 0.05))) h = 0;
+      if (blockedAt((rb + 1) * ca, (rb + 1) * sa)) h = 0;
+      rows.push([[rb + 0.4, h * 1.0], [rb + 1.2, h * 0.8], [rb + 2.2, h * 0.4], [rb + 3.4, 0]].map(([r, hh]) => [r * ca, r * sa, zl + hh - 0.06]));
+    }
+    ridge(rows);
+  }
+  // Street banks: both edges of each street.
+  const bankAlong = (pts) => {   // pts: [x, y, z, nx, ny] along a street edge (n points outward)
+    const rows = pts.map(([x, y, z, nx, ny], k) => {
+      let h = 0.32 * (0.6 + 0.7 * noise(k * 0.23 + x * 0.01));
+      if (blockedAt(x, y) || L.inRiver(x, y)) h = 0;
+      return [[-0.9, 0], [-0.35, h * 0.8], [0.15, h], [0.8, 0]].map(([o, hh]) => [x + nx * o, y + ny * o, z + hh - 0.05]);
+    });
+    ridge(rows);
+  };
+  for (const st of L.town.streets.filter((s) => s.path)) {
+    for (const side of [-1, 1]) {
+      const pts = [];
+      for (let i = 1; i < st.path.length; i++) {
+        const [x0, y0] = st.path[i - 1], [x1, y1] = st.path[i], len = Math.hypot(x1 - x0, y1 - y0);
+        const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty * side, ny = tx * side;
+        for (let d = 0; d < len; d += 1) { const x = x0 + tx * d + nx * 4.7, y = y0 + ty * d + ny * 4.7; pts.push([x, y, Math.max(0, L.landHeight(x, y)), nx, ny]); }
+      }
+      bankAlong(pts);
+    }
+  }
+  for (const lv of L.levels) {
+    if (lv.id === 'summit') continue;
+    for (const side of [-1, 1]) {
+      const r = lv.R + side * 4.4, steps = Math.ceil((2 * Math.PI * r) / 1), pts = [];
+      for (let k = 0; k <= steps; k++) { const a = (k / steps) * Math.PI * 2 - Math.PI; pts.push([r * Math.cos(a), r * Math.sin(a), lv.zAt(a), Math.cos(a) * side, Math.sin(a) * side]); }
+      bankAlong(pts);
+    }
+  }
+  const m = new THREE.Mesh(mergeGeometries(strips), SNOW);
+  m.receiveShadow = true;
+  return m;
+}
+
 function caveMouth(L) {
   const [x, y, z] = L.cave.pos;
   const g = new THREE.Group();
@@ -889,6 +1011,7 @@ function forest(L, rand, count) {
     if (nearTrail(x, y)) continue;
     const k = rand() < 0.5 ? 0 : rand() < 0.6 ? 1 : 2;
     keep[k].push([x, y, 0.8 + Math.pow(rand(), 1.5) * 1.9]);
+    if (r < 700) TREE_SPOTS.push([x, -y, L.landHeight(x, y), keep[k].at(-1)[2]]);
     n++;
   }
   const g = new THREE.Group();

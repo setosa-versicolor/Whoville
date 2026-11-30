@@ -44,6 +44,8 @@ export class Wind {
     const g = this.gale;
     if (g && t > g.start + g.rise + g.hold + g.fall) this.scheduleGale(240 + Math.random() * 240);
     this.speed = 1.5 + 16 * this.gust * this.gust;          // ~5 km/h calm to ~63 km/h
+    // Snowfall: light flurries and heavier spells over minutes, heaviest in a gale.
+    this.snowfall = this.snowOverride ?? Math.min(1, 0.18 + 0.62 * Math.pow(noise1(t * 0.006 + 11.3), 1.5) + 0.25 * noise1(t * 0.05 + 5.0) + 0.45 * env);
     // Blows toward the south-southwest (down off Crumpit), swinging slowly; veers in gales.
     this.dir = ((200 + 30 * Math.sin(t * 0.021) + 14 * (noise1(t * 0.4) - 0.5) + 15 * env * (noise1(t * 0.15 + 9) - 0.5)) * Math.PI) / 180;
     this.vec.set(Math.cos(this.dir) * this.speed, 0, -Math.sin(this.dir) * this.speed);
@@ -53,6 +55,7 @@ export class Wind {
   describe() {
     const kmh = Math.round(this.speed * 3.6);
     const word = kmh >= 45 ? 'gale' : kmh >= 30 ? 'strong' : kmh >= 18 ? 'breezy' : 'light';
-    return `Wind ${kmh} km/h · ${word}`;
+    const s = this.snowfall ?? 0, snow = s > 0.75 ? 'heavy snow' : s > 0.45 ? 'snowing' : 'flurries';
+    return `Wind ${kmh} km/h · ${word} · ${snow}`;
   }
 }

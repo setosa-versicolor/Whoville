@@ -47,7 +47,7 @@ function furMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust, uSnow;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
       '#include <project_vertex>', /* glsl */ `
   vec4 lp = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -67,8 +67,16 @@ function furMaterial(uniforms) {
   sway += vec3(sin(uTime * 2.1 + ph), 0.0, cos(uTime * 1.7 + ph * 1.3)) * 0.06;
   sway.y -= 0.12 * strength;
   wp.xyz += sway * tip * hairLen;
+  // Snow settles on the tips of strands that point upward.
+  #ifdef USE_INSTANCING
+    float upness = normalize((modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz).y;
+  #else
+    float upness = 1.0;
+  #endif
+  vSnowy = uSnow * smoothstep(-0.2, 0.7, upness) * smoothstep(0.35, 0.9, aT);
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;`);
+    sh.fragmentShader = 'varying float vSnowy;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), clamp(vSnowy, 0.0, 1.0));');
   };
   return m;
 }
@@ -215,7 +223,8 @@ class ClothStrip {
 export class CharacterRig {
   constructor({ lite = false } = {}) {
     const furScale = lite ? 0.45 : 1;
-    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 } };
+    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 } };
+    this.snow = 0; this.shakeT = 0;
     const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
     const skin = mat(SKIN), dark = mat(DARK);
     this.skinMats = [skin, dark, furMat];
@@ -323,11 +332,16 @@ export class CharacterRig {
     this.tmp = new THREE.Vector3();
   }
 
+  // Where the mouth is, in world space (for breath puffs).
+  mouthWorld(out = new THREE.Vector3()) { this.head.updateWorldMatrix(true, false); return out.set(0, 0.14, 0.42).applyMatrix4(this.head.matrixWorld); }
+
   setNight(on) { for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000'); }
 
   // phase: stride phase; speed01: 0 idle .. 1 full run
   animate(dt, { phase, moving, run, onGround }) {
     this.t += dt;
+    this.uniforms.uSnow.value = this.snow;
+    if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     const amp = moving ? (run ? 1 : 0.65) : 0;
     const s = Math.sin(phase);
     for (const leg of this.legs) {
@@ -349,6 +363,11 @@ export class CharacterRig {
     this.hips.position.y = 0.96 + (moving ? Math.abs(s) * 0.05 * amp - 0.02 * amp : Math.sin(this.t * 1.6) * 0.008);
     this.head.rotation.x = moving ? -0.06 : Math.sin(this.t * 0.7) * 0.04;
     this.head.rotation.y = moving ? 0 : Math.sin(this.t * 0.31) * 0.25;
+    // A dog-like shake to throw off the snow.
+    if (this.shakeT > 0) {
+      const k = this.shakeT / 0.7, w = Math.sin(this.t * 38) * k;
+      this.torso.rotation.y = w * 0.35; this.head.rotation.y = -w * 0.5; this.torso.rotation.z += w * 0.08;
+    } else this.torso.rotation.y = 0;
   }
 
   // wind: world wind (three.js m/s); vel: his own velocity (three.js m/s)

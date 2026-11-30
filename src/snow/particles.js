@@ -85,6 +85,81 @@ export class Particles {
     }
   }
 
+  // Gusts shake clumps of snow off the trees, with a puff of powder.
+  trees(spots, dt) {
+    const g = this.wind.gust;
+    if (g < 0.5) return;
+    const p = 0.05 * ((g - 0.5) / 0.5);
+    for (const [x, z, y, s] of spots) {
+      if (Math.random() > p * dt) continue;
+      const a = Math.random() * Math.PI * 2, rr = 1.2 * s, top = y + (3 + Math.random() * 4) * s;
+      const cx = x + Math.cos(a) * rr, cz = z + Math.sin(a) * rr;
+      this.spawn(cx, top, cz, this.wind.vec.x * 0.1, -0.2, this.wind.vec.z * 0.1, 6, 0.45 + Math.random() * 0.3, 0.95, 9.8, 0.15, 1);
+      for (let k = 0; k < 14; k++) this.spawn(cx, top, cz, this.wind.vec.x * 0.35 + (Math.random() - 0.5) * 1.5, Math.random() * 0.8, this.wind.vec.z * 0.35 + (Math.random() - 0.5) * 1.5, 1.6 + Math.random(), 0.25 + Math.random() * 0.3, 0.35, 0.6, 1.8);
+    }
+  }
+
+  // Strong wind streams powder off the tops of the terrace walls. pts: [x, z, y] (three.js)
+  walls(pts, dt) {
+    const g = this.wind.gust;
+    if (g < 0.4) return;
+    const rate = 6 * Math.pow((g - 0.4) / 0.6, 1.5);
+    for (const q of pts) {
+      q[3] = (q[3] ?? Math.random()) + rate * dt;
+      while (q[3] >= 1) {
+        q[3] -= 1;
+        this.spawn(q[0] + (Math.random() - 0.5) * 2.5, q[2] + 0.2, q[1] + (Math.random() - 0.5) * 2.5,
+          this.wind.vec.x * 0.3, 0.2 + Math.random() * 0.6, this.wind.vec.z * 0.3, 1.2 + Math.random() * 1.2, 0.25 + Math.random() * 0.35, 0.22 + 0.2 * g, 0.3, 1.0);
+      }
+    }
+  }
+
+  // Little whirls of snow that chase down the streets in gusts.
+  whirls(dt, around) {
+    this.whirlList ??= [];
+    const g = this.wind.gust;
+    if (around && g > 0.5 && this.whirlList.length < 2 && Math.random() < 0.5 * ((g - 0.5) / 0.5) * dt) {
+      const a = Math.random() * Math.PI * 2, d = 10 + Math.random() * 22;
+      const x = around.x + Math.cos(a) * d, z = around.z + Math.sin(a) * d, y = this.ground(x, z);
+      if (this.L.snowDepthAt(x, -z) > 0) this.whirlList.push({ x, z, y, r: 0.6 + Math.random() * 0.8, life: 3 + Math.random() * 2.5, age: 0, spin: Math.random() < 0.5 ? 1 : -1, acc: 0 });
+    }
+    for (const w of this.whirlList) {
+      w.age += dt;
+      w.x += this.wind.vec.x * 0.7 * dt + Math.sin(w.age * 2.3) * 0.6 * dt;
+      w.z += this.wind.vec.z * 0.7 * dt + Math.cos(w.age * 1.9) * 0.6 * dt;
+      w.y = this.ground(w.x, w.z);
+      const env = Math.sin(Math.PI * Math.min(1, w.age / w.life));
+      w.acc += 60 * env * dt;
+      while (w.acc >= 1) {
+        w.acc -= 1;
+        const th = Math.random() * Math.PI * 2, rr = w.r * (0.6 + Math.random() * 0.6), sp = 5 * w.spin;
+        this.spawn(w.x + Math.cos(th) * rr, w.y + Math.random() * 0.4, w.z + Math.sin(th) * rr,
+          -Math.sin(th) * sp * rr + this.wind.vec.x * 0.5, 1.2 + Math.random() * 2.2, Math.cos(th) * sp * rr + this.wind.vec.z * 0.5,
+          0.8 + Math.random() * 0.8, 0.14 + Math.random() * 0.18, 0.45, 0.7, 0.5);
+      }
+    }
+    this.whirlList = this.whirlList.filter((w) => w.age < w.life);
+  }
+
+  // A puff of breath, drifting out ahead of him and fading. mouth: three.js position.
+  breath(mouth, heading, night) {
+    const fx = Math.cos(heading), fz = -Math.sin(heading);
+    for (let k = 0; k < 7; k++) {
+      this.spawn(mouth.x, mouth.y, mouth.z, fx * (0.5 + Math.random() * 0.4) + (Math.random() - 0.5) * 0.2, 0.15 + Math.random() * 0.1, fz * (0.5 + Math.random() * 0.4) + (Math.random() - 0.5) * 0.2,
+        1.0 + Math.random() * 0.6, 0.12 + Math.random() * 0.1, night ? 0.16 : 0.22, -0.05, 1.4);
+    }
+  }
+
+  // Snow thrown off his fur when he shakes.
+  shakeOff(x, z, y, amount) {
+    const n = Math.round(30 + 60 * amount);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, s = 1.5 + Math.random() * 2.5;
+      this.spawn(x + Math.cos(a) * 0.4, y + 0.8 + Math.random() * 1.4, z + Math.sin(a) * 0.4, Math.cos(a) * s, 0.5 + Math.random() * 1.8, Math.sin(a) * s,
+        0.8 + Math.random() * 1.0, 0.06 + Math.random() * 0.1, 0.8, 4, 1.2);
+    }
+  }
+
   // Wind stripping powder off the roofs, and the odd clump sliding off the eaves.
   roofs(houses, dt) {
     const w = this.wind, g = w.gust;
