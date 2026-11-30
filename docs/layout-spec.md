@@ -1,4 +1,4 @@
-# Whoville Layout Spec (v0.3)
+# Whoville Layout Spec (v0.3.1)
 
 This spec describes a walkable Whoville for a browser game where you play the Grinch.
 It is based on the 2018 animated film *The Grinch*. The machine-readable version is
@@ -38,9 +38,13 @@ design.
 | F18 | Flatter **lower-town sprawl** spreads out to one side of the hill. | Aerial still [S1] | High |
 | F19 | The town is surrounded by **dense snowy pine forest**, with jagged white peaks behind. The Grinch looks down on it from a **snowy rise** with his sleigh. | Aerial still [S1] | High |
 | F20 | Streets are lined with **shops on both sides** (awnings, signs) and homes above. **Garlands** with bows and bells hang across the street. Lamp posts carry wreaths. **Stone walls and steps** connect levels. Streets are snowy, gently sloped and curving. | Street still [S2] | High |
+| F21 | A **cable car** with coloured cabins runs from the upper terraces out over the forest toward the mountains. | Aerial still, high-res crop [S1b] | High |
+| F22 | Early concept art shows the giant tree in a **round plaza** ringed by dense houses. | 2013 concept sketches V21 and V24 by the film's concept artist [A1] | Low. Exploratory, not the final film. |
 
 - [C1]: Computer Graphics World, "Spoiler Alert!" (2018), https://www.cgw.com/Publications/CGW/2018/Volume-41-Issue-4-Edition-4-2018-/Spoiler-Alert-.aspx
-- [S1] and [S2]: film stills, kept locally in `docs/reference/` and not committed (see §2).
+- [S1] and [S2]: film stills. [S1b] is a sharper crop of S1 from the PDF of [C1] (https://web.engr.oregonstate.edu/~mjb/cs550/grinch.pdf).
+- [A1]: John Bell's concept art, https://www.johnbell.studio/grinch. These are 2013 explorations and don't show the final design.
+- All references are kept locally in `docs/reference/` and not committed (see §2).
 
 **Inferences we've made (please check):**
 - The aerial still is taken from the **north** (from Crumpit's side). That puts the
@@ -104,6 +108,7 @@ design.
 | **The Zig-Zag** | Main road | Five switchback legs across the north face, from the Base Ring to the summit. Grades run about 7% on the lower legs and about 20% on the top leg. The upper legs run on arched viaducts (F15). |
 | **Terrace stairs** | Pedestrian | Stairs between every pair of terraces at north, east, south and west (F20). This is the Grinch's quickest way between levels. |
 | **Main Street** | Shopping street | Runs from the Town Square to the Base Ring, climbing gently (F20). |
+| **Cable car** | Gondola | From the Fourth Terrace, heading east over the river and forest (F21). The far end is unknown. |
 | **North Bridge** | River crossing | The only road in from Crumpit's side (F17). |
 
 ### 4.3 Districts
