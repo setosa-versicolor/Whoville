@@ -52,6 +52,9 @@ export class Player {
     this.onLand = null;   // (x, y, z, impactSpeed) after a jump or fall
     this.onMove = null;   // (x, y, z, heading, dist) every frame he moves
     this.lastSin = 0;
+    this.stick = { x: 0, y: 0 };   // analog input from the touch thumbstick (y = forward)
+    this.touchMode = false;          // camera swings behind him as he walks
+    this.lastLook = 0; this.jumpQueued = false;
     this.bindInput();
   }
 
@@ -68,28 +71,30 @@ export class Player {
     addEventListener('keydown', (e) => { this.keys.add(e.code); if (e.code === 'Space') e.preventDefault(); });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
+    // Mouse look (touch is handled in touch.js). Pointer events, so taps on a phone
+    // don't also arrive here as mouse drags.
     let dragging = false, lx = 0, ly = 0;
-    this.dom.addEventListener('mousedown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; });
-    addEventListener('mouseup', () => { dragging = false; });
-    this.dom.addEventListener('dblclick', () => this.dom.requestPointerLock?.());
-    addEventListener('mousemove', (e) => {
+    this.dom.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') { dragging = true; lx = e.clientX; ly = e.clientY; } });
+    addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') dragging = false; });
+    this.dom.addEventListener('dblclick', () => { if (!this.touchMode) this.dom.requestPointerLock?.(); });
+    addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
       const locked = document.pointerLockElement === this.dom;
       if (!locked && !dragging) return;
       const dx = locked ? e.movementX : e.clientX - lx, dy = locked ? e.movementY : e.clientY - ly;
       lx = e.clientX; ly = e.clientY;
-      this.yaw -= dx * 0.004;
-      this.pitch = Math.max(-0.2, Math.min(1.35, this.pitch + dy * 0.004));
+      this.look(dx * 0.004, dy * 0.004);
     });
-    this.dom.addEventListener('wheel', (e) => { this.dist = Math.max(4, Math.min(60, this.dist * (1 + Math.sign(e.deltaY) * 0.1))); e.preventDefault(); }, { passive: false });
-    // Touch: drag to look, two-finger hold to walk forward.
-    let tx = 0, ty = 0;
-    this.dom.addEventListener('touchstart', (e) => { tx = e.touches[0].clientX; ty = e.touches[0].clientY; this.touchWalk = e.touches.length > 1; }, { passive: true });
-    this.dom.addEventListener('touchmove', (e) => {
-      const t = e.touches[0]; this.yaw -= (t.clientX - tx) * 0.006; this.pitch = Math.max(-0.2, Math.min(1.35, this.pitch + (t.clientY - ty) * 0.006));
-      tx = t.clientX; ty = t.clientY;
-    }, { passive: true });
-    this.dom.addEventListener('touchend', (e) => { this.touchWalk = e.touches.length > 1; }, { passive: true });
+    this.dom.addEventListener('wheel', (e) => { this.zoom(1 + Math.sign(e.deltaY) * 0.1); e.preventDefault(); }, { passive: false });
   }
+
+  look(dYaw, dPitch) {
+    this.yaw -= dYaw;
+    this.pitch = Math.max(-0.2, Math.min(1.35, this.pitch + dPitch));
+    this.lastLook = performance.now();
+  }
+  zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
+  jump() { this.jumpQueued = true; }
 
   // Can the Grinch stand at (x, y) when his feet are at height z?
   groundAt(x, y, z) {
@@ -119,12 +124,16 @@ export class Player {
 
   update(dt) {
     const k = this.keys;
-    const fwd = (k.has('KeyW') || k.has('ArrowUp') || this.touchWalk ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-    const run = k.has('ShiftLeft') || k.has('ShiftRight');
+    let fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    let strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    // Thumbstick: how far you push sets the pace; all the way out is a run.
+    const mag = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
+    const usingStick = mag > 0.12;
+    if (usingStick) { fwd = this.stick.y; strafe = this.stick.x; }
+    const run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
     // Deep powder slows him down; packed streets don't.
     const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
-    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.1) / 0.24)));
+    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.1) / 0.24))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     let moving = false;
@@ -144,7 +153,13 @@ export class Player {
     }
     // Vertical: gravity toward the highest surface underfoot.
     const g = Math.max(-5, ...this.L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
-    if (k.has('Space') && this.onGround) { this.vz = 7.5; this.onGround = false; }
+    if ((k.has('Space') || this.jumpQueued) && this.onGround) { this.vz = 7.5; this.onGround = false; }
+    this.jumpQueued = false;
+    // On touch, the camera drifts round behind him while he walks forward.
+    if (this.touchMode && moving && fwd > 0.2 && performance.now() - this.lastLook > 700) {
+      const d = Math.atan2(Math.sin(this.heading - this.yaw), Math.cos(this.heading - this.yaw));
+      this.yaw += d * Math.min(1, dt * 1.4 * fwd);
+    }
     this.vz -= 22 * dt;
     this.pos.z += this.vz * dt;
     if (this.pos.z <= g) { this.pos.z = g; this.vz = 0; this.onGround = true; if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore); }

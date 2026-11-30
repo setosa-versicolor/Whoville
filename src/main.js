@@ -9,13 +9,20 @@ import { TrailMap } from './snow/trail.js';
 import { SnowLayer } from './snow/layer.js';
 import { Flakes } from './snow/flakes.js';
 import { Particles } from './snow/particles.js';
+import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
+
+blockPageZoom();
+const params = new URLSearchParams(location.search);
+const touch = isTouchDevice();
+// Phones and tablets get a lighter version automatically; ?full forces the full one.
+const lite = params.has('lite') || (touch && !params.has('full'));
 
 const town = await (await fetch('layout/town.json')).json();
 const L = buildLayout(town);
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, lite ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -28,7 +35,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
 const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4);
 const sun = new THREE.DirectionalLight('#fff1dc', 2.4);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(lite ? 1024 : 2048, lite ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 900 });
 sun.shadow.bias = -0.0008;
 scene.add(hemi, sun, sun.target);
@@ -51,7 +58,7 @@ function applyMode() {
 applyMode();
 
 // ---------- world ----------
-const { world, colliders, animated } = buildWorld(L);
+const { world, colliders, animated } = buildWorld(L, { lite });
 houses = buildHouses(L);
 scene.add(world, houses.group);
 
@@ -69,14 +76,12 @@ const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffff
 scene.add(moon, stars);
 
 // ---------- snow ----------
-const params = new URLSearchParams(location.search);
-const lite = params.has('lite');
 const wind = new Wind();
 if (params.has('wind')) wind.override = +params.get('wind');
 const trail = new TrailMap(64, lite ? 512 : 1024);
 const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
 const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500 } : {});
-const puffs = new Particles(L, wind, trail);
+const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
 // ---------- the Grinch ----------
@@ -128,18 +133,37 @@ let stolen = 0;
 const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
 let clock = 0;
 
-addEventListener('keydown', (e) => {
-  if (e.code === 'KeyG') wind.startGale();
-  if (e.code === 'KeyN') { mode = mode === 'day' ? 'night' : 'day'; applyMode(); }
-  if (e.code === 'KeyM') minimap.classList.toggle('big');
-  if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
-  if (SPOTS[e.code]) player.spawn(...SPOTS[e.code]);
-  if (e.code === 'KeyE' && near) {
+const SPOT_NAMES = { Digit1: 'Crumpit Overlook', Digit2: 'North Bridge', Digit3: 'Town Square', Digit4: 'Summit' };
+let toastTimer = 0;
+function toast(text) {
+  $('toast').textContent = text; $('toast').classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1600);
+}
+let spotIndex = +(params.get('spot') ?? 1) - 1;
+function travel(code) { player.spawn(...SPOTS[code]); toast(SPOT_NAMES[code]); }
+const actions = {
+  jump: () => player.jump(),
+  pilfer: () => {
+    if (!near) return;
     near.stolen = true; stolen++;
     houses.markStolen(L.houses.indexOf(near));
     $('count').textContent = `${stolen} / ${L.houses.length}`;
-  }
+    if (near === L.cindyLou) toast("Cindy Lou's house!");
+  },
+  night: () => { mode = mode === 'day' ? 'night' : 'day'; applyMode(); toast(mode === 'night' ? 'Night' : 'Day'); },
+  gale: () => { wind.startGale(); toast('A gale is coming…'); },
+  map: () => minimap.classList.toggle('big'),
+  travel: () => { spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
+};
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyG') actions.gale();
+  if (e.code === 'KeyN') actions.night();
+  if (e.code === 'KeyM') actions.map();
+  if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
+  if (SPOTS[e.code]) { spotIndex = +e.code.slice(-1) - 1; travel(e.code); }
+  if (e.code === 'KeyE') actions.pilfer();
 });
+if (touch) setupTouch(player, canvas, actions);
 
 let near = null;
 function nearestHouse() {
@@ -212,8 +236,11 @@ function drawMinimap() {
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
-  camera.aspect = w / h; camera.updateProjectionMatrix();
+  camera.aspect = w / h;
+  camera.fov = w / h < 1 ? 72 : 60;   // a wider view on a phone held upright
+  camera.updateProjectionMatrix();
 }
+visualViewport?.addEventListener('resize', resize);
 addEventListener('resize', resize);
 resize();
 
@@ -228,7 +255,7 @@ function frame() {
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;
-    nearRoofs = L.houses.filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < 60 && Math.abs(h.z - player.pos.z) < 40);
+    nearRoofs = L.houses.filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < (lite ? 40 : 60) && Math.abs(h.z - player.pos.z) < 40);
   }
   puffs.roofs(nearRoofs, dt);
   puffs.update(dt);
@@ -245,6 +272,7 @@ function frame() {
 
   near = nearestHouse();
   $('prompt').style.display = near ? 'block' : 'none';
+  $('btnPilfer').style.display = near ? 'grid' : 'none';
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   $('clock').textContent = hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;

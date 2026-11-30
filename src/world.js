@@ -9,14 +9,14 @@ const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', ro
 const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9 });
 
 // Everything except the 223 houses and the Grinch.
-export function buildWorld(L) {
+export function buildWorld(L, { lite = false } = {}) {
   const world = new THREE.Group();
   const colliders = []; // {x, y, r, zMin, zMax}
   const animated = [];
   const rand = rng('whoville');
 
   // ---------- land ----------
-  const size = 4600, segs = 460;
+  const size = 4600, segs = lite ? 300 : 460;
   const ground = new THREE.PlaneGeometry(size, size, segs, segs);
   ground.rotateX(-Math.PI / 2);
   const p = ground.attributes.position;
@@ -152,7 +152,7 @@ export function buildWorld(L) {
   world.add(cableCar(L, animated));
 
   // ---------- forest and mountains ----------
-  world.add(forest(L, rand));
+  world.add(forest(L, rand, lite ? 2800 : 6500));
   world.add(mountains(rand));
 
   return { world, colliders, animated };
@@ -330,7 +330,7 @@ function cableCar(L, animated) {
   return g;
 }
 
-function forest(L, rand) {
+function forest(L, rand, count) {
   // One tree shape: three snowy tiers.
   const parts = [];
   [[3.2, 5, 1.5], [2.5, 4.4, 4.5], [1.7, 3.6, 7.2]].forEach(([r, h, y], i) => {
@@ -353,7 +353,7 @@ function forest(L, rand) {
   };
   const rf = L.landmarks.reindeer_field.pos;
   const keep = [];
-  for (let i = 0; i < 16000 && keep.length < 6500; i++) {
+  for (let i = 0; i < 16000 && keep.length < count; i++) {
     const a = rand() * Math.PI * 2, r = 225 + Math.pow(rand(), 0.9) * 1600;
     const x = Math.cos(a) * r, y = Math.sin(a) * r;
     if (x < -140 && x > -480 && Math.abs(y) < 250) continue;      // Lower Town

@@ -20,6 +20,12 @@ python3 -m http.server 8000     # or: npx serve
 and scroll to zoom. E pilfers a house, N toggles day and night, M opens the big map, G summons a
 gale, and H hides the help. 1–4 travel to the Overlook, Bridge, Town Square and Summit.
 
+**On a phone or tablet:** drag on the left half of the screen to move (push far to run). Drag on
+the right half to look, and pinch to zoom the camera. Use the on-screen buttons to jump and
+pilfer; Night, Gale and Travel are at the side, and tapping the minimap enlarges it. Touch
+devices get a lighter graphics setting automatically, and `?full` forces the full one. The page
+itself never zooms.
+
 URL options for testing: `?spot=1..4`, `?mode=day`, and `&yaw=` `&pitch=` `&dist=` to set the camera.
 Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower machines.
 
