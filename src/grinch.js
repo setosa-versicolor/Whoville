@@ -145,6 +145,7 @@ export class Player {
       if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; }
       moving = done && (fwd !== 0 || strafe !== 0);
     }
+    if (this.onGround && !onIce && depth > 0.25 && hsp > 11 && Math.random() < dt * 0.12) { this.tripNext = true; }
     // Sliding: carried along faster than his feet are going (after a landing, or on ice).
     const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
     this.sliding = sliding;
@@ -167,7 +168,12 @@ export class Player {
     if (this.pos.z <= g) {
       this.pos.z = g; this.vz = 0; this.onGround = true;
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
-      if (!wasOnGround) { const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y); this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035); }
+      if (!wasOnGround) {
+        const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.L.snowDepthAt(this.pos.x, this.pos.y);
+        this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
+        // In snow, speed and depth decide: packed streets skid; deep powder at speed trips him.
+        if (!ice && dd > 0.15 && hs > 6.5 && Math.random() < Math.min(0.95, (hs - 6.5) / 6 + (dd - 0.15) * 2.5)) hardLanding = true;
+      }
       // Falling too fast always knocks him over; with sacks on, even a modest drop does.
       if (!wasOnGround && (vzBefore < -11 || (this.load > 0 && vzBefore < -8.5))) hardLanding = true;
     }
@@ -184,7 +190,8 @@ export class Player {
       this.onStep?.(this.pos.x + lx + Math.cos(this.heading) * 0.2, this.pos.y + ly + Math.sin(this.heading) * 0.2, this.pos.z, this.heading, side, run);
     }
     this.lastSin = sinNow;
-    if (hardLanding) { this.stumble('fall'); return; }
+    if (hardLanding) { this.stumble(vzBefore < -11 ? 'fall' : 'trip'); return; }
+    if (this.tripNext) { this.tripNext = false; this.stumble('trip'); return; }
 
     // Model: its face points along three.js +z, so turn it to the heading.
     // His feet sink to the bottom of his own footprints.
@@ -197,6 +204,7 @@ export class Player {
     else if (this.rig.snow > 0.18 && this.rig.shakeT === 0) { this.rig.shakeT = 0.7; this.onShake?.(this.pos.x, this.pos.y, this.pos.z, this.rig.snow); }
     if (this.rig.shakeT > 0) this.rig.snow = Math.max(0, this.rig.snow - dt * 2.2);
     else if (moving) this.rig.snow = Math.max(0, this.rig.snow - dt * 0.05);
+    if (this.rig.cover > 0) this.rig.setCover(this.rig.cover - dt / 16);
     this.breathT = (this.breathT ?? 1) - dt;
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
     this.rig.animate(dt, { phase: this.phase, moving: moving && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0 });
@@ -232,57 +240,103 @@ export class Player {
   stumble(reason) {
     if (this.tumble) return;
     const sp = Math.hypot(this.hv.x, this.hv.y);
-    const v = Math.max(3.5, sp * 0.9), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
-    this.tumble = { phase: 'slide', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v, pitch: 0, pitchV: 6 + sp * 0.35, roll: 0, rollV: (Math.random() - 0.5) * 7, landed: false, furrow: 0, reason };
+    const v = Math.max(3.2, sp * 0.9), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
+    // A fall from height goes straight into the dive; anything else staggers first.
+    this.tumble = { stage: reason === 'fall' ? 'dive' : 'stagger', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v,
+      pitch: 0, pitchV: reason === 'fall' ? 5 : 0, roll: 0, rollV: (Math.random() - 0.5) * 3, landed: false, furrow: 0, reason };
+    this.heading = dirT;
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
     this.load = 0; this.rig.setSacks(0); this.balance = 0;
-    this.rig.flop(0, 'limp');
+    this.rig.joints();
     this.onTumble?.(reason);
   }
 
   updateTumble(dt) {
     const T = this.tumble, L = this.L;
     T.t += dt;
-    if (T.phase === 'slide') {
-      // Slide on his front, slowed by the snow (deep powder grabs harder).
-      const depth = L.snowDepthAt(this.pos.x, this.pos.y);
-      const f = Math.exp(-dt * (L.onIce(this.pos.x, this.pos.y) ? 0.45 : 1.8 + depth * 6));
+    const next = (stage) => { T.stage = stage; T.t = 0; };
+    const move = (fr) => {
+      // Carry on along the ground, slowed by friction (ice barely, deep powder hard).
+      const f = Math.exp(-dt * fr);
       T.vx *= f; T.vy *= f;
       const nx = this.pos.x + T.vx * dt, ny = this.pos.y + T.vy * dt;
       const g = this.groundAt(nx, ny, this.pos.z);
       if (g !== null && g > this.pos.z - 2.5) { this.pos.x = nx; this.pos.y = ny; } else { T.vx *= -0.3; T.vy *= -0.3; }
-      // Falls onto his face: pitch swings forward past flat, bounces, settles.
-      T.pitchV += (-(T.pitch - Math.PI / 2) * 38 - T.pitchV * 5) * dt;
-      T.pitch += T.pitchV * dt;
-      T.rollV += (-T.roll * 14 - T.rollV * 3) * dt;
-      T.roll += T.rollV * dt;
-      if (!T.landed && T.pitch > 1.2) { T.landed = true; this.rig.snow = 1; this.rig.kickFlop(1); this.onTumbleImpact?.(this.pos.x, this.pos.y, this.pos.z, Math.hypot(T.vx, T.vy)); }
-      const sp = Math.hypot(T.vx, T.vy);
-      T.furrow += sp * dt;
-      if (T.landed && T.furrow > 0.35 && sp > 0.4) { T.furrow = 0; this.onTumbleSlide?.(this.pos.x, this.pos.y, this.pos.z, this.heading, sp); }
-      if (T.t > 1.3 && sp < 0.5) { T.phase = 'down'; T.t = 0; }
-      this.rig.flop(dt, 'limp');
-    } else if (T.phase === 'down') {
-      T.pitch += (Math.PI / 2 - T.pitch) * Math.min(1, dt * 6); T.roll *= 1 - Math.min(1, dt * 4);
-      this.rig.flop(dt, 'limp');
-      if (T.t > 0.8) { T.phase = 'getup'; T.t = 0; T.pitch0 = T.pitch; }
-    } else {
-      // Push up and stand, limbs springing back.
-      const u = Math.min(1, T.t / 0.9), e = u * u * (3 - 2 * u);
-      T.pitch = T.pitch0 * (1 - e); T.roll *= 1 - Math.min(1, dt * 6);
-      this.rig.flop(dt, 'stand');
-      if (u >= 1) { this.hv.x = this.hv.y = 0; this.tumble = null; this.rig.endFlop(); this.rig.shakeT = 0; this.vz = 0; this.onGetUp?.(); }
+    };
+    const ice = L.onIce(this.pos.x, this.pos.y), depth = L.snowDepthAt(this.pos.x, this.pos.y);
+    const ease = (u) => u * u * (3 - 2 * u);
+    switch (T.stage) {
+      case 'stagger': {   // arms windmilling, lurching forward, trying to catch himself
+        move(ice ? 0.4 : 2.5);
+        T.pitch += (0.28 + Math.sin(T.t * 14) * 0.1 - T.pitch) * Math.min(1, dt * 10);
+        T.roll = Math.sin(T.t * 12) * 0.18;
+        if (T.t > 0.42) { next('dive'); T.pitchV = 6.5; }
+        break;
+      }
+      case 'dive':
+      case 'slide': {     // dive forward, belly-flop (heels kicking up behind), slide
+        move(ice ? 0.45 : 1.6 + depth * 7);
+        T.pitchV += (-(T.pitch - Math.PI / 2) * (T.landed ? 30 : 16) - T.pitchV * (T.landed ? 3.2 : 1.5)) * dt;
+        T.pitch += T.pitchV * dt;
+        T.rollV += (-T.roll * 14 - T.rollV * 3) * dt; T.roll += T.rollV * dt;
+        if (!T.landed && T.pitch > 1.25) {
+          T.landed = true; T.pitchV *= 1.25;          // overshoot: heels flip up behind him
+          this.rig.setCover(0.88); this.rig.kickFlop(1.2);
+          this.onTumbleImpact?.(this.pos.x, this.pos.y, this.pos.z, Math.hypot(T.vx, T.vy), ice);
+          next('slide');
+        }
+        const sp = Math.hypot(T.vx, T.vy);
+        T.furrow += sp * dt;
+        if (T.landed && T.furrow > 0.35 && sp > 0.4) { T.furrow = 0; this.onTumbleSlide?.(this.pos.x, this.pos.y, this.pos.z, this.heading, sp, ice); }
+        if (T.landed && T.t > 0.9 && sp < 0.5) next('lie');
+        break;
+      }
+      case 'lie': {       // lies there, then lifts his head and shakes the snow off his face
+        move(6);
+        T.pitch += (Math.PI / 2 - T.pitch) * Math.min(1, dt * 6); T.roll *= 1 - Math.min(1, dt * 4);
+        if (T.t > 0.95) { next('push'); T.p0 = T.pitch; }
+        break;
+      }
+      case 'push': {      // push up on his arms
+        const u = ease(Math.min(1, T.t / 0.5));
+        T.pitch = T.p0 + (1.0 - T.p0) * u; T.roll *= 1 - Math.min(1, dt * 6);
+        if (T.t > 0.5) { next('kneel'); T.p0 = T.pitch; }
+        break;
+      }
+      case 'kneel': {     // up onto one knee
+        const u = ease(Math.min(1, T.t / 0.55));
+        T.pitch = T.p0 + (0.28 - T.p0) * u;
+        if (T.t > 0.6) { next('rise'); T.p0 = T.pitch; }
+        break;
+      }
+      case 'rise': {      // stand, wobble, then a big shake to throw off some of the snow
+        const u = ease(Math.min(1, T.t / 0.5));
+        T.pitch = T.p0 * (1 - u);
+        if (T.t > 0.55) {
+          this.hv.x = this.hv.y = 0; this.tumble = null; this.vz = 0;
+          this.rig.endFlop();
+          this.rig.shakeT = 0.7;
+          this.onShake?.(this.pos.x, this.pos.y, this.pos.z, 0.8);
+          this.rig.setCover(this.rig.cover * 0.65);
+          this.onGetUp?.();
+        }
+        break;
+      }
     }
+    const stage = this.tumble ? T.stage : 'rise';
+    this.rig.tumblePose(dt, stage, T.t, T.pitch);
     const g = Math.max(-5, ...L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
     this.pos.z = g; this.vz = 0; this.onGround = true;
     // Body orientation: heading, then pitched onto his front, with a little roll.
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading + Math.PI / 2)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), T ? T.pitch : 0))
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), T ? T.roll : 0));
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), T.pitch))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), T.roll));
     this.model.quaternion.copy(q);
-    const lie = Math.sin(Math.min(Math.PI / 2, Math.max(0, T ? T.pitch : 0)));
-    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + 0.3 * lie));
-    this.vel.set(T ? T.vx : 0, 0, T ? -T.vy : 0);
+    const lie = Math.sin(Math.min(Math.PI / 2, Math.max(0, T.pitch)));
+    // Lying, his body rests on the snow; pushing up, his chest rises off it.
+    const lift = stage === 'push' ? 0.3 + 0.15 * Math.min(1, T.t / 0.5) : 0.3;
+    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + lift * lie));
+    this.vel.set(this.tumble ? T.vx : 0, 0, this.tumble ? -T.vy : 0);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
     this.updateCamera(dt);
   }

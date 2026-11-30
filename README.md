@@ -44,10 +44,19 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   in snow, a short furrow in deep powder), and the frozen river is walkable, slippery ice: slow
   to get going, slow to stop, and a running jump onto it sends him a long way. Sliding wobbles
   a pile of sacks, and tumbles keep their momentum.
+- **Falls:** a tumble plays out in stages: a windmilling stagger, a dive, a belly flop with the
+  heels flipping up, a slide, lying still (then lifting his head to shake the snow off his
+  face), pushing up on his arms, a knee, standing with a wobble, and a big shake. Each joint is
+  a damped spring chasing the stage's pose, so it overshoots and follows through. In snow, a
+  fast landing in deep powder (or a sprint through it) trips him face-first; on packed streets
+  and ice he skids instead.
+- **Snow coat:** after a fall he's caked white (fur, face and clumps of snow stuck on him).
+  It fades over about 15 seconds, the clumps dropping off one at a time.
 - **The sled:** it waits at the bottom of the Crumpit trail by the bridge. Walk up to it and
   the sacks on your back fly in and are safe for good; the heap of presents in the sled grows.
-  Travel is off while you carry sacks. The minimap shows the sled (red) and dropped sacks
-  (orange).
+  Travel is off while you carry sacks. To find the sled, look for its column of golden light
+  above the bridge (brighter while you carry sacks), the compass at the top of the screen,
+  and the dotted line on the minimap. Dropped sacks show as orange dots.
 
 ![A tumble](docs/heist-tumble.png)
 ![At the sled](docs/heist-sled.png)

@@ -85,6 +85,32 @@ export class Heist {
       this.heap.setMatrixAt(i, m);
       this.heap.setColorAt(i, new THREE.Color(GIFT[i % GIFT.length]));
     }
+    // A beacon so you can always find the sled: a tall column of soft golden light that pulses
+    // (brighter while you're carrying sacks), plus a pole with a lantern and a pennant.
+    const beamMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uPower: { value: 0.6 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uTime, uPower; varying vec2 vUv;
+        void main() {
+          float edge = pow(sin(vUv.x * 3.14159), 2.0);
+          float fade = (1.0 - vUv.y) * (0.75 + 0.25 * sin(uTime * 2.2 - vUv.y * 9.0));
+          gl_FragColor = vec4(1.0, 0.82, 0.42, edge * fade * uPower * 0.55);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    });
+    this.beamMat = beamMat;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 4.2, 90, 24, 1, true), beamMat);
+    beam.position.copy(V(sx, sy, this.sled.z + 45)); beam.renderOrder = 4; beam.frustumCulled = false;
+    scene.add(beam);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 6), new THREE.MeshStandardMaterial({ color: '#5b3d27' }));
+    pole.position.set(-1.9, 3, 1.1); this.sledGroup.add(pole);
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), new THREE.MeshBasicMaterial({ color: '#ffd27a' }));
+    lantern.position.set(-1.9, 6.2, 1.1); this.sledGroup.add(lantern);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9, 8, 1), new THREE.MeshStandardMaterial({ color: '#e2504f', side: THREE.DoubleSide }));
+    flag.geometry.translate(0.8, 0, 0); flag.position.set(-1.9, 5.4, 1.1); this.sledGroup.add(flag);
+    this.flag = flag;
+    colliders.push({ x: sx + 0, y: sy, r: 0.3, zMin: this.sled.z - 1, zMax: this.sled.z + 6 });
+
     // Hook the player's tumbles.
     player.onStumble = (pos, load, heading, speed) => this.scatter(pos, load, heading, speed);
   }
@@ -108,6 +134,14 @@ export class Heist {
 
   update(dt) {
     const P = this.player, pp = V(P.pos.x, P.pos.y, P.pos.z);
+    this.time = (this.time ?? 0) + dt;
+    this.beamMat.uniforms.uTime.value = this.time;
+    const want = P.load > 0 ? 2.2 : this.sacks.length ? 1.6 : 1.0;
+    this.beamMat.uniforms.uPower.value += (want - this.beamMat.uniforms.uPower.value) * Math.min(1, dt * 2);
+    // The pennant flaps.
+    const fp = this.flag.geometry.attributes.position;
+    for (let i = 0; i < fp.count; i++) { const x = fp.getX(i); fp.setZ(i, Math.sin(this.time * 6 - x * 3) * 0.15 * x); }
+    fp.needsUpdate = true;
     // Dropped sacks: bounce and roll in the snow, then lie still.
     for (const s of this.sacks) {
       s.age += dt;

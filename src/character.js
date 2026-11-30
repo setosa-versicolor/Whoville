@@ -48,7 +48,7 @@ function furMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust, uSnow;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
       '#include <project_vertex>', /* glsl */ `
   vec4 lp = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -75,6 +75,16 @@ function furMaterial(uniforms) {
     float upness = 1.0;
   #endif
   vSnowy = uSnow * smoothstep(-0.2, 0.7, upness) * smoothstep(0.35, 0.9, aT);
+  // A coat of snow after a fall: whole strands go white in patches that thin out as it fades.
+  #ifdef USE_INSTANCING
+    vec3 pc = instanceMatrix[3].xyz * 4.0;
+    float patchK = fract(sin(dot(floor(pc), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.6 + fract(sin(dot(floor(pc * 2.3), vec3(39.3, 11.1, 73.7))) * 43758.5453) * 0.4;
+  #else
+    float patchK = 0.5;
+  #endif
+  // Soft, uneven frosting: neighbouring patches blend, tips whitest, roots still a little green.
+  float frost = smoothstep(patchK - 0.35, patchK + 0.1, uCover * 1.1);
+  vSnowy = max(vSnowy, frost * mix(0.55, 0.97, smoothstep(0.1, 0.9, aT)));
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = 'varying float vSnowy;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.98, 1.0), clamp(vSnowy, 0.0, 1.0));');
@@ -224,7 +234,8 @@ class ClothStrip {
 export class CharacterRig {
   constructor({ lite = false } = {}) {
     const furScale = lite ? 0.45 : 1;
-    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 } };
+    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 } };
+    this.coverU = { value: 0 }; this.cover = 0;
     this.snow = 0; this.shakeT = 0;
     const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
     const skin = mat(SKIN), dark = mat(DARK);
@@ -333,8 +344,31 @@ export class CharacterRig {
     this.stack = new THREE.Group(); this.stack.position.set(0, 0.35, -0.45); torso.add(this.stack);
     this.sackGeo = sackGeometry(); this.sackMeshes = [];
     this.sway = { x: 0, z: 0, vx: 0, vz: 0 };
+    // Snow coat on skin (face, hands, feet): patches of white that fade with the fur's.
+    for (const m of [skin, dark]) {
+      m.onBeforeCompile = (sh) => {
+        sh.uniforms.uCover = this.coverU;
+        sh.vertexShader = 'varying vec3 vLocalP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLocalP = position;');
+        sh.fragmentShader = 'uniform float uCover;\nvarying vec3 vLocalP;\n' + sh.fragmentShader.replace('#include <color_fragment>',
+          '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, uCover * 0.9) * 0.9);');
+      };
+      m.customProgramCacheKey = () => 'grinch-skin-snow';
+    }
+    // Clumps of snow stuck on him, each dropping off at its own point as the coat fades.
+    const clumpMat = new THREE.MeshStandardMaterial({ color: '#f6f9ff', roughness: 0.9 });
+    this.clumps = [];
+    const stick = (parent, x, y, z, r, th) => {
+      const g = new THREE.SphereGeometry(r, 8, 6); g.scale(1.3, 0.75, 1.1);
+      const m = new THREE.Mesh(g, clumpMat); m.position.set(x, y, z); m.rotation.set(Math.random(), Math.random() * 6, Math.random());
+      m.visible = false; parent.add(m); this.clumps.push({ mesh: m, th });
+    };
+    stick(head, 0.02, 0.52, 0.02, 0.13, 0.15); stick(head, -0.12, 0.42, 0.18, 0.07, 0.55); stick(head, 0.05, 0.2, 0.33, 0.06, 0.75);
+    stick(torso, -0.25, 0.78, 0.05, 0.11, 0.25); stick(torso, 0.26, 0.74, -0.04, 0.1, 0.4); stick(torso, 0.05, 0.45, 0.36, 0.13, 0.35);
+    stick(torso, -0.1, 0.25, 0.37, 0.1, 0.65); stick(torso, 0.1, 0.55, -0.36, 0.12, 0.5); stick(torso, -0.15, 0.1, -0.34, 0.09, 0.85);
+    this.arms.forEach((arm, i) => stick(arm.elbow, 0, -0.25, 0.06, 0.07, 0.45 + i * 0.3));
+    this.legs.forEach((leg, i) => stick(leg.knee, 0, -0.2, 0.08, 0.08, 0.3 + i * 0.35));
     // Floppy limbs for tumbles: each joint angle is a damped spring.
-    this.flopJ = null;
+    this.J = null;
     this.t = 0;
     this.tmp = new THREE.Vector3();
   }
@@ -365,27 +399,93 @@ export class CharacterRig {
     this.stack.rotation.z = s.z + Math.sin(this.t * 5.3 + 1) * wob;
   }
 
-  // Ragdoll-ish limbs: springs toward a limp pose (or back to standing), kicked on impacts.
-  flop(dt, mode) {
-    if (!this.flopJ) {
-      const J = (o, ax) => ({ o, ax, a: o.rotation[ax], v: (Math.random() - 0.5) * 14 });
-      this.flopJ = [];
-      for (const arm of this.arms) this.flopJ.push(Object.assign(J(arm.shoulder, 'x'), { limp: -2.4 + Math.random() * 0.8 }), Object.assign(J(arm.shoulder, 'z'), { limp: arm.side * (0.9 + Math.random() * 0.6) }), Object.assign(J(arm.elbow, 'x'), { limp: -0.2 - Math.random() * 0.6 }));
-      for (const leg of this.legs) this.flopJ.push(Object.assign(J(leg.hip, 'x'), { limp: 0.2 + Math.random() * 0.5 }), Object.assign(J(leg.hip, 'z'), { limp: leg.side * (0.25 + Math.random() * 0.3) }), Object.assign(J(leg.knee, 'x'), { limp: 0.3 + Math.random() * 0.9 }), Object.assign(J(leg.ankle, 'x'), { limp: 0.6 }));
-      this.flopJ.push(Object.assign(J(this.head, 'x'), { limp: -0.5 }), Object.assign(J(this.head, 'y'), { limp: (Math.random() - 0.5) * 1.2 }), Object.assign(J(this.torso, 'x'), { limp: 0.05 }));
+  // ---------- tumbles ----------
+  // Every joint is a damped spring chasing a target angle. Each stage of a tumble sets new
+  // targets (windmilling stagger, dive, limp flop, head-lift, push-up, kneel, rise), so he
+  // moves between poses with natural overshoot and follow-through instead of snapping.
+  joints() {
+    if (this.J) return this.J;
+    const J = {}, add = (key, o, ax) => { J[key] = { o, ax, a: o.rotation[ax], v: 0 }; };
+    this.arms.forEach((arm) => { const s = arm.side < 0 ? 'L' : 'R'; add('sh' + s + 'x', arm.shoulder, 'x'); add('sh' + s + 'z', arm.shoulder, 'z'); add('el' + s, arm.elbow, 'x'); });
+    this.legs.forEach((leg) => { const s = leg.side < 0 ? 'L' : 'R'; add('hip' + s + 'x', leg.hip, 'x'); add('hip' + s + 'z', leg.hip, 'z'); add('knee' + s, leg.knee, 'x'); add('ank' + s, leg.ankle, 'x'); });
+    add('headx', this.head, 'x'); add('heady', this.head, 'y'); add('torsox', this.torso, 'x'); add('torsoz', this.torso, 'z');
+    J.drop = { a: 0, v: 0 };
+    this.limp = {};
+    for (const k of Object.keys(J)) this.limp[k] = 0;
+    for (const s of ['L', 'R']) {
+      const sd = s === 'L' ? -1 : 1;
+      Object.assign(this.limp, { ['sh' + s + 'x']: -2.5 + Math.random() * 0.9, ['sh' + s + 'z']: sd * (0.8 + Math.random() * 0.7), ['el' + s]: -0.2 - Math.random() * 0.7,
+        ['hip' + s + 'x']: 0.2 + Math.random() * 0.5, ['hip' + s + 'z']: sd * (0.25 + Math.random() * 0.3), ['knee' + s]: 0.3 + Math.random() * 1.0, ['ank' + s]: 0.6 });
     }
-    this.t += dt;
-    const k = mode === 'stand' ? 60 : 28, c = mode === 'stand' ? 11 : 3.2;
-    for (const j of this.flopJ) {
-      const target = mode === 'stand' ? (j.o === this.torso && j.ax === 'x' ? 0.16 : 0) : j.limp;
-      j.v += (k * (target - j.a) - c * j.v) * dt;
-      j.a += j.v * dt;
-      j.o.rotation[j.ax] = j.a;
-    }
-    this.hips.position.y = 0.96;
+    this.limp.headx = -0.4; this.limp.heady = (Math.random() - 0.5) * 1.2;
+    return (this.J = J);
   }
-  kickFlop(strength) { for (const j of this.flopJ ?? []) j.v += (Math.random() - 0.5) * 16 * strength; }
-  endFlop() { this.flopJ = null; }
+
+  // Target pose for a tumble stage. t: seconds into the stage; pitch: his body pitch.
+  tumbleTargets(stage, t, pitch) {
+    const T = { ...this.limp }, both = (f) => { for (const s of ['L', 'R']) f(s, s === 'L' ? -1 : 1); };
+    if (stage === 'stagger') {
+      both((s, sd) => { T['sh' + s + 'x'] = Math.sin(t * 17 + (sd > 0 ? Math.PI : 0)) * 2.3 - 0.8; T['sh' + s + 'z'] = sd * 1.1; T['el' + s] = -0.5; });
+      Object.assign(T, { hipLx: -1.0, kneeL: 0.5, ankL: 0.3, hipRx: 0.7, kneeR: 1.0, ankR: -0.2, hipLz: -0.1, hipRz: 0.1, torsox: 0.22, headx: 0.35, heady: Math.sin(t * 11) * 0.45 });
+      return { T, k: 140, c: 11 };
+    }
+    if (stage === 'dive') {
+      both((s, sd) => { T['sh' + s + 'x'] = -2.9; T['sh' + s + 'z'] = sd * 0.35; T['el' + s] = -0.1; T['hip' + s + 'x'] = 0.45; T['hip' + s + 'z'] = sd * 0.12; T['knee' + s] = 0.35; T['ank' + s] = 0.6; });
+      Object.assign(T, { headx: -0.75, heady: 0, torsox: -0.1 });
+      return { T, k: 110, c: 10 };
+    }
+    if (stage === 'slide' || stage === 'lie') {
+      // Limp; in the second half of lying there he lifts his head and shakes the snow off his face.
+      if (stage === 'lie' && t > 0.45) { T.headx = -1.0; T.heady = Math.sin(t * 22) * 0.6 * Math.max(0, 1 - (t - 0.45) / 0.5); }
+      return { T, k: stage === 'slide' ? 26 : 34, c: 3.4 };
+    }
+    if (stage === 'push') {
+      // Arms straight down to the ground under his chest, legs straight behind.
+      both((s, sd) => { T['sh' + s + 'x'] = -pitch; T['sh' + s + 'z'] = sd * 0.22; T['el' + s] = -0.12; T['hip' + s + 'x'] = 0.05; T['hip' + s + 'z'] = sd * 0.08; T['knee' + s] = 0.1; T['ank' + s] = 0.7; });
+      Object.assign(T, { headx: -0.6, heady: 0, torsox: 0 });
+      return { T, k: 95, c: 12 };
+    }
+    if (stage === 'kneel') {
+      // One knee down, the other foot planted, a hand on the raised knee.
+      Object.assign(T, { hipLx: -1.45, kneeL: 1.5, ankL: -0.05, hipLz: -0.08, hipRx: 0.05, kneeR: 1.95, ankR: 0.85, hipRz: 0.08,
+        shLx: -1.0, shLz: -0.25, elL: -0.7, shRx: 0.35, shRz: 0.3, elR: -0.3, torsox: 0.25, headx: -0.15, heady: 0, drop: 0.5 });
+      return { T, k: 90, c: 12 };
+    }
+    // Rise: back to standing, with a little wobble.
+    for (const k of Object.keys(T)) T[k] = 0;
+    T.torsox = 0.16 + Math.sin(t * 9) * 0.1 * Math.max(0, 1 - t * 2); T.torsoz = Math.sin(t * 7) * 0.08 * Math.max(0, 1 - t * 2);
+    both((s, sd) => { T['sh' + s + 'z'] = sd * (0.12 + 0.5 * Math.max(0, 1 - t * 2.5)); });
+    return { T, k: 70, c: 9 };
+  }
+
+  tumblePose(dt, stage, t, pitch) {
+    const J = this.joints(), { T, k, c } = this.tumbleTargets(stage, t, pitch);
+    this.t += dt;
+    for (const [key, j] of Object.entries(J)) {
+      j.v += (k * ((T[key] ?? 0) - j.a) - c * j.v) * dt;
+      j.a += j.v * dt;
+      if (j.o) j.o.rotation[j.ax] = j.a;
+    }
+    this.hips.position.y = 0.96 - J.drop.a;
+  }
+  kickFlop(strength) { for (const j of Object.values(this.J ?? {})) j.v += (Math.random() - 0.5) * 16 * strength; }
+  endFlop() { this.J = null; this.hips.position.y = 0.96; this.torso.rotation.z = 0; }
+  flop(dt, mode) { this.tumblePose(dt, mode === 'stand' ? 'rise' : 'slide', 0, 0); }
+
+  // ---------- snow coat ----------
+  // After a fall he's caked in snow: fur and face whitened in patches, with clumps stuck on.
+  // As cover fades the patches thin out and the clumps drop off one by one.
+  setCover(v) {
+    const before = this.cover ?? 0;
+    this.cover = Math.max(0, Math.min(1, v));
+    this.uniforms.uCover.value = this.cover;
+    this.coverU.value = this.cover;
+    for (const cl of this.clumps) {
+      const was = before > cl.th, now = this.cover > cl.th;
+      cl.mesh.visible = now;
+      if (was && !now) this.onClumpFall?.(cl.mesh.getWorldPosition(new THREE.Vector3()));
+    }
+  }
 
   // Where the mouth is, in world space (for breath puffs).
   mouthWorld(out = new THREE.Vector3()) { this.head.updateWorldMatrix(true, false); return out.set(0, 0.14, 0.42).applyMatrix4(this.head.matrixWorld); }

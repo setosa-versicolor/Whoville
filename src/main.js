@@ -251,7 +251,16 @@ function drawMinimap() {
   c.strokeStyle = '#d9534f'; c.lineWidth = Math.max(2, 5 * s);
   for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
   // The sled and any dropped sacks.
-  { const [sx, sy] = P(heist.sled.x, heist.sled.y); c.fillStyle = '#e2504f'; c.fillRect(sx - 4, sy - 3, 8, 6); c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(sx - 4, sy - 3, 8, 6); }
+  {
+    const [sx, sy] = P(heist.sled.x, heist.sled.y), pulse = 1 + 0.35 * Math.sin(performance.now() / 180);
+    if (player.load > 0) {   // a dotted line from you to the sled
+      const [gx0, gy0] = P(player.pos.x, player.pos.y);
+      c.save(); c.setLineDash([3, 3]); c.strokeStyle = 'rgba(255, 210, 122, 0.9)'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(gx0, gy0); c.lineTo(sx, sy); c.stroke(); c.restore();
+    }
+    c.fillStyle = 'rgba(255, 210, 122, 0.35)'; c.beginPath(); c.arc(sx, sy, 7 * pulse, 0, 7); c.fill();
+    c.fillStyle = '#e2504f'; c.fillRect(sx - 4, sy - 3, 8, 6); c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(sx - 4, sy - 3, 8, 6);
+  }
   c.fillStyle = '#f2994a';
   for (const s of heist.sacks) { const [sx, sy] = P(s.p.x, -s.p.z); c.beginPath(); c.arc(sx, sy, 2.5, 0, 7); c.fill(); }
   c.fillStyle = '#e0a526';
@@ -299,6 +308,18 @@ function frame() {
   heist.update(dt);
   $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
   $('balance').classList.toggle('on', player.load > 0);
+  // Compass to the sled (while carrying, or with sacks lying about).
+  {
+    const show = player.load > 0 || heist.sacks.length > 0;
+    $('compass').classList.toggle('on', show);
+    if (show) {
+      const dx = heist.sled.x - player.pos.x, dy = heist.sled.y - player.pos.y, d = Math.hypot(dx, dy);
+      // Angle of the sled relative to where the camera looks (world angles; screen up = ahead).
+      const rel = Math.atan2(dy, dx) - player.yaw;
+      $('compassArrow').style.transform = `rotate(${-rel * 180 / Math.PI - 90}deg)`;
+      $('compassText').textContent = d < 6 ? 'Sled: right here!' : `Sled · ${Math.round(d)} m`;
+    }
+  }
   $('balanceFill').style.width = `${Math.min(100, player.balance * 100)}%`;
   houses.smoke.update(t, wind, mode === 'night');
   roofTimer -= dt;
@@ -341,15 +362,22 @@ $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
 heist.onDeliver = (n) => toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`);
-player.onTumble = (reason) => toast(reason === 'fall' ? 'Oof! Too far to fall.' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!');
-player.onTumbleImpact = (x, y, z, speed) => {
+player.onTumble = (reason) => toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!');
+player.onTumbleImpact = (x, y, z, speed, ice) => {
+  if (ice) { puffs.kick(x, -y, z + 0.1, player.heading, true, 14); return; }
   // A belly flop: a big crater and a burst of powder, and he ends up caked in snow.
   trail.stamp(x + Math.cos(player.heading) * 0.8, -(y + Math.sin(player.heading) * 0.8), player.heading, 2.2, 1.1, 1, 1.2);
-  puffs.burst(x, -y, z + 0.3, 70, 1.4);
+  puffs.burst(x, -y, z + 0.3, 80, 1.5);
 };
-player.onTumbleSlide = (x, y, z, heading, speed) => {
+player.onTumbleSlide = (x, y, z, heading, speed, ice) => {
+  if (ice) { if (Math.random() < 0.5) puffs.kick(x, -y, z + 0.05, heading, false, 3); return; }
   trail.stamp(x + Math.cos(heading) * 0.8, -(y + Math.sin(heading) * 0.8), heading, 1.4, 0.95, 0.9, 0.8);
   puffs.kick(x, -y, z + 0.2, heading, true, 6);
+};
+// Clumps of snow dropping off him as his coat fades.
+player.rig.onClumpFall = (p) => {
+  puffs.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6, 3, 0.18 + Math.random() * 0.1, 0.95, 9.8, 0.2, 0);
+  puffs.burst(p.x, p.z, p.y, 6, 0.25);
 };
 window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist };
 requestAnimationFrame(frame);

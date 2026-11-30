@@ -26,6 +26,10 @@
   #status { top: calc(12px + var(--st)); left: calc(12px + var(--sl)); font-size: 14px; line-height: 1.5; }
   #status b { color: var(--accent); font-size: 18px; }
   #where { opacity: 0.85; }
+  #compass { top: calc(12px + var(--st)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 6px 12px; font-size: 14px; }
+  #compass.on { display: flex; }
+  #compassArrow { font-size: 22px; color: #ffd27a; transition: transform 0.08s linear; text-shadow: 0 0 6px rgba(255, 200, 100, 0.8); }
+  body.touch #compass { top: calc(140px + var(--st)); }
   #balance { position: relative; height: 10px; width: 160px; margin: 4px 0 3px; border-radius: 5px; background: rgba(255,255,255,0.18); overflow: hidden; display: none; }
   #balance.on { display: block; }
   #balanceFill { height: 100%; width: 0%; background: linear-gradient(90deg, #8fd14f, #f2c14e 60%, #e2504f); transition: width 0.1s; }
@@ -71,25 +75,25 @@
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "./src/character.js": "./src/character.js?v=7ccf988b24",
-    "./src/grinch.js": "./src/grinch.js?v=7ccf988b24",
-    "./src/heist.js": "./src/heist.js?v=7ccf988b24",
-    "./src/houses.js": "./src/houses.js?v=7ccf988b24",
-    "./src/impostors.js": "./src/impostors.js?v=7ccf988b24",
-    "./src/layout.js": "./src/layout.js?v=7ccf988b24",
-    "./src/main.js": "./src/main.js?v=7ccf988b24",
-    "./src/smoke.js": "./src/smoke.js?v=7ccf988b24",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=7ccf988b24",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=7ccf988b24",
-    "./src/snow/look.js": "./src/snow/look.js?v=7ccf988b24",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=7ccf988b24",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=7ccf988b24",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=7ccf988b24",
-    "./src/touch.js": "./src/touch.js?v=7ccf988b24",
-    "./src/util3d.js": "./src/util3d.js?v=7ccf988b24",
-    "./src/whimsy.js": "./src/whimsy.js?v=7ccf988b24",
-    "./src/whohouse.js": "./src/whohouse.js?v=7ccf988b24",
-    "./src/world.js": "./src/world.js?v=7ccf988b24"
+    "./src/character.js": "./src/character.js?v=d180ca44bf",
+    "./src/grinch.js": "./src/grinch.js?v=d180ca44bf",
+    "./src/heist.js": "./src/heist.js?v=d180ca44bf",
+    "./src/houses.js": "./src/houses.js?v=d180ca44bf",
+    "./src/impostors.js": "./src/impostors.js?v=d180ca44bf",
+    "./src/layout.js": "./src/layout.js?v=d180ca44bf",
+    "./src/main.js": "./src/main.js?v=d180ca44bf",
+    "./src/smoke.js": "./src/smoke.js?v=d180ca44bf",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=d180ca44bf",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=d180ca44bf",
+    "./src/snow/look.js": "./src/snow/look.js?v=d180ca44bf",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=d180ca44bf",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=d180ca44bf",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=d180ca44bf",
+    "./src/touch.js": "./src/touch.js?v=d180ca44bf",
+    "./src/util3d.js": "./src/util3d.js?v=d180ca44bf",
+    "./src/whimsy.js": "./src/whimsy.js?v=d180ca44bf",
+    "./src/whohouse.js": "./src/whohouse.js?v=d180ca44bf",
+    "./src/world.js": "./src/world.js?v=d180ca44bf"
   }
 }
 </script>
@@ -110,6 +114,7 @@
   <kbd>E</kbd> pilfer a house · <kbd>N</kbd> day/night · <kbd>M</kbd> big map · <kbd>G</kbd> summon a gale<br>
   Travel: <kbd>1</kbd> Overlook <kbd>2</kbd> Bridge <kbd>3</kbd> Town Square <kbd>4</kbd> Summit · <kbd>H</kbd> hide help
 </div>
+<div id="compass" class="panel"><div id="compassArrow">➤</div><span id="compassText">Sled</span></div>
 <div id="prompt" class="panel">Press <b>E</b> to pilfer</div>
 <div id="toast" class="panel"></div>
 <canvas id="minimap"></canvas>
@@ -124,6 +129,6 @@
     <button class="tbtn" data-act="travel">Travel</button>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=7ccf988b24"></script>
+<script type="module" src="./src/main.js?v=d180ca44bf"></script>
 </body>
 </html>
