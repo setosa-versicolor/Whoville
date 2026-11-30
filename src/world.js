@@ -41,7 +41,8 @@ export function buildWorld(L, { lite = false } = {}) {
   const p = ground.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = -p.getZ(i);
-    p.setY(i, Math.hypot(x, y) < L.hillRadius ? 0 : L.landHeight(x, y));
+    const rd = L.riverDist(x, y);
+    p.setY(i, Math.hypot(x, y) < L.hillRadius ? 0 : rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.landHeight(x, y));
   }
   ground.computeVertexNormals();
   const groundMesh = new THREE.Mesh(ground, SNOW);
@@ -49,11 +50,37 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(groundMesh);
 
   // River: icy water in its channel.
-  const rv = L.river;
-  const water = new THREE.RingGeometry(rv.r - rv.half - 3, rv.r + rv.half + 3, 96, 1, rv.a0, rv.a1 - rv.a0);
-  water.rotateX(-Math.PI / 2);
-  const waterMesh = new THREE.Mesh(water, new THREE.MeshStandardMaterial({ color: '#8fc4e6', roughness: 0.25, metalness: 0.1, transparent: true, opacity: 0.92 }));
-  waterMesh.position.y = -0.7;
+  // The coarse ground grid can't draw smooth banks, so the river gets its own fine mesh:
+  // snowy banks sloping down to a frozen surface, with rounded pond-like ends.
+  const rv = L.river, BANK = rv.half + 17;
+  const fine = (zFn, keep, stepM = 2) => {
+    const R = rv.r + BANK, n = Math.ceil((2 * R) / stepM), pos = [], idx = [], ok = [];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = -R + i * stepM, y = -R + j * stepM;
+      pos.push(x, zFn(x, y), -y); ok.push(keep(x, y));
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const q = j * (n + 1) + i, quad = [q, q + 1, q + n + 1, q + n + 2];
+      if (!quad.some((k) => ok[k])) continue;
+      idx.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1);   // wound to face up
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  const banks = new THREE.Mesh(fine((x, y) => L.landHeight(x, y) + 0.01, (x, y) => L.riverDist(x, y) < BANK && Math.hypot(x, y) > L.hillRadius - 1), SNOW);
+  banks.receiveShadow = true; world.add(banks);
+  const ice = canvasTexture(256, 256, (c, w) => {
+    c.fillStyle = '#bfe0f2'; c.fillRect(0, 0, w, w);
+    for (let k = 0; k < 40; k++) { c.strokeStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.4})`; c.lineWidth = 1 + Math.random() * 1.5; c.beginPath(); let x = Math.random() * w, y = Math.random() * w; c.moveTo(x, y); for (let s = 0; s < 4; s++) { x += (Math.random() - 0.5) * 60; y += (Math.random() - 0.5) * 60; c.lineTo(x, y); } c.stroke(); }
+  });
+  ice.wrapS = ice.wrapT = THREE.RepeatWrapping; ice.repeat.set(30, 30);
+  const iceGeo = fine(() => -0.7, (x, y) => L.riverDist(x, y) < rv.half + 1.5, 2);
+  const uv = []; const ip = iceGeo.attributes.position;
+  for (let i = 0; i < ip.count; i++) uv.push(ip.getX(i) / 400, ip.getZ(i) / 400);
+  iceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const waterMesh = new THREE.Mesh(iceGeo, new THREE.MeshStandardMaterial({ map: ice, color: '#ffffff', roughness: 0.15, metalness: 0.05 }));
+  waterMesh.receiveShadow = true;
   world.add(waterMesh);
 
   // ---------- the terraced hill ----------
@@ -106,7 +133,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(wallFences(L));
 
   // Zig-zag ramps: a deck on brick arches, climbing along each wall.
-  const deckParts = [], wallParts = [], parapetParts = [];
+  const deckParts = [], wallParts = [], parapetParts = [], rampGlow = [];
   for (const rp of L.ramps) {
     const n = 60;
     const deck = [], face = [], para = [];
@@ -122,18 +149,27 @@ export function buildWorld(L, { lite = false } = {}) {
     for (let i = 4; i < n - 2; i += 6) {
       const t = i / n, a = rp.a0 + (rp.a1 - rp.a0) * t, h = rp.z0 + (rp.z1 - rp.z0) * t;
       if (h - rp.z0 < 4) continue;
-      const archH = Math.min(h - rp.z0 - 1.5, 9);
-      const arch = new THREE.PlaneGeometry(3.2, archH);
+      const archH = Math.min(h - rp.z0 - 1.5, 9), aw = 2.6;
+      const shape = new THREE.Shape();
+      shape.moveTo(-aw / 2, 0); shape.lineTo(-aw / 2, archH - aw / 2); shape.absarc(0, archH - aw / 2, aw / 2, Math.PI, 0, true); shape.lineTo(aw / 2, 0); shape.lineTo(-aw / 2, 0);
+      const arch = new THREE.ShapeGeometry(shape, 10);
+      const ring = new THREE.Shape(); ring.absarc(0, archH - aw / 2, aw / 2 + 0.35, 0, Math.PI, false); ring.absarc(0, archH - aw / 2, aw / 2, Math.PI, 0, true);
       const o = new THREE.Object3D();
       const ro = rp.r + rp.width / 2 + 0.05;
-      o.position.copy(V(ro * Math.cos(a), ro * Math.sin(a), rp.z0 + archH / 2));
-      o.lookAt(V((ro + 10) * Math.cos(a), (ro + 10) * Math.sin(a), rp.z0 + archH / 2));
+      o.position.copy(V(ro * Math.cos(a), ro * Math.sin(a), rp.z0));
+      o.lookAt(V((ro + 10) * Math.cos(a), (ro + 10) * Math.sin(a), rp.z0));
       o.updateMatrix();
-      parapetParts.push(clean(tint(arch, '#5a2b24')).applyMatrix4(o.matrix));
+      parapetParts.push(clean(tint(arch, '#3a1c18')).applyMatrix4(o.matrix));
+      parapetParts.push(clean(tint(new THREE.ShapeGeometry(ring, 10), '#e7dfd6')).applyMatrix4(o.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.03))));
+      // A lantern on the parapet above each arch.
+      const lp = V((ro - 0.1) * Math.cos(a), (ro - 0.1) * Math.sin(a), h + 1.35);
+      const lan = new THREE.SphereGeometry(0.2, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lp.x, lp.y, lp.z);
+      rampGlow.push(clean(tint(lan, '#ffd27a')));
     }
   }
   world.add(new THREE.Mesh(mergeGeometries(deckParts.map((g) => clean(tint(g, '#d9d2d6')))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-  world.add(new THREE.Mesh(mergeGeometries(wallParts), new THREE.MeshStandardMaterial({ color: '#a8584a', roughness: 0.95, side: THREE.DoubleSide })));
+  world.add(new THREE.Mesh(mergeGeometries(wallParts), new THREE.MeshStandardMaterial({ color: '#8f6a5e', roughness: 0.95, side: THREE.DoubleSide })));
+  if (rampGlow.length) world.add(new THREE.Mesh(mergeGeometries(rampGlow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   world.add(new THREE.Mesh(mergeGeometries(parapetParts.map((g) => g.attributes.color ? g : clean(tint(g, '#f6f2ef')))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })));
 
   // Whimsical staircases between terraces.
@@ -150,19 +186,37 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(new THREE.Mesh(ribbon(trail, 5, (x, y) => L.landHeight(x, y), 0.15), new THREE.MeshStandardMaterial({ color: '#e3dccf' })));
 
   // ---------- bridge ----------
-  const b = L.bridge, bparts = [];
-  for (let i = 0; i < 24; i++) {
-    const y0 = b.y0 + ((b.y1 - b.y0) * i) / 24, y1 = b.y0 + ((b.y1 - b.y0) * (i + 1)) / 24;
-    const ym = (y0 + y1) / 2;
-    const h = Math.max(...L.surfaces(b.x, ym).filter((z) => z > 0.1));
-    const deck = new THREE.BoxGeometry(b.half * 2, 0.8, y1 - y0 + 0.05); deck.translate(b.x, h - 0.4, -ym);
-    bparts.push(clean(tint(deck, '#ffffff')));
+  const b = L.bridge, bparts = [], bglow = [], N = 30;
+  const deckH = (y) => Math.max(0, ...L.surfaces(b.x, y).filter((z) => z > 0.1));
+  for (let i = 0; i < N; i++) {
+    const y0 = b.y0 + ((b.y1 - b.y0) * i) / N, y1 = b.y0 + ((b.y1 - b.y0) * (i + 1)) / N;
+    const ym = (y0 + y1) / 2, h = deckH(ym);
+    // An arch: the stone body reaches the banks at the ends and thins over the ice.
+    const t = (ym - b.y0) / (b.y1 - b.y0), under = Math.max(0.7, (h - L.landHeight(b.x + b.half, ym)) * Math.pow(Math.abs(2 * t - 1), 3));
+    const stone = new THREE.BoxGeometry(b.half * 2, under, y1 - y0 + 0.05); stone.translate(b.x, h - 0.2 - under / 2, -ym);
+    bparts.push(clean(tint(stone, i % 2 ? '#cfc6bd' : '#c4bab0')));
+    const deck = new THREE.BoxGeometry(b.half * 2 - 0.6, 0.12, y1 - y0 + 0.05); deck.translate(b.x, h - 0.06, -ym);
+    bparts.push(clean(tint(deck, '#9a6b47')));
     for (const side of [-1, 1]) {
-      const rail = new THREE.BoxGeometry(0.5, 1.0, y1 - y0 + 0.05); rail.translate(b.x + side * (b.half - 0.25), h + 0.5, -ym);
-      bparts.push(clean(tint(rail, '#f3eee8')));
+      const cap = new THREE.BoxGeometry(0.45, 0.85, y1 - y0 + 0.05); cap.translate(b.x + side * (b.half - 0.22), h + 0.42, -ym);
+      bparts.push(clean(tint(cap, '#e7dfd6')));
+      if (i % 6 === 0 || i === N - 1) {
+        const post = new THREE.BoxGeometry(0.7, 1.5, 0.7); post.translate(b.x + side * (b.half - 0.22), h + 0.75, -ym);
+        bparts.push(clean(tint(post, '#d9cfc4')));
+        const lan = new THREE.SphereGeometry(0.22, 8, 6); lan.scale(1, 1.3, 1); lan.translate(b.x + side * (b.half - 0.22), h + 1.75, -ym);
+        bglow.push(clean(tint(lan, '#ffd27a')));
+        LAMP_POOLS.push([b.x + side * (b.half - 1.2), ym]);
+      }
     }
   }
+  // Garlands draped along both parapets.
+  for (const side of [-1, 1]) {
+    const pts = [];
+    for (let k = 0; k <= 40; k++) { const y = b.y0 + ((b.y1 - b.y0) * k) / 40; pts.push(V(b.x + side * (b.half + 0.02), y, deckH(y) + 0.75 - 0.25 * Math.abs(Math.sin(k * Math.PI / 6.67)))); }
+    bparts.push(sweep(pts, 0.09, '#2f6b33', { radial: 4, tubular: 80 }));
+  }
   const bridge = new THREE.Mesh(mergeGeometries(bparts), new THREE.MeshStandardMaterial({ vertexColors: true }));
+  world.add(new THREE.Mesh(mergeGeometries(bglow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   bridge.castShadow = true; world.add(bridge);
 
   // ---------- landmarks ----------
@@ -171,10 +225,21 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(whoFoods(L, colliders));
   world.add(mainStreetDressing(L, colliders));
   world.add(whimsyDressing(L, colliders));
-  const bk = L.landmarks.bricklebaum;
-  world.add(singleHouse('bricklebaum', 8, bk.pos[0], bk.pos[1], 0, -Math.PI / 2 + 0.3, { color: '#3f8f7a', segments: 2 }));
-  colliders.push({ x: bk.pos[0], y: bk.pos[1], r: 5, zMin: -1, zMax: 20 });
   world.add(caveMouth(L));
+  {
+    const lamp = curlyLamp(), sb = [], sg = [], sz = L.levelById.summit.z;
+    for (let k = 0; k < 9; k++) {
+      const ang = (k / 9) * Math.PI * 2 + 0.2, rr = 22.5, x = rr * Math.cos(ang), y = rr * Math.sin(ang);
+      const m = new THREE.Matrix4().compose(V(x, y, sz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1));
+      for (const gg of lamp.body) sb.push(gg.clone().applyMatrix4(m));
+      for (const gg of lamp.glow) sg.push(gg.clone().applyMatrix4(m));
+      colliders.push({ x, y, r: 0.4, zMin: sz - 1, zMax: sz + 5 });
+      LAMP_POOLS.push([x + Math.cos(ang) * 1.5, y + Math.sin(ang) * 1.5]);
+    }
+    world.add(new THREE.Mesh(mergeGeometries(sb), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })));
+    world.add(new THREE.Mesh(mergeGeometries(sg), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  }
+  world.add(reindeerField(L, colliders, animated));
   world.add(cableCar(L, animated));
 
   // ---------- forest and mountains ----------
@@ -224,8 +289,8 @@ function clockTower(L, colliders) {
   for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(new THREE.CircleGeometry(4.2, 32), new THREE.MeshBasicMaterial({ map: face }));
     const a = (i / 4) * Math.PI * 2;
-    m.position.set(Math.cos(a) * 8.4, z + 40, Math.sin(a) * 8.4);
-    m.lookAt(Math.cos(a) * 20, z + 40, Math.sin(a) * 20);
+    m.position.set(Math.cos(a) * 8.9, z + 39.6, Math.sin(a) * 8.9);
+    m.lookAt(Math.cos(a) * 20, z + 39.6, Math.sin(a) * 20);
     g.add(m);
   }
   // Colonnade of tall arches on the west side.
@@ -527,6 +592,62 @@ function wallFences(L) {
   return g;
 }
 
+// The reindeer field: a split-rail fence, a hay trough and a small grazing herd.
+function reindeerField(L, colliders, animated) {
+  const [fx, fy] = L.landmarks.reindeer_field.pos, R = 32, r = rng('reindeer');
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: '#7a4b2a', roughness: 0.9 });
+  const parts = [];
+  for (let k = 0; k < 40; k++) {
+    const a0 = (k / 40) * Math.PI * 2, a1 = ((k + 1) / 40) * Math.PI * 2;
+    if (k === 0 || k === 1) continue;                     // a gap for the gate
+    const x = fx + R * Math.cos(a0), y = fy + R * Math.sin(a0), z = L.landHeight(x, y);
+    const post = new THREE.CylinderGeometry(0.12, 0.14, 1.4, 6); post.translate(x, z + 0.7, -y); parts.push(clean(tint(post, '#6b4426')));
+    const x1 = fx + R * Math.cos(a1), y1 = fy + R * Math.sin(a1), z1 = L.landHeight(x1, y1);
+    for (const h of [0.55, 1.1]) parts.push(sweep([V(x, y, z + h), V(x1, y1, z1 + h)], 0.07, '#7a4b2a', { radial: 4, tubular: 1 }));
+    const cap = new THREE.SphereGeometry(0.2, 6, 4, 0, Math.PI * 2, 0, Math.PI / 2); cap.translate(x, z + 1.4, -y); parts.push(clean(tint(cap, '#ffffff')));
+  }
+  // Hay trough.
+  const tz = L.landHeight(fx, fy);
+  const trough = new THREE.BoxGeometry(3.2, 0.8, 1.2); trough.translate(fx, tz + 0.6, -fy); parts.push(clean(tint(trough, '#6b4426')));
+  const hay = new THREE.BoxGeometry(3.0, 0.35, 1.0); hay.translate(fx, tz + 1.05, -fy); parts.push(clean(tint(hay, '#d9b75a')));
+  colliders.push({ x: fx, y: fy, r: 1.8, zMin: tz - 1, zMax: tz + 1.5 });
+  g.add(new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
+
+  const fur = new THREE.MeshStandardMaterial({ color: '#8a5a3a', roughness: 1 }), belly = new THREE.MeshStandardMaterial({ color: '#d8c2a3', roughness: 1 });
+  const antler = new THREE.MeshStandardMaterial({ color: '#e9dcc2', roughness: 0.8 }), nose = new THREE.MeshStandardMaterial({ color: '#2b1d14' });
+  const herd = [];
+  for (let k = 0; k < 7; k++) {
+    const deer = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.45, 1.3, 4, 10), fur); body.rotation.z = Math.PI / 2; body.position.y = 1.45; deer.add(body);
+    const tummy = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), belly); tummy.scale.set(1.6, 0.6, 0.9); tummy.position.y = 1.2; deer.add(tummy);
+    for (const [lx, lz] of [[0.6, 0.25], [0.6, -0.25], [-0.6, 0.25], [-0.6, -0.25]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 1.2, 6), fur); leg.position.set(lx, 0.6, lz); deer.add(leg);
+    }
+    const neck = new THREE.Group(); neck.position.set(0.85, 1.6, 0); deer.add(neck);
+    const nk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.8, 8), fur); nk.position.set(0.2, 0.3, 0); nk.rotation.z = -0.6; neck.add(nk);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), fur); head.scale.set(1.5, 1, 1); head.position.set(0.55, 0.62, 0); neck.add(head);
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), nose); snout.position.set(0.88, 0.58, 0); neck.add(snout);
+    for (const sd of [-1, 1]) {
+      const pts = [new THREE.Vector3(0.45, 0.8, sd * 0.1), new THREE.Vector3(0.35, 1.2, sd * 0.3), new THREE.Vector3(0.15, 1.5, sd * 0.45)];
+      const ant = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 8, 0.035, 4), antler); neck.add(ant);
+      const tine = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([pts[1], new THREE.Vector3(0.6, 1.4, sd * 0.35)]), 4, 0.03, 4), antler); neck.add(tine);
+    }
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 5), belly); tail.position.set(-1.1, 1.6, 0); deer.add(tail);
+    const a = r() * Math.PI * 2, d = 6 + r() * 20, x = fx + d * Math.cos(a), y = fy + d * Math.sin(a);
+    deer.position.copy(V(x, y, L.landHeight(x, y)));
+    deer.rotation.y = r() * Math.PI * 2;
+    const s = 0.9 + r() * 0.25; deer.scale.setScalar(s);
+    deer.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    g.add(deer);
+    colliders.push({ x, y, r: 1.2 * s, zMin: -5, zMax: 50 });
+    herd.push({ neck, phase: r() * 10, speed: 0.15 + r() * 0.1 });
+  }
+  // Graze: heads dip to the snow and lift to look around.
+  animated.push((t) => { for (const h of herd) { const u = Math.sin(t * h.speed * 2 * Math.PI + h.phase); h.neck.rotation.z = u > 0 ? -0.9 * Math.min(1, u * 3) : 0.05 * Math.sin(t * 2 + h.phase); h.neck.rotation.y = u < 0 ? 0.4 * Math.sin(t * 0.7 + h.phase) : 0; } });
+  return g;
+}
+
 function caveMouth(L) {
   const [x, y, z] = L.cave.pos;
   const g = new THREE.Group();
@@ -563,25 +684,39 @@ function cableCar(L, animated) {
     const cab = new THREE.Mesh(new THREE.SphereGeometry(1.6, 12, 10), new THREE.MeshStandardMaterial({ color: c }));
     cab.scale.set(1, 1.2, 1); g.add(cab); return cab;
   });
+  // A second cable beside the first: cabins go out on one and come back on the other.
+  const side = new THREE.Vector3(b.x - a2.x, 0, b.z - a2.z).normalize().cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(2.2);
+  const back = new THREE.QuadraticBezierCurve3(a2.clone().add(side), sag.clone().add(side), b.clone().add(side));
+  g.add(new THREE.Mesh(new THREE.TubeGeometry(back, 60, 0.12, 4), new THREE.MeshBasicMaterial({ color: '#333' })));
   animated.push((t) => cabins.forEach((cab, i) => {
-    const u = ((t * 0.012 + i / cabins.length) % 1);
-    const p = curve.getPoint(u); cab.position.set(p.x, p.y - 2.2, p.z);
+    const u = ((t * 0.012 + i / cabins.length) % 1) * 2;
+    const p = u < 1 ? curve.getPoint(u) : back.getPoint(2 - u);
+    cab.position.set(p.x, p.y - 2.2, p.z);
   }));
   return g;
 }
 
 function forest(L, rand, count) {
-  // One tree shape: three snowy tiers.
-  const parts = [];
-  [[3.2, 5, 1.5], [2.5, 4.4, 4.5], [1.7, 3.6, 7.2]].forEach(([r, h, y], i) => {
-    const c = new THREE.ConeGeometry(r, h, 8); c.translate(0, y + h / 2 - 1, 0);
-    parts.push(clean(tint(c, i === 2 ? '#f6fbff' : '#e9f1f4')));
-    const under = new THREE.ConeGeometry(r * 0.92, h * 0.6, 8); under.translate(0, y + h * 0.2 - 1.2, 0);
-    parts.push(clean(tint(under, '#3e6b52')));
-  });
-  const trunk = new THREE.CylinderGeometry(0.3, 0.4, 2, 6); trunk.translate(0, 0.5, 0);
-  parts.push(clean(tint(trunk, '#5b3d27')));
-  const geom = mergeGeometries(parts);
+  // Three tree shapes so the forest doesn't read as wallpaper: classic three-tier firs,
+  // tall slim spruces, and short, round, snow-heavy pines. Each tree gets its own size,
+  // squash, lean and shade, and the forest thins out (with clearings) toward the horizon.
+  const tree = (tiers, green, snow) => {
+    const parts = [];
+    tiers.forEach(([r, h, y], i) => {
+      const c = new THREE.ConeGeometry(r, h, 8); c.translate(0, y + h / 2 - 1, 0);
+      parts.push(clean(tint(c, i === tiers.length - 1 ? '#f6fbff' : snow)));
+      const under = new THREE.ConeGeometry(r * 0.92, h * 0.6, 8); under.translate(0, y + h * 0.2 - 1.2, 0);
+      parts.push(clean(tint(under, green)));
+    });
+    const trunk = new THREE.CylinderGeometry(0.3, 0.4, 2, 6); trunk.translate(0, 0.5, 0);
+    parts.push(clean(tint(trunk, '#5b3d27')));
+    return mergeGeometries(parts);
+  };
+  const kinds = [
+    tree([[3.2, 5, 1.5], [2.5, 4.4, 4.5], [1.7, 3.6, 7.2]], '#3e6b52', '#e9f1f4'),
+    tree([[2.2, 4, 1.5], [1.8, 3.8, 4.2], [1.4, 3.4, 6.8], [1.0, 3.0, 9.2]], '#2f5c48', '#e4eef2'),
+    tree([[3.6, 3.6, 1.2], [2.6, 3.2, 3.4]], '#4a7a55', '#f2f7fa'),
+  ];
   const trail = L.cave.trail;
   const nearTrail = (x, y) => {
     for (let i = 1; i < trail.length; i++) {
@@ -591,28 +726,39 @@ function forest(L, rand, count) {
     }
     return false;
   };
+  const clearing = (x, y) => Math.sin(x * 0.011 + 1.3) * Math.sin(y * 0.013 + 0.7) + 0.4 * Math.sin(x * 0.031 - y * 0.027) > 0.75;
   const rf = L.landmarks.reindeer_field.pos;
-  const keep = [];
-  for (let i = 0; i < 16000 && keep.length < count; i++) {
+  const keep = [[], [], []];
+  let n = 0;
+  for (let i = 0; i < 30000 && n < count; i++) {
     const a = rand() * Math.PI * 2, r = 225 + Math.pow(rand(), 0.9) * 1600;
     const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (rand() < Math.max(0, (r - 700) / 1400) * 0.6) continue;   // thinner toward the horizon
+    if (clearing(x, y)) continue;
     if (x < -140 && x > -480 && Math.abs(y) < 250) continue;      // Lower Town
     if (y > 205 && y < 270 && x > -60 && x < 200) continue;       // Oak Street
-    if (L.inRiver(x, y) || Math.abs(Math.hypot(x, y) - L.river.r) < 28) continue;
-    if (Math.hypot(x - rf[0], y - rf[1]) < 80) continue;
+    if (L.riverDist(x, y) < L.river.half + 18) continue;
+    if (Math.hypot(x - rf[0], y - rf[1]) < 45) continue;
     if (Math.hypot(x - L.cave.pos[0], y - L.cave.pos[1]) < 120) continue;
     if (nearTrail(x, y)) continue;
-    keep.push([x, y, 1.1 + rand() * 1.3]);
+    const k = rand() < 0.5 ? 0 : rand() < 0.6 ? 1 : 2;
+    keep[k].push([x, y, 0.8 + Math.pow(rand(), 1.5) * 1.9]);
+    n++;
   }
-  const mesh = new THREE.InstancedMesh(geom, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), keep.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion();
-  keep.forEach(([x, y, s], i) => {
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * 6.28);
-    m.compose(V(x, y, L.landHeight(x, y) - 0.2), q, new THREE.Vector3(s, s * (1 + rand() * 0.5), s));
-    mesh.setMatrixAt(i, m);
+  const g = new THREE.Group();
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  keep.forEach((list, k) => {
+    const mesh = new THREE.InstancedMesh(kinds[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), list.length);
+    list.forEach(([x, y, s], i) => {
+      e.set((rand() - 0.5) * 0.08, rand() * 6.28, (rand() - 0.5) * 0.08); q.setFromEuler(e);
+      m.compose(V(x, y, L.landHeight(x, y) - 0.2), q, new THREE.Vector3(s * (0.9 + rand() * 0.2), s * (0.85 + rand() * 0.6), s * (0.9 + rand() * 0.2)));
+      mesh.setMatrixAt(i, m);
+      const sh = 0.88 + rand() * 0.2; mesh.setColorAt(i, new THREE.Color(sh, sh * (0.97 + rand() * 0.06), sh));
+    });
+    mesh.castShadow = true;
+    g.add(mesh);
   });
-  mesh.castShadow = true;
-  return mesh;
+  return g;
 }
 
 function mountains(rand) {

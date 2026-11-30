@@ -146,6 +146,11 @@
    "type": "street",
    "path": [
     [
+     0,
+     214,
+     0
+    ],
+    [
      8,
      226,
      0
@@ -169,7 +174,8 @@
    "houses": 6,
    "sides": "both",
    "canon": true,
-   "notes": "Max's first tally (F3). North bank of the river, first street over the bridge from Crumpit."
+   "notes": "Max's first tally (F3). North bank of the river, first street over the bridge from Crumpit.",
+   "row": true
   },
   {
    "id": "main",

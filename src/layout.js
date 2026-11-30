@@ -89,11 +89,16 @@ export function buildLayout(town) {
     return false;
   };
 
-  L.inRiver = (x, y) => {
-    const r = Math.hypot(x, y), a = Math.atan2(y, x);
-    if (Math.abs(r - riverSpec.r) > riverSpec.half) return false;
-    return L.angleIn(a, riverSpec.a0, riverSpec.a1);
+  // Distance from the river's centre line; the ends are rounded, like little frozen ponds.
+  L.riverDist = (x, y) => {
+    let a = Math.atan2(y, x);
+    const lo = riverSpec.a0, hi = riverSpec.a1;
+    if (!L.angleIn(a, lo, hi)) a = angDist(a, lo) < angDist(a, hi) ? lo : hi;
+    return Math.hypot(x - riverSpec.r * Math.cos(a), y - riverSpec.r * Math.sin(a));
   };
+  L.inRiver = (x, y) => L.riverDist(x, y) < riverSpec.half;
+  // Smooth banks: 0 on dry land, sloping down to -2.5 m at the water's edge.
+  L.bankZ = (d) => { const t = Math.max(0, Math.min(1, (riverSpec.half + 5 - d) / 6)); return -2.5 * t * t * (3 - 2 * t); };
   L.onBridge = (x, y) => Math.abs(x - bridgeSpec.x) < bridgeSpec.half && y > bridgeSpec.y0 && y < bridgeSpec.y1;
 
   // Smooth land outside the hill: the Overlook mound and Mount Crumpit.
@@ -103,8 +108,9 @@ export function buildLayout(town) {
     h += overlook.pos[2] * bump(d1 / 160);
     const d2 = Math.hypot(x - cave.pos[0], y - cave.pos[1]);
     h += cave.pos[2] * Math.pow(Math.max(0, 1 - d2 / 900), 1.6);
-    // Riverbed
-    if (L.inRiver(x, y) && !L.onBridge(x, y)) h = -2.5;
+    // Riverbed and its banks (it runs under the bridge too).
+    const rd = L.riverDist(x, y);
+    if (rd < riverSpec.half + 5) h = Math.min(h, L.bankZ(rd));
     return h;
   };
 
@@ -289,6 +295,8 @@ function placeHouses(L) {
   L.fillers = [];
   // Who Foods: one wide, unique shop building facing Main Street (not a prototype instance).
   const wf = L.landmarks.who_foods;
+  const bk = L.landmarks.bricklebaum;
+  if (bk) L.fillers.push({ id: 'bricklebaum', street: 'oak', kind: 'home', unique: true, landmark: true, x: bk.pos[0], y: bk.pos[1], z: 0, facing: 0, w: 11, d: 9, size: 11 });
   if (wf) L.fillers.push({ id: 'who-foods', street: 'main', kind: 'shop', unique: true, sign: 'WHO FOODS', x: wf.pos[0], y: wf.pos[1], z: 0, facing: Math.PI / 2, w: 14, d: 9, size: 14 });
   for (const s of L.town.streets.filter((s) => s.type === 'street' || s.type === 'cul-de-sac')) {
     const poly = s.path.map((p) => [p[0], p[1]]);

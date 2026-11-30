@@ -68,13 +68,13 @@ export function canvasTexture(w, h, draw) {
 
 export function brickTexture() {
   return canvasTexture(256, 128, (g, w, h) => {
-    g.fillStyle = '#a8584a'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#8f6a5e'; g.fillRect(0, 0, w, h);
     const rows = 8, bw = 32;
     for (let r = 0; r < rows; r++) {
       for (let x = -bw; x < w + bw; x += bw) {
         const off = (r % 2) * (bw / 2);
         const shade = 150 + Math.floor(Math.random() * 40);
-        g.fillStyle = `rgb(${shade + 20}, ${shade * 0.48}, ${shade * 0.4})`;
+        g.fillStyle = `rgb(${shade + 5}, ${Math.round(shade * 0.66)}, ${Math.round(shade * 0.56)})`;
         g.fillRect(x + off + 1, r * (h / rows) + 1, bw - 2, h / rows - 2);
       }
     }

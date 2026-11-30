@@ -29,6 +29,7 @@ attribute vec3 aTint;
 attribute float aFade;    // 0 = card fully shown, 1 = fully replaced by the 3D building
 varying float vFade;
 uniform float uViews, uCols, uRows;
+uniform vec2 uTile;        // one tile's size as a fraction of the atlas
 varying vec2 vUv;
 varying vec3 vTint;
 #include <fog_pars_vertex>
@@ -43,7 +44,8 @@ void main() {
   vec3 p = aPos + right * (position.x * aInfo.y) + vec3(0.0, aInfo.w + position.y * aInfo.z, 0.0);
   float idx = aTile + view;
   float col = mod(idx, uCols), row = floor(idx / uCols);
-  vUv = (vec2(col, row) + clamp(uv, 0.005, 0.995)) / vec2(uCols, uRows);
+  vec2 tuv = clamp(vec2(1.0 - uv.x, uv.y), 0.005, 0.995);
+  vUv = (vec2(col, row) + tuv) * uTile;
   vTint = aTint;
   vFade = aFade;
   vec4 mvPosition = viewMatrix * vec4(p, 1.0);
@@ -86,16 +88,21 @@ export function buildAtlas(renderer, protos, materials, { lite = false } = {}) {
   const keys = [...protos.keys()];
   if (keys.length * VIEWS > cols * rows) throw new Error('impostor atlas too small');
 
+  const canHalf = renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float');
   const rt = new THREE.WebGLRenderTarget(size, size, {
+    type: canHalf ? THREE.HalfFloatType : THREE.UnsignedByteType,
     generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true,
   });
   rt.texture.generateMipmaps = false;   // build mips once, after all snapshots
+  rt.texture.isHDR = canHalf;
 
   // A little photo studio: soft daylight from the front and above.
   const studio = new THREE.Scene();
   // Kept gentle so colours don't clip in the 8-bit atlas.
-  studio.add(new THREE.HemisphereLight('#e8f2ff', '#f4eefa', 0.95));
-  const key = new THREE.DirectionalLight('#fff4e4', 1.15); key.position.set(30, 40, 10); studio.add(key);
+  // Lit like the game's daytime (the atlas is half-float, so bright colours don't clip).
+  const hdr = !!rt.texture.isHDR;
+  studio.add(new THREE.HemisphereLight('#d8ecff', '#f2ecff', hdr ? 1.4 : 1.0));
+  const key = new THREE.DirectionalLight('#fff1dc', hdr ? 2.2 : 1.3); key.position.set(30, 40, 10); studio.add(key);
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const alphaHalf = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.NoBlending, opacity: 0.5, depthWrite: false });
   const alphaOne = new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.NoBlending, opacity: 1.0, depthWrite: false });
@@ -161,7 +168,7 @@ export function buildAtlas(renderer, protos, materials, { lite = false } = {}) {
   renderer.setViewport(0, 0, renderer.domElement.width / renderer.getPixelRatio(), renderer.domElement.height / renderer.getPixelRatio());
   renderer.setClearColor(prev.color, prev.alpha);
   renderer.autoClear = prev.auto;
-  return { rt, texture: rt.texture, info, views: VIEWS, cols, rows, TW, TH };
+  return { rt, texture: rt.texture, info, views: VIEWS, cols, rows, TW, TH, size };
 }
 
 // One draw call for every distant building.
@@ -176,6 +183,7 @@ export function impostorMesh(atlas, capacity) {
   geo.instanceCount = 0;
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uAtlas: { value: atlas.texture }, uViews: { value: atlas.views }, uCols: { value: atlas.cols }, uRows: { value: atlas.rows },
+    uTile: { value: new THREE.Vector2(atlas.TW / atlas.size, atlas.TH / atlas.size) },
     uLight: { value: new THREE.Color(1, 1, 1) }, uBias: { value: 0.6 }, uHaze: { value: 0.05 }, uHazeColor: { value: new THREE.Color('#cfe0f0') },
   }]);
   uniforms.uAtlas.value = atlas.texture;

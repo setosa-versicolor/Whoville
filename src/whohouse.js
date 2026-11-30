@@ -298,6 +298,11 @@ function windowsFor(out, r, bd, s, { fromY }) {
       const kind = r() < 0.12 ? 'porthole' : s.window;
       window(out, r, { x: bd.frontX(y), y, z, w: kind === 'porthole' ? 0.7 : s.winW, h: s.winH, kind, trim: s.trim, shutter: r() < s.shutterChance ? s.shutter : null });
     }
+    // A window or two on the back too (outer-ring houses show their backs to the river and Overlook).
+    if (r() < 0.75) {
+      const backX = -bd.b * bd.scale(y - bd.y0) + bd.off(y - bd.y0)[0];
+      window(out, r, { x: backX, y, z: bd.midZ(y) + (r() - 0.5) * hw * 0.8, face: Math.PI, w: s.winW * 0.9, h: s.winH * 0.85, kind: r() < 0.3 ? 'porthole' : s.window, trim: s.trim });
+    }
   }
 }
 

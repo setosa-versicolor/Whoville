@@ -174,7 +174,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   });
   for (const f of L.fillers ?? []) {
     if (!f.unique) { addLot(f, 'shop'); continue; }
-    const parts = buildLot(f.id, f, 'shop');
+    const parts = buildLot(f.id, f, f.kind === 'home' ? 'home' : 'shop');
     addDetached(f, parts);
   }
 

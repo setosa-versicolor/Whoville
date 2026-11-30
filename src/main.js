@@ -240,7 +240,9 @@ function drawMinimap() {
     const [px, py] = P(hs.x, hs.y); c.fillRect(px - 1.5, py - 1.5, 3, 3);
   }
   // The Grinch.
-  const [gx, gy] = P(player.pos.x, player.pos.y);
+  // The Grinch (pinned to the map's edge when he's off it).
+  let [gx, gy] = P(player.pos.x, player.pos.y);
+  gx = Math.max(8, Math.min(w - 8, gx)); gy = Math.max(8, Math.min(h - 8, gy));
   c.save(); c.translate(gx, gy); c.rotate(-player.heading);
   c.fillStyle = '#8fd14f'; c.strokeStyle = '#1b2a12'; c.lineWidth = 1.5;
   c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, 5); c.lineTo(-2, 0); c.lineTo(-5, -5); c.closePath(); c.fill(); c.stroke();
@@ -292,7 +294,7 @@ function frame() {
   $('btnPilfer').style.display = near ? 'grid' : 'none';
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
-  $('clock').textContent = hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
+  $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
   renderer.render(scene, camera);

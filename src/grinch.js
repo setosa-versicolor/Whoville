@@ -161,16 +161,27 @@ export class Player {
 
     // Camera: behind and above, kept above the ground.
     const target = V(this.pos.x, this.pos.y, this.pos.z + 2.2);
-    const cx = this.pos.x - Math.cos(this.yaw) * Math.cos(this.pitch) * this.dist;
-    const cy = this.pos.y - Math.sin(this.yaw) * Math.cos(this.pitch) * this.dist;
-    let cz = this.pos.z + 2.2 + Math.sin(this.pitch) * this.dist;
-    // Pull the camera in front of any building between it and the Grinch.
+    // Pull the camera in front of any building between it and the Grinch. On narrow
+    // streets, try swinging up over the rooftops first, so it doesn't end up in his fur.
     const tx0 = this.pos.x, ty0 = this.pos.y, tz0 = this.pos.z + 2.2;
-    let f = 1;
-    for (let s = 1; s <= 24; s++) {
-      const u = s / 24, x = tx0 + (cx - tx0) * u, y = ty0 + (cy - ty0) * u, z = tz0 + (cz - tz0) * u;
-      if (this.blocksCamera(x, y, z)) { f = Math.max(0.12, (s - 1.5) / 24); break; }
+    const clearFrac = (pitch) => {
+      const cx = this.pos.x - Math.cos(this.yaw) * Math.cos(pitch) * this.dist;
+      const cy = this.pos.y - Math.sin(this.yaw) * Math.cos(pitch) * this.dist;
+      const cz = tz0 + Math.sin(pitch) * this.dist;
+      let f = 1;
+      for (let s = 1; s <= 24; s++) {
+        const u = s / 24, x = tx0 + (cx - tx0) * u, y = ty0 + (cy - ty0) * u, z = tz0 + (cz - tz0) * u;
+        if (this.blocksCamera(x, y, z)) { f = Math.max(0.12, (s - 1.5) / 24); break; }
+      }
+      return { f, cx, cy, cz };
+    };
+    let best = clearFrac(this.pitch);
+    for (const lift of [0.35, 0.7]) {
+      if (best.f > 0.6) break;
+      const alt = clearFrac(Math.min(1.35, this.pitch + lift));
+      if (alt.f > best.f + 0.15) best = alt;
     }
+    const { f, cx, cy, cz } = best;
     const fx = tx0 + (cx - tx0) * f, fy = ty0 + (cy - ty0) * f;
     let fz = tz0 + (cz - tz0) * f;
     fz = Math.max(fz, this.L.terrainHeight(fx, fy) + 1.2);
