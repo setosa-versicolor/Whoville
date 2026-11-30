@@ -4,6 +4,11 @@ import { buildWorld } from './world.js';
 import { buildHouses } from './houses.js';
 import { Player } from './grinch.js';
 import { V } from './util3d.js';
+import { Wind } from './snow/wind.js';
+import { TrailMap } from './snow/trail.js';
+import { SnowLayer } from './snow/layer.js';
+import { Flakes } from './snow/flakes.js';
+import { Particles } from './snow/particles.js';
 
 const town = await (await fetch('layout/town.json')).json();
 const L = buildLayout(town);
@@ -63,27 +68,51 @@ starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
 const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false }));
 scene.add(moon, stars);
 
-// Falling snow around the camera.
-const SNOW_N = 2500;
-const snowGeo = new THREE.BufferGeometry();
-const snowPos = new Float32Array(SNOW_N * 3);
-for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = (Math.random() - 0.5) * 120; snowPos[i * 3 + 1] = Math.random() * 60; snowPos[i * 3 + 2] = (Math.random() - 0.5) * 120; }
-snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-const flake = document.createElement('canvas'); flake.width = flake.height = 32;
-{ const g = flake.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
-const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.35, map: new THREE.CanvasTexture(flake), transparent: true, depthWrite: false }));
-scene.add(snow);
+// ---------- snow ----------
+const params = new URLSearchParams(location.search);
+const lite = params.has('lite');
+const wind = new Wind();
+if (params.has('wind')) wind.override = +params.get('wind');
+const trail = new TrailMap(64, lite ? 512 : 1024);
+const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
+const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500 } : {});
+const puffs = new Particles(L, wind, trail);
+scene.add(snowLayer.group, flakes.group, puffs.points);
 
 // ---------- the Grinch ----------
 player = new Player(L, colliders, L.houses, camera, canvas);
 scene.add(player.model);
+
+// Footprints, the furrow he plows through deep powder, and snow kicked up as he goes.
+player.onStep = (x, y, z, heading, side, run) => {
+  if (Math.abs(L.topSurface(x, y) - z) > 0.4) return;            // e.g. walking under a ramp
+  const d = L.snowDepthAt(x, y);
+  if (d <= 0) return;
+  trail.stamp(x, -y, heading, run ? 0.62 : 0.5, 0.24, 1, 0.55 + d);
+  puffs.kick(x, -y, z + d * 0.6, heading, run, Math.round((run ? 12 : 6) * Math.min(1.4, d / 0.25)));
+};
+let furrow = 0;
+player.onMove = (x, y, z, heading, dist) => {
+  furrow += dist;
+  if (furrow < 0.25 || !player.onGround) return;
+  furrow = 0;
+  const d = L.snowDepthAt(x, y);
+  if (d > 0.2 && Math.abs(L.topSurface(x, y) - z) < 0.4) trail.stamp(x, -y, heading, 0.7, 0.55, 0.35, 0.25);
+};
+player.onLand = (x, y, z, impact) => {
+  const d = L.snowDepthAt(x, y);
+  if (d <= 0) return;
+  const s = Math.min(1, impact / 12);
+  trail.stamp(x, -y, player.heading, 0.9 + s * 0.5, 0.8 + s * 0.4, 1, 0.9);
+  puffs.burst(x, -y, z + d * 0.6, Math.round(20 + 40 * s), 0.6 + s);
+};
+let nearRoofs = [], roofTimer = 0;
 const SPOTS = {
   Digit1: [L.overlook.pos[0], L.overlook.pos[1] - 10, -90],
   Digit2: [L.bridge.x, L.bridge.y1 + 8, -90],
   Digit3: [L.square.pos[0] + 30, L.square.pos[1] - 30, 135],
   Digit4: [0, -26, 90],
 };
-const params = new URLSearchParams(location.search);
 const start = SPOTS['Digit' + (params.get('spot') ?? '1')] ?? SPOTS.Digit1;
 player.spawn(...start);
 applyMode();
@@ -193,34 +222,37 @@ let t = 0;
 function frame() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
+  wind.update(dt);
   player.update(dt);
+  roofTimer -= dt;
+  if (roofTimer <= 0) {
+    roofTimer = 0.5;
+    nearRoofs = L.houses.filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < 60 && Math.abs(h.z - player.pos.z) < 40);
+  }
+  puffs.roofs(nearRoofs, dt);
+  puffs.update(dt);
+  trail.update(renderer, dt);
+  snowLayer.update(player.pos.x, -player.pos.y);
+  flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');
+  puffs.setScale(camera, renderer, mode === 'night');
   for (const f of animated) f(t);
   // Shadows follow the Grinch.
   const d = MODES[mode].dir, p = player.model.position;
   sun.position.set(p.x + d[0] * 400, p.y + d[1] * 400, p.z + d[2] * 400);
   sun.target.position.copy(p);
   moon.visible = stars.visible = mode === 'night';
-  // Snow drifts down around the camera.
-  snow.position.set(camera.position.x, camera.position.y - 30, camera.position.z);
-  for (let i = 0; i < SNOW_N; i++) {
-    let y = snowPos[i * 3 + 1] - dt * 2.2;
-    if (y < 0) y += 60;
-    snowPos[i * 3 + 1] = y;
-    snowPos[i * 3] += Math.sin(t + i) * dt * 0.3;
-  }
-  snowGeo.attributes.position.needsUpdate = true;
 
   near = nearestHouse();
   $('prompt').style.display = near ? 'block' : 'none';
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   $('clock').textContent = hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
-  $('where').textContent = whereAmI();
+  $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
   renderer.render(scene, camera);
   requestAnimationFrame(frame);
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
-window.__whoville = { L, player, scene };
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer };
 requestAnimationFrame(frame);

@@ -21,6 +21,29 @@ and scroll to zoom. E pilfers a house, N toggles day and night, M opens the big 
 the help. 1–4 travel to the Overlook, Bridge, Town Square and Summit.
 
 URL options for testing: `?spot=1..4`, `?mode=day`, and `&yaw=` `&pitch=` `&dist=` to set the camera.
+Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower machines.
+
+## Snow
+
+The snow is built from fast approximations that run in real time, not a full physics
+simulation. Everything is driven by one gusty wind field (`src/snow/wind.js`).
+
+- **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
+  snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up
+  snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows the Grinch
+  and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
+  Pressed snow is bluer. Fresh snowfall fills prints back in over a few minutes. The depth
+  varies: deep powder in the open, packed on streets, thin on ramps and the bridge. He sinks
+  into it, and deep snow slows him down.
+- **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get
+  shoved together by gusts. **Spindrift** streams along the ground when it blows hard.
+- **Roof snow** (`houses.js`, `particles.js`): heavy overhanging caps with sagging lips, drips
+  and icicles. Gusts strip powder off the downwind edge of nearby roofs, and strong gusts
+  knock clumps off the eaves. A clump thumps down in a burst of powder and leaves a mound.
+- **Kicked-up snow** (`particles.js`): each step and landing throws powder that the wind carries off.
+
+![Footprints](docs/snow-footprints.png)
+![Gale](docs/snow-gale.png)
 
 ## Layout
 

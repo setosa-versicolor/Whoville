@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
+import { applySnowLook } from './snow/look.js';
+
+const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }));
 
 // Seuss-inspired palette: warm reds, pinks and oranges, with the odd green or yellow.
 const WALLS = ['#d8433a', '#e65a48', '#f07a55', '#e2507a', '#f2994a', '#c93a3a', '#ec6f8e', '#f4b04f'];
@@ -56,20 +59,41 @@ function houseParts(seed, size, extra = {}) {
     }
     y += h; ox += (r() - 0.5) * 0.9; oz += (r() - 0.5) * 0.9; rad = rTop;
   }
-  // Snow cap: a fat, droopy dome.
-  const cap = new THREE.SphereGeometry(rad * 1.28, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
-  cap.scale(1, 0.62 + r() * 0.25, 1);
-  body.push(clean(tint(cap, '#fbfdff')).applyMatrix4(new THREE.Matrix4().makeTranslation(ox, y - 0.3, oz)));
-  // Wobbly chimney.
-  const ch = new THREE.CylinderGeometry(0.32, 0.42, 2.6 + r() * 1.5, 7);
-  ch.rotateZ((r() - 0.5) * 0.5);
-  body.push(clean(tint(ch, '#7a2d2a')).applyMatrix4(new THREE.Matrix4().makeTranslation(ox + rad * 0.45, y + 1.2, oz + (r() - 0.5) * rad)));
-  return { body, glow, height: y };
+  // Roof snow: a heavy pillow that overhangs the walls, with a sagging lip,
+  // lumps dripping over the edge, and icicles underneath.
+  const snow = [];
+  const capR = rad * (1.3 + r() * 0.12), sy = 0.6 + r() * 0.22, capY = y - 0.3;
+  const cap = new THREE.SphereGeometry(capR, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  cap.scale(1, sy, 1);
+  snow.push(clean(cap).applyMatrix4(new THREE.Matrix4().makeTranslation(ox, capY, oz)));
+  const lip = new THREE.TorusGeometry(capR * 0.92, capR * 0.14, 8, 22);
+  lip.rotateX(Math.PI / 2); lip.scale(1, 1.6, 1);
+  snow.push(clean(lip).applyMatrix4(new THREE.Matrix4().makeTranslation(ox, capY - capR * 0.12, oz)));
+  const drips = 4 + Math.floor(r() * 4);
+  for (let k = 0; k < drips; k++) {
+    const a = r() * Math.PI * 2, br = capR * (0.11 + r() * 0.08);
+    const blob = new THREE.SphereGeometry(br, 9, 7); blob.scale(1, 1.5 + r() * 0.8, 1);
+    snow.push(clean(blob).applyMatrix4(new THREE.Matrix4().makeTranslation(ox + Math.cos(a) * capR * 0.97, capY - capR * 0.22 - br * 0.6, oz - Math.sin(a) * capR * 0.97)));
+  }
+  const icicles = 3 + Math.floor(r() * 5);
+  for (let k = 0; k < icicles; k++) {
+    const a = r() * Math.PI * 2, len = 0.35 + r() * 0.9;
+    const ice = new THREE.ConeGeometry(0.06 + r() * 0.05, len, 5); ice.rotateX(Math.PI);
+    body.push(clean(tint(ice, '#d6ecff')).applyMatrix4(new THREE.Matrix4().makeTranslation(ox + Math.cos(a) * capR * 0.9, capY - capR * 0.3 - len / 2, oz - Math.sin(a) * capR * 0.9)));
+  }
+  // Wobbly chimney poking out of the snow, with its own little cap.
+  const chH = 2.6 + r() * 1.5, chX = ox + rad * 0.45, chZ = oz + (r() - 0.5) * rad, chY = capY + capR * sy * 0.6 + 1.0;
+  const ch = new THREE.CylinderGeometry(0.32, 0.42, chH, 7);
+  body.push(clean(tint(ch, '#7a2d2a')).applyMatrix4(new THREE.Matrix4().makeTranslation(chX, chY, chZ)));
+  const chSnow = new THREE.SphereGeometry(0.5, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55); chSnow.scale(1, 0.8, 1);
+  snow.push(clean(chSnow).applyMatrix4(new THREE.Matrix4().makeTranslation(chX, chY + chH / 2 - 0.05, chZ)));
+  const capInfo = { lx: ox, lz: oz, base: capY - capR * 0.2, top: capY + capR * sy, r: capR };
+  return { body, glow, snow, cap: capInfo, height: capY + capR * sy };
 }
 
 // All 223 houses as two merged meshes (bodies + glowing windows) plus porch lights.
 export function buildHouses(L) {
-  const bodies = [], glows = [];
+  const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
   L.houses.forEach((h, i) => {
@@ -78,7 +102,11 @@ export function buildHouses(L) {
     const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
     for (const g of parts.body) bodies.push(g.applyMatrix4(place));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
+    for (const g of parts.snow) snows.push(g.applyMatrix4(place));
     h.height = parts.height;
+    // Roof snow centre in three.js coords, for wind-blown plumes.
+    const c = new THREE.Vector3(parts.cap.lx, 0, parts.cap.lz).applyMatrix4(place);
+    h.cap = { x: c.x, z: c.z, base: h.z + parts.cap.base, top: h.z + parts.cap.top, r: parts.cap.r };
     const door = V(h.x + Math.cos(h.facing) * (h.size / 2 + 0.3), h.y + Math.sin(h.facing) * (h.size / 2 + 0.3), h.z + 2.3);
     h.door = { x: h.x + Math.cos(h.facing) * (h.size / 2 + 1.5), y: h.y + Math.sin(h.facing) * (h.size / 2 + 1.5) };
     lights.setMatrixAt(i, m.makeTranslation(door.x, door.y, door.z));
@@ -87,8 +115,10 @@ export function buildHouses(L) {
   const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   const glowMesh = new THREE.Mesh(mergeGeometries(glows), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const snowMesh = new THREE.Mesh(mergeGeometries(snows), ROOF_SNOW);
+  snowMesh.castShadow = true; snowMesh.receiveShadow = true;
   const group = new THREE.Group();
-  group.add(bodyMesh, glowMesh, lights);
+  group.add(bodyMesh, glowMesh, snowMesh, lights);
   return {
     group,
     setNight(on) { bodyMesh.material.emissive.set(on ? '#3a1a0c' : '#000000'); },
@@ -103,6 +133,8 @@ export function singleHouse(seed, size, x, y, z, facing, extra) {
   const body = new THREE.Mesh(mergeGeometries(parts.body.map((g) => g.applyMatrix4(place))), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   body.castShadow = true;
   const glow = new THREE.Mesh(mergeGeometries(parts.glow.map((g) => g.applyMatrix4(place))), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  const g = new THREE.Group(); g.add(body, glow);
+  const snow = new THREE.Mesh(mergeGeometries(parts.snow.map((g) => g.applyMatrix4(place))), ROOF_SNOW);
+  snow.castShadow = true;
+  const g = new THREE.Group(); g.add(body, glow, snow);
   return g;
 }

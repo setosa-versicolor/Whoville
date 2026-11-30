@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
+import { applySnowLook } from './snow/look.js';
 
-const SNOW = new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 });
-const COBBLE = new THREE.MeshStandardMaterial({ color: '#d9d2d6', roughness: 0.9 });
+const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
+// Streets are packed snow over cobbles, so they blend into the deformable snow layer.
+const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9 });
 
 // Everything except the 223 houses and the Grinch.
 export function buildWorld(L) {

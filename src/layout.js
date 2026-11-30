@@ -110,6 +110,50 @@ export function buildLayout(town) {
     return out;
   };
 
+  // Highest walkable surface (no allocation; used per-vertex by the snow layer).
+  L.topSurface = (x, y) => {
+    let best = L.terrainHeight(x, y);
+    const r = Math.hypot(x, y);
+    if (r < hillRadius + 2) {
+      let a = null;
+      for (const rp of ramps) {
+        if (Math.abs(r - rp.r) >= rp.width / 2) continue;
+        if (a === null) a = Math.atan2(y, x);
+        if (!L.angleIn(a, rp.a0, rp.a1)) continue;
+        const t = (norm(a) - norm(rp.a0)) / (norm(rp.a1) - norm(rp.a0));
+        best = Math.max(best, rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
+      }
+      for (const s of stairs) {
+        const along = x * Math.cos(s.a) + y * Math.sin(s.a);
+        if (along <= s.rIn || along >= s.rOut) continue;
+        if (Math.abs(-x * Math.sin(s.a) + y * Math.cos(s.a)) >= s.width / 2) continue;
+        best = Math.max(best, s.zTop + (s.zBot - s.zTop) * ((along - s.rIn) / (s.rOut - s.rIn)));
+      }
+    }
+    if (L.onBridge(x, y)) best = Math.max(best, 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
+    return best;
+  };
+
+  // How deep the snow lies (m): deep powder in the open, packed on streets, thin on decks.
+  const segs = [];
+  for (const s of town.streets) if (s.path) for (let i = 1; i < s.path.length; i++) segs.push([s.path[i - 1], s.path[i], 4.7]);
+  for (let i = 1; i < cave.trail.length; i++) segs.push([cave.trail[i - 1], cave.trail[i], 2.8]);
+  L.snowDepthAt = (x, y) => {
+    if (L.onBridge(x, y)) return 0.07;
+    if (L.inRiver(x, y)) return 0;
+    if (L.topSurface(x, y) > L.terrainHeight(x, y) + 0.05) return 0.07; // ramp or stair deck
+    const r = Math.hypot(x, y);
+    const lv = L.levelAt(r);
+    if (lv) return lv.id === 'summit' ? 0.12 : Math.abs(r - lv.R) < 4.2 ? 0.1 : 0.3;
+    if (Math.hypot(x - square.pos[0], y - square.pos[1]) < square.radius) return 0.12;
+    for (const [p, q, w] of segs) {
+      const dx = q[0] - p[0], dy = q[1] - p[1];
+      const t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy), 0, 1);
+      if (Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) < w) return w < 3 ? 0.15 : 0.1;
+    }
+    return 0.34;
+  };
+
   L.houses = placeHouses(L);
   // The house nearest the spec's Cindy Lou position is hers (the heist's last stop).
   const cl = landmarks.cindy_lou?.pos;

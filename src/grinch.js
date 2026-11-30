@@ -48,6 +48,10 @@ export class Player {
     this.keys = new Set();
     this.phase = 0;
     this.camPos = new THREE.Vector3();
+    this.onStep = null;   // (x, y, z, heading, side, running) when a foot plants
+    this.onLand = null;   // (x, y, z, impactSpeed) after a jump or fall
+    this.onMove = null;   // (x, y, z, heading, dist) every frame he moves
+    this.lastSin = 0;
     this.bindInput();
   }
 
@@ -118,7 +122,11 @@ export class Player {
     const fwd = (k.has('KeyW') || k.has('ArrowUp') || this.touchWalk ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
     const run = k.has('ShiftLeft') || k.has('ShiftRight');
-    const speed = run ? 16 : 7;
+    // Deep powder slows him down; packed streets don't.
+    const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
+    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.1) / 0.24)));
+    const wasOnGround = this.onGround, vzBefore = this.vz;
+    const x0 = this.pos.x, y0 = this.pos.y;
     let moving = false;
     if (fwd || strafe) {
       // Camera yaw: the direction the camera looks, in world angle.
@@ -139,12 +147,24 @@ export class Player {
     if (k.has('Space') && this.onGround) { this.vz = 7.5; this.onGround = false; }
     this.vz -= 22 * dt;
     this.pos.z += this.vz * dt;
-    if (this.pos.z <= g) { this.pos.z = g; this.vz = 0; this.onGround = true; }
+    if (this.pos.z <= g) { this.pos.z = g; this.vz = 0; this.onGround = true; if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore); }
     else if (this.onGround && this.vz <= 0 && this.pos.z - g < 0.7) { this.pos.z = g; this.vz = 0; } // walking down slopes and stairs
     else this.onGround = false;
 
+    // Footsteps: a foot plants each time the stride swings through zero.
+    const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
+    if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
+    const sinNow = Math.sin(this.phase + (moving ? dt * (run ? 14 : 9) : 0));
+    if (moving && this.onGround && Math.sign(sinNow) !== Math.sign(this.lastSin) && this.lastSin !== 0) {
+      const side = sinNow > 0 ? 1 : -1;
+      const lx = -Math.sin(this.heading) * 0.24 * side, ly = Math.cos(this.heading) * 0.24 * side;
+      this.onStep?.(this.pos.x + lx + Math.cos(this.heading) * 0.2, this.pos.y + ly + Math.sin(this.heading) * 0.2, this.pos.z, this.heading, side, run);
+    }
+    this.lastSin = sinNow;
+
     // Model: its face points along three.js +z, so turn it to the heading.
-    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z));
+    // His feet sink to the bottom of his own footprints.
+    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + depth * 0.15));
     this.model.rotation.y = this.heading + Math.PI / 2;
     this.phase += moving ? dt * (run ? 14 : 9) : 0;
     const sw = moving ? Math.sin(this.phase) * (run ? 0.9 : 0.6) : 0;
