@@ -262,7 +262,7 @@ function frame() {
   t += dt; clock += dt;
   wind.update(dt);
   player.update(dt);
-  houses.updateLOD(camera.position, t);
+  houses.updateLOD(camera, t);
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;
@@ -294,5 +294,5 @@ function frame() {
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer };
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera };
 requestAnimationFrame(frame);

@@ -11,11 +11,23 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Window glow survives: the atlas alpha channel encodes 0 = empty, 0.5 = building, 1 = lit
 // window, so at night the card darkens the walls but keeps the windows bright.
 
+export const DITHER_GLSL = /* glsl */ `
+float bayer4(vec2 p) {
+  ivec2 i = ivec2(mod(p, 4.0));
+  int k = i.x + i.y * 4;
+  float m[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+  return (m[k] + 0.5) / 16.0;
+}
+`;
+const DITHER = DITHER_GLSL;
+
 const VS = /* glsl */ `
 attribute vec3 aPos;      // base centre of the building (three.js world)
 attribute vec4 aInfo;     // facing (world angle), card width, card height, card bottom offset
 attribute float aTile;    // atlas tile of view 0 (views follow consecutively)
 attribute vec3 aTint;
+attribute float aFade;    // 0 = card fully shown, 1 = fully replaced by the 3D building
+varying float vFade;
 uniform float uViews, uCols, uRows;
 varying vec2 vUv;
 varying vec3 vTint;
@@ -33,6 +45,7 @@ void main() {
   float col = mod(idx, uCols), row = floor(idx / uCols);
   vUv = (vec2(col, row) + clamp(uv, 0.005, 0.995)) / vec2(uCols, uRows);
   vTint = aTint;
+  vFade = aFade;
   vec4 mvPosition = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -45,8 +58,11 @@ uniform float uBias, uHaze;
 uniform vec3 uHazeColor;
 varying vec2 vUv;
 varying vec3 vTint;
+varying float vFade;
 #include <fog_pars_fragment>
+${DITHER}
 void main() {
+  if (vFade > 0.001 && vFade > bayer4(gl_FragCoord.xy)) discard;   // complement of the building's dither
   vec4 c = texture(uAtlas, vUv, uBias);           // a positive bias = slightly blurred
   if (c.a < 0.28) discard;
   float lit = smoothstep(0.68, 0.9, c.a);          // lit windows
@@ -156,7 +172,7 @@ export function impostorMesh(atlas, capacity) {
   geo.setAttribute('position', plane.attributes.position);
   geo.setAttribute('uv', plane.attributes.uv);
   const attr = (n) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('aPos', attr(3)); geo.setAttribute('aInfo', attr(4)); geo.setAttribute('aTile', attr(1)); geo.setAttribute('aTint', attr(3));
+  geo.setAttribute('aPos', attr(3)); geo.setAttribute('aInfo', attr(4)); geo.setAttribute('aTile', attr(1)); geo.setAttribute('aTint', attr(3)); geo.setAttribute('aFade', attr(1));
   geo.instanceCount = 0;
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uAtlas: { value: atlas.texture }, uViews: { value: atlas.views }, uCols: { value: atlas.cols }, uRows: { value: atlas.rows },

@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
-import { buildAtlas, impostorMesh } from './impostors.js';
+import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 
 // Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
 
@@ -96,6 +96,21 @@ function houseParts(seed, size, extra = {}) {
 }
 
 // All 223 houses as two merged meshes (bodies + glowing windows) plus porch lights.
+// Dissolve: lot-building materials discard pixels in a 4x4 ordered-dither pattern according
+// to a per-instance fade (aFade). Impostor cards use the complementary pattern, so a building
+// cross-dissolves between snapshot and full detail instead of popping.
+function dithered(base) {
+  const m = base.clone();
+  const prev = base.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
+    sh.vertexShader = 'attribute float aFade;\nvarying float vFade;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFade = aFade;');
+    sh.fragmentShader = 'varying float vFade;\n' + DITHER_GLSL + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (vFade < 0.999 && vFade <= bayer4(gl_FragCoord.xy)) discard;');
+  };
+  m.customProgramCacheKey = () => 'dither-' + base.type + (prev ? '-snow' : '');
+  return m;
+}
+
 // Lot buildings (on row streets and terraces) are drawn as instances of a library of
 // prototypes: distinct designs from the building-block kit, in a range of lot sizes. Each lot
 // uses the closest-sized prototype, stretched a little to fit and given a slight colour shift.
@@ -166,11 +181,17 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   snowMesh.castShadow = true; snowMesh.receiveShadow = true;
   group.add(bodyMesh, new THREE.Mesh(mergeGeometries(glows), glowMat), snowMesh, lights);
   // Full-detail instances (only the ones near the camera are drawn; see updateLOD).
+  const lotBody = dithered(bodyMat), lotGlow = dithered(glowMat), lotSnow = dithered(ROOF_SNOW);
   for (const p of protos.values()) {
     const n = p.list.length;
-    const mk = (geoms, mat) => { const im = new THREE.InstancedMesh(mergeGeometries(geoms), mat, n); im.count = 0; im.frustumCulled = false; return im; };
+    const mk = (geoms, mat) => {
+      const g = mergeGeometries(geoms);
+      g.setAttribute('aFade', p.fade);
+      const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; im.frustumCulled = false; return im;
+    };
     for (const g of p.parts.snow) if (g.attributes.color) g.deleteAttribute('color');
-    p.meshes = { body: mk(p.parts.body, bodyMat), glow: mk(p.parts.glow, glowMat), snow: mk(p.parts.snow, ROOF_SNOW) };
+    p.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
+    p.meshes = { body: mk(p.parts.body, lotBody), glow: mk(p.parts.glow, lotGlow), snow: mk(p.parts.snow, lotSnow) };
     p.meshes.body.castShadow = p.meshes.body.receiveShadow = true;
     p.meshes.snow.castShadow = true;
     group.add(p.meshes.body, p.meshes.glow, p.meshes.snow);
@@ -186,46 +207,66 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     it.center = new THREE.Vector3(inf.cx, 0, inf.cz).applyMatrix4(it.mtx);
     it.card = [inf.width * (it.sx + it.sz) / 2, inf.height, inf.bottom, inf.tile];
   }
-  const NEAR = lite ? 45 : 75, HYST = 8;
+  // Detail distance depends on where you're looking: far in front of the camera, short
+  // behind and to the sides (those buildings are off-screen or at the edge anyway).
+  const AHEAD = lite ? 110 : 170, AROUND = lite ? 28 : 38, HYST = 10, FADE_S = 0.45;
   const A = cards.geometry.attributes;
-  let lastPos = new THREE.Vector3(1e9, 0, 0), lastTime = -1;
-  // Swap buildings between full detail and cards as the camera moves.
-  function updateLOD(camPos, time) {
-    if (camPos.distanceTo(lastPos) < 2 && time - lastTime < 0.5) return;
-    lastPos.copy(camPos); lastTime = time;
+  const fwd = new THREE.Vector3(), to = new THREE.Vector3();
+  for (const it of all) it.fade = 0;
+  let lastT = null;
+  function updateLOD(camera, time) {
+    const dt = lastT === null ? 1 : Math.max(0, Math.min(0.1, time - lastT)); lastT = time;
+    const camPos = camera.position;
+    camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
+    // Half the horizontal field of view, plus a margin so turning a little is already covered.
+    const halfH = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.35;
+    const cosView = Math.cos(Math.min(Math.PI, halfH));
     for (const p of protos.values()) p.k = 0;
     let far = 0;
     for (const it of all) {
-      const d = it.center.distanceTo(camPos);
-      it.near = it.near ? d < NEAR + HYST : d < NEAR;
-      if (it.near) {
+      to.subVectors(it.center, camPos); to.y = 0;
+      const d = to.length(), c = d > 1e-3 ? to.dot(fwd) / d : 1;
+      // Smoothly widen the detail radius toward the centre of the view.
+      const t = Math.max(0, Math.min(1, (c - cosView) / (1 - cosView) * 2.2));
+      const R = AROUND + (AHEAD - AROUND) * t;
+      it.near = it.near ? d < R + HYST : d < R;
+      it.fade += (it.near ? 1 : -1) * (dt / FADE_S);
+      it.fade = Math.max(0, Math.min(1, it.fade));
+      if (it.fade > 0) {
         const p = it.p, k = p.k++;
         p.meshes.body.setMatrixAt(k, it.mtx); p.meshes.body.setColorAt(k, it.tint);
         p.meshes.glow.setMatrixAt(k, it.mtx); p.meshes.snow.setMatrixAt(k, it.mtx);
-      } else {
+        p.fade.setX(k, it.fade);
+      }
+      if (it.fade < 1) {
         A.aPos.setXYZ(far, it.center.x, it.center.y, it.center.z);
         A.aInfo.setXYZW(far, it.b.facing, it.card[0], it.card[1], it.card[2]);
         A.aTile.setX(far, it.card[3]);
         A.aTint.setXYZ(far, it.tint.r, it.tint.g, it.tint.b);
+        A.aFade.setX(far, it.fade);
         far++;
       }
     }
-    for (const p of protos.values()) for (const m of Object.values(p.meshes)) {
-      m.count = p.k;
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    for (const p of protos.values()) {
+      for (const m of Object.values(p.meshes)) {
+        m.count = p.k;
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+      p.fade.needsUpdate = true;
     }
     cards.geometry.instanceCount = far;
-    for (const k of ['aPos', 'aInfo', 'aTile', 'aTint']) A[k].needsUpdate = true;
+    for (const k of ['aPos', 'aInfo', 'aTile', 'aTint', 'aFade']) A[k].needsUpdate = true;
   }
   group.userData.prototypes = protos.size;
   return {
     group,
     updateLOD,
     atlas,
-    stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.near).length, far: cards.geometry.instanceCount }),
+    stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards.geometry.instanceCount, total: all.length }),
     setNight(on) {
       bodyMat.emissive.set(on ? '#3a1a0c' : '#000000');
+      lotBody.emissive.set(on ? '#3a1a0c' : '#000000');
       cards.material.uniforms.uLight.value.set(on ? '#5a6a9a' : '#ffffff');
       cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
     },

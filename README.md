@@ -119,8 +119,11 @@ without melting phones:
 - **Far away:** a building is one card that turns to face you and shows the snapshot nearest
   your viewing angle. It's sampled slightly blurred and hazed, like distance. Windows still
   glow at night.
-- **Close up:** within about 75 m (45 m on phones), the card swaps for the full 3D building,
-  with hysteresis so nothing flickers at the boundary.
+- **Close up:** detail follows your view. Buildings in front of the camera load full detail
+  out to about 170 m (110 m on phones); behind you and off to the sides it's about 38 m
+  (28 m on phones). The check runs every frame, so turning around brings detail straight in.
+- **No popping:** a building cross-dissolves between snapshot and full detail over about half a
+  second, using complementary dither patterns on the card and the 3D building.
 
 ![The town from the Overlook](docs/overlook-night.png)
 ![A terrace street up close](docs/terrace-street.png)
