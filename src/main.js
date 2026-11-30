@@ -1,0 +1,226 @@
+import * as THREE from 'three';
+import { buildLayout } from './layout.js';
+import { buildWorld } from './world.js';
+import { buildHouses } from './houses.js';
+import { Player } from './grinch.js';
+import { V } from './util3d.js';
+
+const town = await (await fetch('layout/town.json')).json();
+const L = buildLayout(town);
+
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
+
+// ---------- light: day and night ----------
+const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4);
+const sun = new THREE.DirectionalLight('#fff1dc', 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 900 });
+sun.shadow.bias = -0.0008;
+scene.add(hemi, sun, sun.target);
+let player, houses;
+const MODES = {
+  day: { sky: '#bcdcf5', fog: 0.00045, hemi: ['#d8ecff', '#f2ecff', 1.4], sun: ['#fff1dc', 2.4], dir: [0.45, 0.8, 0.35], exposure: 1.05 },
+  night: { sky: '#0e1a3a', fog: 0.0011, hemi: ['#5a73a8', '#2a3354', 0.9], sun: ['#a9c1ff', 0.9], dir: [-0.3, 0.9, 0.4], exposure: 1.35 },
+};
+let mode = 'night';
+function applyMode() {
+  const m = MODES[mode];
+  scene.background = new THREE.Color(m.sky);
+  scene.fog = new THREE.FogExp2(m.sky, m.fog);
+  hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2];
+  sun.color.set(m.sun[0]); sun.intensity = m.sun[1];
+  renderer.toneMappingExposure = m.exposure;
+  player?.model.userData.fur.emissive.set(mode === 'night' ? '#1d3a12' : '#000000');
+  houses?.setNight(mode === 'night');
+}
+applyMode();
+
+// ---------- world ----------
+const { world, colliders, animated } = buildWorld(L);
+houses = buildHouses(L);
+scene.add(world, houses.group);
+
+// Moon and stars for the night sky.
+const moon = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 16), new THREE.MeshBasicMaterial({ color: '#fff8e0', fog: false }));
+moon.position.set(-1400, 1500, -3000);
+const starGeo = new THREE.BufferGeometry();
+const sp = [];
+for (let i = 0; i < 1500; i++) {
+  const a = Math.random() * Math.PI * 2, e = 0.15 + Math.random() * 1.3;
+  sp.push(Math.cos(a) * Math.cos(e) * 6000, Math.sin(e) * 6000, Math.sin(a) * Math.cos(e) * 6000);
+}
+starGeo.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false }));
+scene.add(moon, stars);
+
+// Falling snow around the camera.
+const SNOW_N = 2500;
+const snowGeo = new THREE.BufferGeometry();
+const snowPos = new Float32Array(SNOW_N * 3);
+for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = (Math.random() - 0.5) * 120; snowPos[i * 3 + 1] = Math.random() * 60; snowPos[i * 3 + 2] = (Math.random() - 0.5) * 120; }
+snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+const flake = document.createElement('canvas'); flake.width = flake.height = 32;
+{ const g = flake.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
+const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#ffffff', size: 0.35, map: new THREE.CanvasTexture(flake), transparent: true, depthWrite: false }));
+scene.add(snow);
+
+// ---------- the Grinch ----------
+player = new Player(L, colliders, L.houses, camera, canvas);
+scene.add(player.model);
+const SPOTS = {
+  Digit1: [L.overlook.pos[0], L.overlook.pos[1] - 10, -90],
+  Digit2: [L.bridge.x, L.bridge.y1 + 8, -90],
+  Digit3: [L.square.pos[0] + 30, L.square.pos[1] - 30, 135],
+  Digit4: [0, -26, 90],
+};
+const params = new URLSearchParams(location.search);
+const start = SPOTS['Digit' + (params.get('spot') ?? '1')] ?? SPOTS.Digit1;
+player.spawn(...start);
+applyMode();
+if (params.has('yaw')) player.yaw = (+params.get('yaw') * Math.PI) / 180;
+if (params.has('pitch')) player.pitch = +params.get('pitch');
+if (params.has('dist')) player.dist = +params.get('dist');
+if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
+
+// ---------- HUD ----------
+const $ = (id) => document.getElementById(id);
+const minimap = $('minimap'), mctx = minimap.getContext('2d');
+let stolen = 0;
+const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
+let clock = 0;
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyN') { mode = mode === 'day' ? 'night' : 'day'; applyMode(); }
+  if (e.code === 'KeyM') minimap.classList.toggle('big');
+  if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
+  if (SPOTS[e.code]) player.spawn(...SPOTS[e.code]);
+  if (e.code === 'KeyE' && near) {
+    near.stolen = true; stolen++;
+    houses.markStolen(L.houses.indexOf(near));
+    $('count').textContent = `${stolen} / ${L.houses.length}`;
+  }
+});
+
+let near = null;
+function nearestHouse() {
+  let best = null, bd = 7;
+  for (const h of L.houses) {
+    if (h.stolen || Math.abs(h.z - player.pos.z) > 3) continue;
+    const d = Math.hypot(h.door.x - player.pos.x, h.door.y - player.pos.y);
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best;
+}
+
+const LEVEL_NAMES = Object.fromEntries(town.streets.map((s) => [s.id, s.name]));
+function whereAmI() {
+  const { x, y, z } = player.pos;
+  const r = Math.hypot(x, y);
+  if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
+  if (L.onBridge(x, y)) return 'North Bridge';
+  const lv = L.levelAt(r);
+  if (lv) {
+    const onRamp = L.ramps.some((rp) => Math.abs(r - rp.r) < rp.width / 2 && L.angleIn(Math.atan2(y, x), rp.a0, rp.a1) && z > lv.z + 0.5);
+    if (onRamp) return 'The Zig-Zag';
+    return `${LEVEL_NAMES[lv.id] ?? 'Summit Plaza'} · ${Math.round(z)} m up`;
+  }
+  if (Math.hypot(x - L.square.pos[0], y - L.square.pos[1]) < L.square.radius) return 'Town Square';
+  if (x < -140 && Math.abs(y) < 250) return 'Lower Town';
+  if (y > 205 && y < 270 && x > -60 && x < 200) return 'Oak Street';
+  if (Math.hypot(x - L.overlook.pos[0], y - L.overlook.pos[1]) < 150) return 'Crumpit Overlook';
+  if (y > 700) return 'Mount Crumpit';
+  return 'The woods';
+}
+
+function drawMinimap() {
+  const w = minimap.clientWidth, h = minimap.clientHeight, dpr = Math.min(devicePixelRatio, 2);
+  if (minimap.width !== w * dpr) { minimap.width = w * dpr; minimap.height = h * dpr; }
+  const c = mctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const s = (w / 900) * (minimap.classList.contains('big') ? 1.3 : 1);
+  const cx = w / 2 + 110 * s, cy = h / 2 - 30 * s;
+  const P = (x, y) => [cx + x * s, cy - y * s];
+  c.lineCap = 'round';
+  c.strokeStyle = '#7fb6de'; c.lineWidth = L.river.half * 2 * s;
+  c.beginPath(); c.arc(cx, cy, L.river.r * s, -L.river.a0, -L.river.a1, true); c.stroke();
+  for (const lv of L.levels) {
+    c.fillStyle = `rgba(232, 160, 140, ${0.25 + lv.z / 160})`;
+    c.beginPath(); c.arc(cx, cy, lv.outer * s, 0, Math.PI * 2); c.fill();
+  }
+  c.strokeStyle = '#e8e2e6'; c.lineWidth = Math.max(2, 9 * s);
+  for (const st of town.streets.filter((t) => t.path)) {
+    c.beginPath(); st.path.forEach(([x, y], i) => (i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y)))); c.stroke();
+  }
+  c.strokeStyle = '#d9534f'; c.lineWidth = Math.max(2, 5 * s);
+  for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
+  c.fillStyle = '#2f7d46';
+  c.beginPath(); c.arc(...P(L.square.pos[0], L.square.pos[1]), Math.max(3, 12 * s), 0, 7); c.fill();
+  for (const hs of L.houses) {
+    c.fillStyle = hs.stolen ? '#62d84e' : '#fff3c4';
+    const [px, py] = P(hs.x, hs.y); c.fillRect(px - 1.5, py - 1.5, 3, 3);
+  }
+  // The Grinch.
+  const [gx, gy] = P(player.pos.x, player.pos.y);
+  c.save(); c.translate(gx, gy); c.rotate(-player.heading);
+  c.fillStyle = '#8fd14f'; c.strokeStyle = '#1b2a12'; c.lineWidth = 1.5;
+  c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, 5); c.lineTo(-2, 0); c.lineTo(-5, -5); c.closePath(); c.fill(); c.stroke();
+  c.restore();
+  c.fillStyle = '#fff'; c.font = '11px system-ui'; c.fillText('N ↑', 8, 16);
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- loop ----------
+const timer = new THREE.Clock();
+let t = 0;
+function frame() {
+  const dt = Math.min(timer.getDelta(), 0.05);
+  t += dt; clock += dt;
+  player.update(dt);
+  for (const f of animated) f(t);
+  // Shadows follow the Grinch.
+  const d = MODES[mode].dir, p = player.model.position;
+  sun.position.set(p.x + d[0] * 400, p.y + d[1] * 400, p.z + d[2] * 400);
+  sun.target.position.copy(p);
+  moon.visible = stars.visible = mode === 'night';
+  // Snow drifts down around the camera.
+  snow.position.set(camera.position.x, camera.position.y - 30, camera.position.z);
+  for (let i = 0; i < SNOW_N; i++) {
+    let y = snowPos[i * 3 + 1] - dt * 2.2;
+    if (y < 0) y += 60;
+    snowPos[i * 3 + 1] = y;
+    snowPos[i * 3] += Math.sin(t + i) * dt * 0.3;
+  }
+  snowGeo.attributes.position.needsUpdate = true;
+
+  near = nearestHouse();
+  $('prompt').style.display = near ? 'block' : 'none';
+  const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
+  const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
+  $('clock').textContent = hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
+  $('where').textContent = whereAmI();
+  drawMinimap();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+$('loading').remove();
+$('count').textContent = `0 / ${L.houses.length}`;
+window.__whoville = { L, player, scene };
+requestAnimationFrame(frame);

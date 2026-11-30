@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whoville Walk</title>
+<style>
+  :root { --ink: #fff; --panel: rgba(20, 28, 48, 0.62); --accent: #8fd14f; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe3f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  canvas#game { display: block; width: 100vw; height: 100vh; }
+  .panel { position: fixed; background: var(--panel); color: var(--ink); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); pointer-events: none; }
+  #status { top: 12px; left: 12px; font-size: 14px; line-height: 1.5; }
+  #status b { color: var(--accent); font-size: 18px; }
+  #where { opacity: 0.85; }
+  #help { bottom: 12px; left: 12px; font-size: 12px; line-height: 1.6; max-width: 320px; }
+  #help kbd { background: rgba(255,255,255,0.18); border-radius: 4px; padding: 0 5px; font-family: inherit; }
+  #prompt { left: 50%; bottom: 18%; transform: translateX(-50%); font-size: 16px; display: none; }
+  #minimap { position: fixed; right: 12px; bottom: 12px; width: 220px; height: 220px; border-radius: 10px; background: var(--panel); }
+  #minimap.big { width: min(520px, 90vw); height: min(520px, 90vw); }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; font-size: 20px; color: #2b3a55; }
+  @media (max-width: 600px) { #help { display: none; } #minimap { width: 140px; height: 140px; } }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="loading">Building Whoville…</div>
+<div id="status" class="panel">
+  Houses pilfered: <b id="count">0 / 223</b><br>
+  <span id="clock">10:00 PM</span><br>
+  <span id="where"></span>
+</div>
+<div id="help" class="panel">
+  <kbd>W A S D</kbd> move · <kbd>Shift</kbd> run · <kbd>Space</kbd> jump<br>
+  Click and drag (or click to lock the mouse) to look · scroll to zoom<br>
+  <kbd>E</kbd> pilfer a house · <kbd>N</kbd> day/night · <kbd>M</kbd> big map<br>
+  Travel: <kbd>1</kbd> Overlook <kbd>2</kbd> Bridge <kbd>3</kbd> Town Square <kbd>4</kbd> Summit · <kbd>H</kbd> hide help
+</div>
+<div id="prompt" class="panel">Press <b>E</b> to pilfer</div>
+<canvas id="minimap"></canvas>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

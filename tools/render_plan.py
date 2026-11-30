@@ -5,8 +5,8 @@ import json, math, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 town = json.loads((ROOT / "layout/town.json").read_text())
 
-W, H, S = 1000, 1000, 0.85          # canvas px, px per meter
-CX, CY = 520, 600                  # canvas position of the origin
+W, H, S = 1000, 1000, 1.25          # canvas px, px per meter
+CX, CY = 600, 560                  # canvas position of the origin
 def P(x, y): return CX + x * S, CY - y * S
 out = []
 def el(s): out.append(s)
@@ -38,9 +38,10 @@ el('<path d="M' + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) +
 hill = lm["hill"]
 el(f'<circle cx="{CX}" cy="{CY}" r="{hill["radius"] * S}" fill="#f6e6e0"/>')
 streets = {s["id"]: s for s in town["streets"]}
+half = town.get("terraces", {}).get("band_half_width", 20)
 shades = ["#f3d9d0", "#efcbbf", "#eabdae", "#e5ae9d", "#e0a08c"]
 for i, s in enumerate([s for s in town["streets"] if s["type"] == "terrace"]):
-    el(f'<path d="{wobbly_ring(s["radius"] + 18, 0, 1)}" fill="{shades[i]}"/>')
+    el(f'<path d="{wobbly_ring(s["radius"] + half, 0, 1)}" fill="{shades[i]}"/>')
 el(f'<circle cx="{CX}" cy="{CY}" r="{streets["summit"]["radius"] * S}" fill="#d98f7a"/>')
 
 # terraces
@@ -50,14 +51,17 @@ for s in town["streets"]:
            'fill="none" stroke="#7a3b2e" stroke-width="5"/>')
 # ramp
 for leg in streets["ramp"]["legs"]:
-    el(f'<path d="{poly(leg)}" stroke="#c0392b" stroke-width="6" fill="none" stroke-linecap="round"/>')
+    r = streets[leg["from"]]["radius"] - half + 3
+    a0, a1 = math.radians(leg["from_deg"]), math.radians(leg["to_deg"])
+    pts = [[r * math.cos(a0 + (a1 - a0) * i / 30), r * math.sin(a0 + (a1 - a0) * i / 30)] for i in range(31)]
+    el(f'<path d="{poly(pts)}" stroke="#c0392b" stroke-width="6" fill="none" stroke-linecap="round"/>')
 # stairs
 for s in town["streets"]:
     if s["type"] == "terrace" and s["id"] != "t4":
         for b in streets["stairs"]["bearings_deg"]:
             a = math.radians(b)
             p1 = P((s["radius"]) * math.cos(a), s["radius"] * math.sin(a))
-            p2 = P((s["radius"] - 40) * math.cos(a), (s["radius"] - 40) * math.sin(a))
+            p2 = P((s["radius"] - 2 * half) * math.cos(a), (s["radius"] - 2 * half) * math.sin(a))
             el(f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" '
                'stroke="#555" stroke-width="2" stroke-dasharray="2 2"/>')
 # flat streets
@@ -84,7 +88,7 @@ def marker(id, label, color, dx=8, dy=4, anchor="start"):
     el(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="6" fill="{color}" stroke="#fff" stroke-width="2"/>')
     el(f'<text x="{x + dx:.0f}" y="{y + dy:.0f}" font-size="12" font-weight="bold" fill="#222" '
        f'text-anchor="{anchor}" paint-order="stroke" stroke="#fff" stroke-width="3">{label}</text>')
-marker("clock_tower", "Clock tower (z=75)", "#8e44ad", dx=0, dy=-12, anchor="middle")
+marker("clock_tower", f"Clock tower (z={lm['clock_tower']['pos'][2]})", "#8e44ad", dx=0, dy=-12, anchor="middle")
 marker("tree", "Town Square + tree", "#27ae60", dx=0, dy=-62, anchor="middle")
 marker("who_foods", "Who Foods", "#e67e22", dy=20, anchor="middle")
 marker("cindy_lou", "Cindy Lou (last)", "#e84393")
@@ -100,9 +104,9 @@ el(f'<text x="40" y="66" font-size="13" fill="#444">{town["total_houses"]} house
 el('<g transform="translate(940,110)"><path d="M0,-30 L10,0 L0,-8 L-10,0Z" fill="#222"/>'
    '<text y="18" font-size="14" text-anchor="middle" font-weight="bold">N</text></g>')
 # scale bar
-x0, _ = P(-500, 0); x1, _ = P(-300, 0)
+x0, _ = P(-440, 0); x1, _ = P(-340, 0)
 el(f'<path d="M{x0:.0f},{H - 30} H{x1:.0f}" stroke="#222" stroke-width="3"/>'
-   f'<text x="{(x0 + x1) / 2:.0f}" y="{H - 38}" font-size="12" text-anchor="middle">200 m</text>')
+   f'<text x="{(x0 + x1) / 2:.0f}" y="{H - 38}" font-size="12" text-anchor="middle">100 m</text>')
 # terrace legend (outermost first)
 ly = H - 200
 el(f'<text x="{W - 250}" y="{ly}" font-size="13" font-weight="bold">Terraces (elevation · houses)</text>')

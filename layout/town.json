@@ -1,5 +1,5 @@
 {
- "version": "0.3",
+ "version": "0.5",
  "spec": "docs/layout-spec.md",
  "units": "meters",
  "origin": "center of the hill's base; +x east, +y north, z up (river level = 0)",
@@ -18,12 +18,12 @@
    "id": "base",
    "name": "Base Ring",
    "type": "terrace",
-   "radius": 240,
+   "radius": 150,
    "z": 0,
    "houses": 40,
    "sides": "both",
    "wobble": {
-    "amp": 8,
+    "amp": 0,
     "freq": 5
    },
    "downhill_edge": "retaining wall",
@@ -33,12 +33,12 @@
    "id": "t1",
    "name": "First Terrace",
    "type": "terrace",
-   "radius": 200,
-   "z": 15,
+   "radius": 125,
+   "z": 16,
    "houses": 44,
    "sides": "both",
    "wobble": {
-    "amp": 7,
+    "amp": 0,
     "freq": 5
    },
    "downhill_edge": "retaining wall"
@@ -47,12 +47,12 @@
    "id": "t2",
    "name": "Second Terrace",
    "type": "terrace",
-   "radius": 160,
-   "z": 30,
+   "radius": 100,
+   "z": 32,
    "houses": 36,
    "sides": "both",
    "wobble": {
-    "amp": 6,
+    "amp": 0,
     "freq": 5
    },
    "downhill_edge": "retaining wall"
@@ -61,12 +61,12 @@
    "id": "t3",
    "name": "Third Terrace",
    "type": "terrace",
-   "radius": 120,
-   "z": 45,
+   "radius": 75,
+   "z": 48,
    "houses": 28,
    "sides": "both",
    "wobble": {
-    "amp": 4,
+    "amp": 0,
     "freq": 5
    },
    "downhill_edge": "retaining wall"
@@ -75,12 +75,12 @@
    "id": "t4",
    "name": "Fourth Terrace",
    "type": "terrace",
-   "radius": 80,
-   "z": 60,
+   "radius": 50,
+   "z": 64,
    "houses": 18,
    "sides": "both",
    "wobble": {
-    "amp": 3,
+    "amp": 0,
     "freq": 5
    },
    "downhill_edge": "retaining wall"
@@ -89,8 +89,8 @@
    "id": "summit",
    "name": "Summit Plaza",
    "type": "plaza",
-   "radius": 40,
-   "z": 75,
+   "radius": 35,
+   "z": 80,
    "houses": 6,
    "notes": "Clock tower and colonnade"
   },
@@ -99,69 +99,39 @@
    "name": "The Zig-Zag",
    "type": "ramp",
    "legs": [
-    [
-     [
-      -120,
-      208,
-      0
-     ],
-     [
-      100,
-      173,
-      15
-     ]
-    ],
-    [
-     [
-      100,
-      173,
-      15
-     ],
-     [
-      -80,
-      139,
-      30
-     ]
-    ],
-    [
-     [
-      -80,
-      139,
-      30
-     ],
-     [
-      60,
-      104,
-      45
-     ]
-    ],
-    [
-     [
-      60,
-      104,
-      45
-     ],
-     [
-      -40,
-      69,
-      60
-     ]
-    ],
-    [
-     [
-      -40,
-      69,
-      60
-     ],
-     [
-      20,
-      35,
-      75
-     ]
-    ]
+    {
+     "from": "base",
+     "to": "t1",
+     "from_deg": 120,
+     "to_deg": 60
+    },
+    {
+     "from": "t1",
+     "to": "t2",
+     "from_deg": 60,
+     "to_deg": 120
+    },
+    {
+     "from": "t2",
+     "to": "t3",
+     "from_deg": 120,
+     "to_deg": 60
+    },
+    {
+     "from": "t3",
+     "to": "t4",
+     "from_deg": 60,
+     "to_deg": 120
+    },
+    {
+     "from": "t4",
+     "to": "summit",
+     "from_deg": 120,
+     "to_deg": 60
+    }
    ],
    "houses": 0,
-   "notes": "Main road up the north face, built on arched viaducts; switchbacks alternate direction"
+   "notes": "Climbs along the face of each retaining wall (north face), on arches; switchbacks alternate direction"
   },
   {
    "id": "stairs",
@@ -170,37 +140,41 @@
    "houses": 0,
    "bearings_deg": [
     0,
-    90,
     180,
     270
    ],
-   "notes": "A stair between each pair of terraces at each bearing (street still)"
+   "notes": "Straight stairs through each retaining wall. None on the north face, which has the Zig-Zag."
   },
   {
    "id": "oak",
    "name": "Oak Street",
-   "type": "cul-de-sac",
+   "type": "street",
    "path": [
     [
+     8,
+     226,
+     0
+    ],
+    [
      60,
+     238,
+     0
+    ],
+    [
+     120,
+     244,
+     0
+    ],
+    [
+     165,
      232,
-     0
-    ],
-    [
-     110,
-     262,
-     0
-    ],
-    [
-     150,
-     250,
      0
     ]
    ],
    "houses": 6,
    "sides": "both",
    "canon": true,
-   "notes": "Max's first tally (F3); first street over the bridge, nearest Crumpit"
+   "notes": "Max's first tally (F3). North bank of the river, first street over the bridge from Crumpit."
   },
   {
    "id": "main",
@@ -208,19 +182,19 @@
    "type": "street",
    "path": [
     [
-     -360,
+     -310,
      0,
      0
     ],
     [
-     -300,
-     8,
-     3
+     -230,
+     0,
+     0
     ],
     [
-     -240,
+     -150,
      0,
-     6
+     0
     ]
    ],
    "houses": 9,
@@ -235,23 +209,23 @@
    "type": "street",
    "path": [
     [
-     -420,
-     60,
+     -360,
+     50,
      0
     ],
     [
-     -470,
+     -410,
+     140,
+     0
+    ],
+    [
+     -320,
+     200,
+     0
+    ],
+    [
+     -190,
      150,
-     0
-    ],
-    [
-     -380,
-     210,
-     0
-    ],
-    [
-     -250,
-     170,
      0
     ]
    ],
@@ -264,23 +238,23 @@
    "type": "street",
    "path": [
     [
-     -420,
-     -60,
+     -360,
+     -50,
      0
     ],
     [
-     -470,
+     -410,
+     -140,
+     0
+    ],
+    [
+     -320,
+     -200,
+     0
+    ],
+    [
+     -190,
      -150,
-     0
-    ],
-    [
-     -380,
-     -210,
-     0
-    ],
-    [
-     -250,
-     -170,
      0
     ]
    ],
@@ -297,8 +271,8 @@
     0,
     0
    ],
-   "radius": 250,
-   "height": 75,
+   "radius": 162,
+   "height": 80,
    "canon": true
   },
   {
@@ -307,7 +281,7 @@
    "pos": [
     0,
     0,
-    75
+    80
    ],
    "height": 45,
    "canon": true,
@@ -317,11 +291,11 @@
    "id": "square",
    "name": "Town Square",
    "pos": [
-    -420,
+    -360,
     0,
     0
    ],
-   "radius": 60,
+   "radius": 50,
    "canon": true,
    "notes": "Square is canon; placing it in Lower Town is our guess"
   },
@@ -329,7 +303,7 @@
    "id": "tree",
    "name": "Giant Christmas tree",
    "pos": [
-    -420,
+    -360,
     0,
     0
    ],
@@ -340,9 +314,9 @@
    "id": "who_foods",
    "name": "Who Foods Market",
    "pos": [
-    -330,
-    -14,
-    2
+    -262,
+    -15,
+    0
    ],
    "street": "main",
    "canon": true
@@ -352,8 +326,8 @@
    "name": "Cindy Lou's house",
    "pos": [
     0,
-    -200,
-    15
+    -125,
+    16
    ],
    "street": "t1",
    "heist_order": "last",
@@ -364,18 +338,18 @@
    "name": "North Bridge (city entrance)",
    "pos": [
     0,
-    265,
+    190,
     0
    ],
    "span": [
     [
      0,
-     300,
+     215,
      0
     ],
     [
      0,
-     245,
+     165,
      0
     ]
    ],
@@ -386,13 +360,13 @@
    "id": "bricklebaum",
    "name": "Bricklebaum's house",
    "pos": [
-    35,
-    236,
+    -32,
+    228,
     0
    ],
-   "street": "base",
+   "street": "north bank",
    "canon": true,
-   "notes": "Bottom of the mountain (CGW)"
+   "notes": "Bottom of the mountain (CGW): north bank by the bridge"
   },
   {
    "id": "river",
@@ -402,7 +376,7 @@
     0,
     0
    ],
-   "radius": 290,
+   "radius": 190,
    "width": 30,
    "from_deg": -60,
    "to_deg": 115,
@@ -414,7 +388,7 @@
    "name": "Crumpit Overlook",
    "pos": [
     -80,
-    560,
+    480,
     40
    ],
    "canon": true,
@@ -437,12 +411,12 @@
     ],
     [
      -80,
-     560,
+     480,
      40
     ],
     [
      0,
-     300,
+     215,
      0
     ]
    ]
@@ -451,12 +425,33 @@
    "id": "reindeer_field",
    "name": "Reindeer field",
    "pos": [
-    520,
-    -120,
-    5
+    430,
+    -100,
+    0
    ],
    "canon": true,
    "notes": "Location is our guess: a forest clearing past the river"
+  },
+  {
+   "id": "cable_car",
+   "name": "Cable car",
+   "from": [
+    50,
+    0,
+    64
+   ],
+   "to": [
+    820,
+    -60,
+    140
+   ],
+   "canon": true,
+   "notes": "Far end is our guess"
   }
- ]
+ ],
+ "terraces": {
+  "band_half_width": 12.5,
+  "street_width": 8,
+  "wall": "brick above z=0"
+ }
 }

@@ -1,0 +1,1 @@
+{"type":"module","private":true,"scripts":{"check":"node tools/check_layout.mjs","serve":"python3 -m http.server 8000"}}

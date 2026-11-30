@@ -1,4 +1,4 @@
-# Whoville Layout Spec (v0.3.1)
+# Whoville Layout Spec (v0.5)
 
 This spec describes a walkable Whoville for a browser game where you play the Grinch.
 It is based on the 2018 animated film *The Grinch*. The machine-readable version is
@@ -6,6 +6,8 @@ It is based on the 2018 animated film *The Grinch*. The machine-readable version
 `python3 tools/render_plan.py` draws [`plan.svg`](plan.svg) from that data.
 
 ![Plan](plan.png)
+
+**Changes in v0.5:** we built the 3D prototype and rescaled the hill to match the aerial still. It's now about as tall as it is wide, at about 125 m from the river to the top of the clock tower. Each terrace step is 16 m. Oak Street moved to the river's north bank, and the zig-zag ramps now climb along the face of each retaining wall.
 
 **Changes in v0.3:** two film stills show that Whoville is a **hill town**, with terraced
 streets climbing a steep, cone-shaped hill to a clock tower. That replaces v0.1's flat
@@ -77,26 +79,27 @@ design.
 ```
                     ▲ Grinch's cave, Mount Crumpit (0, 1600, z=400)
                     ┊ trail
-                    ● Crumpit Overlook (-80, 560, z=40)   ← aerial still viewpoint
+                    ● Crumpit Overlook (-80, 480, z=40)   ← aerial still viewpoint
                     ┊
           ~~~~~~~ North Bridge ~~~~~~~ river ~~~~
          ~   Oak St ╱  Bricklebaum              ~
         ~   ┌──── Base Ring  z=0 ────────┐       ~
- Holly Ln   │ ┌── 1st Terrace z=15 ──┐ ╱╲│ Zig-Zag ramp (north face)
-   ╲        │ │ ┌ 2nd Terrace z=30 ┐ ╱╲ │        ~
- TOWN ──Main St─┤ │ ┌ 3rd z=45 ┐ ╱╲   │ │ │      ~  → Reindeer field
- SQUARE 🎄  │ │ │ │ 4th z=60 │      │ │ │     ~
-   ╱        │ │ │ │ SUMMIT z=75 (clock tower) ~
+ Holly Ln   │ ┌── 1st Terrace z=16 ──┐ ╱╲│ Zig-Zag ramp (north face)
+   ╲        │ │ ┌ 2nd Terrace z=32 ┐ ╱╲ │        ~
+ TOWN ──Main St─┤ │ ┌ 3rd z=48 ┐ ╱╲   │ │ │      ~  → Reindeer field
+ SQUARE 🎄  │ │ │ │ 4th z=64 │      │ │ │     ~
+   ╱        │ │ │ │ SUMMIT z=80 (clock tower) ~
  Fir Ln     │ │ └ ...                       ~
             └─ Cindy Lou's house (1st Terrace, south side)
 ```
 
 ### 4.1 The hill
 
-- A rounded cone: base radius **about 250 m**, summit plaza **75 m** up, clock tower about
-  **45 m** taller than that.
-- **Five terraces** plus the summit, each **15 m** higher than the last. That's 4–5 storeys
-  of Who-house per step, matching the stacked look in the still.
+- A rounded cone: base radius **about 162 m**, summit plaza **80 m** up, clock tower about
+  **45 m** taller than that. The aerial still shows a steep, tall hill, so these numbers are
+  scaled to it.
+- **Five terraces** plus the summit. Each terrace band is **25 m** wide and **16 m** higher
+  than the last.
 - Each terrace's downhill edge is a **retaining wall** (brick on the upper levels, stone at
   the base). Houses sit on both sides of the street: uphill houses back onto the wall
   above, and downhill houses stand on the wall below.
@@ -105,8 +108,8 @@ design.
 
 | Link | Type | Notes |
 |------|------|-------|
-| **The Zig-Zag** | Main road | Five switchback legs across the north face, from the Base Ring to the summit. Grades run about 7% on the lower legs and about 20% on the top leg. The upper legs run on arched viaducts (F15). |
-| **Terrace stairs** | Pedestrian | Stairs between every pair of terraces at north, east, south and west (F20). This is the Grinch's quickest way between levels. |
+| **The Zig-Zag** | Main road | Five switchback legs on the north face, from the Base Ring to the summit, between bearings 60° and 120°. Each leg climbs **along the face of a retaining wall** on brick arches (F15). It's a 6 m deck rising 16 m. |
+| **Terrace stairs** | Pedestrian | Stairs down the face of every wall at east, south and west. The north face has the Zig-Zag instead (F20). This is the quickest way between levels. |
 | **Main Street** | Shopping street | Runs from the Town Square to the Base Ring, climbing gently (F20). |
 | **Cable car** | Gondola | From the Fourth Terrace, heading east over the river and forest (F21). The far end is unknown. |
 | **North Bridge** | River crossing | The only road in from Crumpit's side (F17). |
@@ -117,8 +120,8 @@ design.
 |----------|------|-----------|
 | Lower Town | West of the hill, flat | Town Square, tree, Main Street shops, Who Foods |
 | Base Ring | z=0 | Riverside on the north and east. Bricklebaum and Oak Street are by the bridge. |
-| Terraces 1–4 | z=15 to 60 | The dense, stacked Who homes |
-| Summit | z=75 | Clock tower, colonnade, small plaza |
+| Terraces 1–4 | z=16 to 64 | The dense, stacked Who homes |
+| Summit | z=80 | Clock tower, colonnade, small plaza |
 
 ## 5. Streets and house counts
 
@@ -126,13 +129,13 @@ The total must be **exactly 223**. `tools/render_plan.py` and the generator chec
 
 | Street | Type | z (m) | Houses | Notes |
 |--------|------|------:|------:|-------|
-| Oak Street | Cul-de-sac off the Base Ring by the bridge | 0 | **6** | Canon tally (F3). The first street Max reaches coming from Crumpit. |
-| Base Ring | Terrace, r≈240 | 0 | 40 | Waterfront on the north and east |
-| First Terrace | Terrace, r≈200 | 15 | 44 | Cindy Lou's house is on its south side. |
-| Second Terrace | Terrace, r≈160 | 30 | 36 | |
-| Third Terrace | Terrace, r≈120 | 45 | 28 | |
-| Fourth Terrace | Terrace, r≈80 | 60 | 18 | |
-| Summit Plaza | Plaza, r≈40 | 75 | 6 | Around the clock tower |
+| Oak Street | Street on the river's north bank, by the bridge | 0 | **6** | Canon tally (F3). The first street Max reaches coming from Crumpit. |
+| Base Ring | Terrace, r≈150 | 0 | 40 | Waterfront on the north and east |
+| First Terrace | Terrace, r≈125 | 16 | 44 | Cindy Lou's house is on its south side. |
+| Second Terrace | Terrace, r≈100 | 32 | 36 | |
+| Third Terrace | Terrace, r≈75 | 48 | 28 | |
+| Fourth Terrace | Terrace, r≈50 | 64 | 18 | |
+| Summit Plaza | Plaza, r≈35 | 80 | 6 | Around the clock tower |
 | Main Street | Lower Town | 0–6 | 9 | Shops below, homes above (F20) |
 | Holly Lane | Lower Town, north loop | 0 | 18 | |
 | Fir Lane | Lower Town, south loop | 0 | 18 | |
@@ -144,16 +147,16 @@ The street names are ours, except Oak Street.
 
 | ID | Landmark | Position (x, y, z) | Basis |
 |----|----------|--------------------|-------|
-| `clock_tower` | Clock tower (Town Hall?) | (0, 0, 75) | F16. Calling it Town Hall is a guess. |
-| `square`, `tree` | Town Square and giant tree | (-420, 0, 0) | F5. The location is a guess. |
-| `who_foods` | Who Foods Market | (-330, -14) on Main Street | F8. The location is a guess. |
-| `cindy_lou` | Cindy Lou's house | (0, -200, 15) | F6. The location is a guess. |
-| `bridge` | North Bridge, the city entrance | (0, 265, 0) | F17 and F10 |
-| `bricklebaum` | Bricklebaum's house | (35, 236, 0) | F7 |
-| `river` | River | Arc at r≈290, curving from ESE through N to NNW | F17 |
-| `overlook` | Crumpit Overlook | (-80, 560, 40) | F19 |
+| `clock_tower` | Clock tower (Town Hall?) | (0, 0, 80) | F16. Calling it Town Hall is a guess. |
+| `square`, `tree` | Town Square and giant tree | (-360, 0, 0) | F5. The location is a guess. |
+| `who_foods` | Who Foods Market | (-262, -15) on Main Street | F8. The location is a guess. |
+| `cindy_lou` | Cindy Lou's house | (0, -125, 16) | F6. The location is a guess. |
+| `bridge` | North Bridge, the city entrance | (0, 190, 0) | F17 and F10 |
+| `bricklebaum` | Bricklebaum's house | (-32, 228, 0), north bank | F7 |
+| `river` | River | Arc at r≈190, curving from ESE through N to NNW | F17 |
+| `overlook` | Crumpit Overlook | (-80, 480, 40) | F19 |
 | `crumpit_cave` | Grinch's cave | (0, 1600, 400) | F4 |
-| `reindeer_field` | Reindeer field | (520, -120) | F9. The location is a guess. |
+| `reindeer_field` | Reindeer field | (430, -100) | F9. The location is a guess. |
 
 ## 7. Look and feel (for our own art)
 
@@ -181,7 +184,7 @@ The street names are ours, except Oak Street.
 
 1. Rewatch to confirm F1–F3, the direction of the aerial shot, and where the **square and
    tree** and **Cindy Lou's house** really are.
-2. Is the walk down from Crumpit playable, or a cutscene?
-3. View style: third-person 3D (three.js), which suits the hill, or top-down 2D?
-4. Is a 250 m hill big enough to feel like a "bustling city"? We can scale up and keep the
-   223 houses.
+2. Should the walk from the cave on Crumpit be playable? The prototype starts at the Overlook.
+3. ~~View style~~: decided on third-person 3D (three.js).
+4. The town still looks sparser than the film. Should we add shops and other non-house
+   buildings (F11) to fill the gaps, while keeping exactly 223 homes?
