@@ -4,6 +4,7 @@ import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util
 import { singleHouse } from './houses.js';
 import { applySnowLook } from './snow/look.js';
 import { curlyLamp, topiary } from './whimsy.js';
+import { inLot } from './layout.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles, so they blend into the deformable snow layer.
@@ -307,22 +308,24 @@ function whimsyDressing(L, colliders) {
     for (const g of geoms) list.push(g.clone().applyMatrix4(m));
   };
   const lamp = curlyLamp();
-  const clearOfHouses = (x, y, d) => L.houses.every((h) => Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
+  const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
+  const clearOfHouses = (x, y, d) => lots.every((h) => !inLot(h, x, y, d)) && L.houses.every((h) => h.w || Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
   const holly = L.streets.holly.path;
   let side = 1;
   for (let i = 1; i < holly.length; i++) {
     const [x0, y0] = holly[i - 1], [x1, y1] = holly[i], len = Math.hypot(x1 - x0, y1 - y0);
     const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty, ny = tx;
     for (let d = 10; d < len - 6; d += 16) {
-      const px = x0 + tx * d + nx * 5.8 * side, py = y0 + ty * d + ny * 5.8 * side;
+      const px = x0 + tx * d + nx * 5.3 * side, py = y0 + ty * d + ny * 5.3 * side;
       if (clearOfHouses(px, py, 1)) {
         // The lamp's arm curls out over the street.
         place(lamp.body, px, py, 0, Math.atan2(-ny * side, -nx * side), body);
         place(lamp.glow, px, py, 0, Math.atan2(-ny * side, -nx * side), glow);
         colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 5 });
       }
-      const qx = x0 + tx * (d + 8) - nx * 6.6 * side, qy = y0 + ty * (d + 8) - ny * 6.6 * side;
-      if (clearOfHouses(qx, qy, 1.5)) { place(topiary(r), qx, qy, 0, r() * 6, body); colliders.push({ x: qx, y: qy, r: 0.7, zMin: -1, zMax: 3.5 }); }
+      // Potted topiaries on the pavement between lamps.
+      const qx = x0 + tx * (d + 8) - nx * 5.2 * side, qy = y0 + ty * (d + 8) - ny * 5.2 * side;
+      if (clearOfHouses(qx, qy, 0.6)) { place(topiary(r), qx, qy, 0, r() * 6, body); colliders.push({ x: qx, y: qy, r: 0.7, zMin: -1, zMax: 3.5 }); }
       side = -side;
     }
   }

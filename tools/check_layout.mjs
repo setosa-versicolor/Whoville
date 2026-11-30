@@ -1,6 +1,6 @@
 // Sanity checks for the layout: node tools/check_layout.mjs
 import { readFileSync } from 'node:fs';
-import { buildLayout } from '../src/layout.js';
+import { buildLayout, lotsOverlap } from '../src/layout.js';
 
 const town = JSON.parse(readFileSync(new URL('../layout/town.json', import.meta.url)));
 const L = buildLayout(town);
@@ -19,6 +19,7 @@ for (const h of L.houses) {
 let minGap = Infinity, pair = null;
 for (let i = 0; i < L.houses.length; i++) for (let j = i + 1; j < L.houses.length; j++) {
   const a = L.houses[i], b = L.houses[j];
+  if (a.w && b.w) continue;   // row lots are checked as rectangles below
   const d = Math.hypot(a.x - b.x, a.y - b.y) - (a.size + b.size) / 2;
   if (d < minGap) { minGap = d; pair = [a.id, b.id]; }
 }
@@ -31,6 +32,11 @@ for (const rp of L.ramps) {
   check(L.surfaces(x1, y1).some((z) => Math.abs(z - rp.z1) < 0.5), `ramp ${rp.lo.id} end not at ${rp.z1}`);
 }
 
-console.log(`houses: ${L.houses.length}, min gap between houses: ${minGap.toFixed(1)} m`);
+// Row streets: no two lots (homes or shops) may overlap.
+const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
+for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++)
+  check(!lotsOverlap(lots[i], lots[j]), `lots overlap: ${lots[i].id} and ${lots[j].id}`);
+for (const f of L.fillers) check(!L.inRiver(f.x, f.y), `${f.id} is in the river`);
+console.log(`houses: ${L.houses.length}, row lots: ${lots.length} (${L.fillers.length} shops), min gap between detached houses: ${minGap.toFixed(1)} m`);
 if (fail.length) { console.error('FAIL\n- ' + fail.join('\n- ')); process.exit(1); }
 console.log('OK');

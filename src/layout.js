@@ -203,11 +203,41 @@ function placeHouses(L) {
     }
   }
 
-  // Flat streets: alternate sides along the polyline.
+  // Flat streets. "Row" streets pack rectangular lots shoulder to shoulder along both sides;
+  // the street's homes are spread evenly among them and the rest become shops (L.fillers).
+  // Other streets keep a few detached houses spaced along them.
   const avoid = [L.landmarks.who_foods, L.landmarks.bricklebaum].filter(Boolean);
+  const blocked = (hx, hy, s, pad = 0) =>
+    avoid.some((l) => Math.hypot(hx - l.pos[0], hy - l.pos[1]) < 14 + pad) ||
+    Math.hypot(hx - L.square.pos[0], hy - L.square.pos[1]) < L.square.radius + 6 + pad ||
+    (Math.hypot(hx, hy) < L.hillRadius + 4 + pad && s.id !== 'main') ||
+    L.inRiver(hx, hy) ||
+    (Math.abs(hx - L.bridge.x) < 14 && hy > L.bridge.y0 - 16 && hy < L.bridge.y1 + 16);
+  L.fillers = [];
   for (const s of L.town.streets.filter((s) => s.type === 'street' || s.type === 'cul-de-sac')) {
     const poly = s.path.map((p) => [p[0], p[1]]);
     const total = polyLength(poly);
+    if (s.row) {
+      const rnd = seeded('lots-' + s.id), lots = [];
+      for (const sideSign of [1, -1]) {
+        let d = 4;
+        while (d < total - 4) {
+          const w = 5.5 + rnd() * 4, depth = 6.5 + rnd() * 3, gap = 0.5 + rnd() * 0.9;
+          const { x, y, tx, ty } = pointAt(poly, Math.min(total, d + w / 2));
+          const nx = -ty * sideSign, ny = tx * sideSign, set = 6 + depth / 2;
+          const lot = { x: x + nx * set, y: y + ny * set, facing: Math.atan2(-ny, -nx), w, d: depth };
+          const ok = !blocked(lot.x, lot.y, s, Math.max(w, depth) / 2 - 3) && !lots.some((o) => lotsOverlap(o, lot, 0.3));
+          if (ok) { lots.push(lot); d += w + gap; } else d += 1.5;
+        }
+      }
+      if (lots.length < s.houses) throw new Error(`${s.id}: only ${lots.length} lots for ${s.houses} houses`);
+      const homes = new Set(pickEven(lots.map((_, i) => i), s.houses));
+      lots.forEach((lot, i) => {
+        if (homes.has(i)) { add(s.id, lot.x, lot.y, 0, lot.facing, Math.max(lot.w, lot.d)); Object.assign(houses.at(-1), { w: lot.w, d: lot.d }); }
+        else L.fillers.push({ id: `${s.id}-shop-${String(L.fillers.length + 1).padStart(2, '0')}`, street: s.id, z: 0, kind: 'shop', ...lot, size: Math.max(lot.w, lot.d) });
+      });
+      continue;
+    }
     for (const sideSign of [1, -1]) {
       const n = sideSign === 1 ? Math.ceil(s.houses / 2) : Math.floor(s.houses / 2);
       const cands = [];
@@ -215,19 +245,38 @@ function placeHouses(L) {
         const { x, y, tx, ty } = pointAt(poly, d);
         const nx = -ty * sideSign, ny = tx * sideSign;
         const hx = x + nx * 12, hy = y + ny * 12;
-        if (avoid.some((l) => Math.hypot(hx - l.pos[0], hy - l.pos[1]) < 16)) continue;
-        if (Math.hypot(hx - L.square.pos[0], hy - L.square.pos[1]) < L.square.radius + 8) continue;
-        if (Math.hypot(hx, hy) < L.hillRadius + 6 && s.id !== 'main') continue;
-        if (L.inRiver(hx, hy)) continue;
-        if (Math.abs(hx - L.bridge.x) < 14 && hy > L.bridge.y0 - 16 && hy < L.bridge.y1 + 16) continue; // keep the bridge ends clear
+        if (blocked(hx, hy, s)) continue;
         cands.push({ x: hx, y: hy, facing: Math.atan2(-ny, -nx) });
       }
-      // The whimsical streets get bigger lots: their houses sprawl, with turrets and stairs.
-      const lot = s.id === 'main' || s.id === 'holly' ? 10.5 : 8.5;
-      for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, lot);
+      for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, 8.5);
     }
   }
   return houses;
+}
+
+// Do two rectangular lots overlap (with `pad` metres of clearance)? Separating-axis test.
+export function lotsOverlap(a, b, pad = 0) {
+  const corners = (l) => {
+    const c = Math.cos(l.facing), s = Math.sin(l.facing), hd = l.d / 2 + pad / 2, hw = l.w / 2 + pad / 2;
+    return [[hd, hw], [hd, -hw], [-hd, -hw], [-hd, hw]].map(([u, v]) => [l.x + u * c - v * s, l.y + u * s + v * c]);
+  };
+  const A = corners(a), B = corners(b);
+  for (const poly of [A, B]) for (let i = 0; i < 4; i++) {
+    const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % 4], ax = -(y2 - y1), ay = x2 - x1;
+    const pa = A.map(([x, y]) => x * ax + y * ay), pb = B.map(([x, y]) => x * ax + y * ay);
+    if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+  }
+  return true;
+}
+// Is a point inside a lot's rectangle (grown by `pad`)?
+export function inLot(l, x, y, pad = 0) {
+  const c = Math.cos(l.facing), s = Math.sin(l.facing), dx = x - l.x, dy = y - l.y;
+  return Math.abs(dx * c + dy * s) < l.d / 2 + pad && Math.abs(-dx * s + dy * c) < l.w / 2 + pad;
+}
+function seeded(seed) {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
 // Choose n angles spaced evenly over the valid part of a circle.

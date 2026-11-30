@@ -2,10 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
-import { whoHouse } from './whohouse.js';
+import { buildLot } from './whohouse.js';
 
-// Streets rebuilt with the storybook house generator (see whohouse.js).
-export const WHIMSY_STREETS = new Set(['main', 'holly']);
+// Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
 
 const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }));
 
@@ -100,9 +99,9 @@ export function buildHouses(L) {
   const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
-  L.houses.forEach((h, i) => {
-    const parts = WHIMSY_STREETS.has(h.street) ? whoHouse(h.id, h.size, { shop: h.street === 'main' }) : houseParts(h.id, h.size);
-    // House-local +x is the door; rotate it to face the street.
+  // Homes (pilferable) and shops (fillers on row streets) share the same pipeline.
+  const add = (h, parts) => {
+    // Building-local +x is the front; rotate it to face the street.
     const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
     for (const g of parts.body) bodies.push(g.applyMatrix4(place));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
@@ -111,11 +110,16 @@ export function buildHouses(L) {
     // Roof snow centre in three.js coords, for wind-blown plumes.
     const c = new THREE.Vector3(parts.cap.lx, 0, parts.cap.lz).applyMatrix4(place);
     h.cap = { x: c.x, z: c.z, base: h.z + parts.cap.base, top: h.z + parts.cap.top, r: parts.cap.r };
-    const door = V(h.x + Math.cos(h.facing) * (h.size / 2 + 0.3), h.y + Math.sin(h.facing) * (h.size / 2 + 0.3), h.z + 2.3);
-    h.door = { x: h.x + Math.cos(h.facing) * (h.size / 2 + 1.5), y: h.y + Math.sin(h.facing) * (h.size / 2 + 1.5) };
+  };
+  L.houses.forEach((h, i) => {
+    add(h, h.w ? buildLot(h.id, h, 'home') : houseParts(h.id, h.size));
+    const front = h.w ? h.d / 2 : h.size / 2;
+    const door = V(h.x + Math.cos(h.facing) * (front + 0.3), h.y + Math.sin(h.facing) * (front + 0.3), h.z + 2.3);
+    h.door = { x: h.x + Math.cos(h.facing) * (front + 1.5), y: h.y + Math.sin(h.facing) * (front + 1.5) };
     lights.setMatrixAt(i, m.makeTranslation(door.x, door.y, door.z));
     lights.setColorAt(i, new THREE.Color('#ffcf6b'));
   });
+  for (const f of L.fillers ?? []) add(f, buildLot(f.id, f, 'shop'));
   const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   const glowMesh = new THREE.Mesh(mergeGeometries(glows), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));

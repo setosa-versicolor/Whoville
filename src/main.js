@@ -86,7 +86,7 @@ const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
 // ---------- the Grinch ----------
-player = new Player(L, colliders, L.houses, camera, canvas, { lite });
+player = new Player(L, colliders, [...L.houses, ...L.fillers], camera, canvas, { lite });
 player.wind = wind;
 scene.add(player.model, player.rig.clothGroup);
 
@@ -226,6 +226,8 @@ function drawMinimap() {
   for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
   c.fillStyle = '#2f7d46';
   c.beginPath(); c.arc(...P(L.square.pos[0], L.square.pos[1]), Math.max(3, 12 * s), 0, 7); c.fill();
+  c.fillStyle = '#8b93a6';
+  for (const f of L.fillers) { const [px, py] = P(f.x, f.y); c.fillRect(px - 1, py - 1, 2, 2); }
   for (const hs of L.houses) {
     c.fillStyle = hs.stolen ? '#62d84e' : '#fff3c4';
     const [px, py] = P(hs.x, hs.y); c.fillRect(px - 1.5, py - 1.5, 3, 3);
@@ -261,7 +263,7 @@ function frame() {
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;
-    nearRoofs = L.houses.filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < (lite ? 40 : 60) && Math.abs(h.z - player.pos.z) < 40);
+    nearRoofs = [...L.houses, ...L.fillers].filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < (lite ? 40 : 60) && Math.abs(h.z - player.pos.z) < 40);
   }
   puffs.roofs(nearRoofs, dt);
   puffs.update(dt);

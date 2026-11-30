@@ -1,50 +1,36 @@
 import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
-import { sweep, at } from './whimsy.js';
+import { sweep } from './whimsy.js';
 
-// Storybook Who-houses, built procedurally. The look is architectural, not blobby:
-//   - tall, narrow bodies with flat-ish walls whose outline flares at the base, pinches,
-//     and leans as it rises (a lofted superellipse, so corners are soft but faces are flat)
-//   - board siding and a stone foundation
-//   - an arched roof (rounded or pointed) buried under a thick, overhanging slab of snow
-//     with drips hanging off its edges
-//   - tall pointed-arch windows in fat trim, with flared shutters and snowy sills
-//   - stone chimneys with snow caps, garlands of coloured lights along the eaves, wreaths
-//   - sometimes a taller tower joined to the side, a curving outdoor stair, or a balcony
-// House-local space: ground at y = 0, the front door faces +x, the facade spans z.
+// Storybook buildings from reusable, randomised building blocks (an original design in a
+// whimsical, Seussian architectural style).
+//
+//   BLOCKS     body()     a lofted, soft-cornered volume that flares, pinches, leans, twists
+//              roof()     an arched gable (5 styles, either orientation) under a snow slab
+//              window()   pointed-arch / round-top / tall / porthole, trim, shutters, sill snow
+//              door(), porchHood(), wreath(), chimney() (stone / brick / pipe),
+//              bay(), balcony(), frontStair(), cupola(), shopFront()
+//   LAYOUTS    tower, house, cottage, twin, towered, stacked: each combines blocks and
+//              sizes them to fit the building's lot, so neighbours never overlap.
+//
+// Building-local space: ground at y = 0, the front faces +x (the street), the lot spans
+// x in [-d/2, d/2] and z in [-w/2, w/2].
 
-const WALLS = ['#c8423a', '#6f9a4a', '#3f7f8c', '#c97a3d', '#d9a441', '#d9607a', '#3c6fa8', '#8a5a9e'];
-const TRIMS = ['#f3e6cf', '#fff8ee', '#f6d9a8'];
-const SHUTTERS = ['#3fa7a0', '#e08a2e', '#c8423a', '#2f5e8c', '#6f9a4a', '#f2c14e'];
+const WALLS = ['#c8423a', '#6f9a4a', '#3f7f8c', '#c97a3d', '#d9a441', '#d9607a', '#3c6fa8', '#8a5a9e', '#e07b54', '#5aa58f'];
+const TRIMS = ['#f3e6cf', '#fff8ee', '#f6d9a8', '#e8f1f4'];
+const SHUTTERS = ['#3fa7a0', '#e08a2e', '#c8423a', '#2f5e8c', '#6f9a4a', '#f2c14e', '#8a5a9e'];
+const DOORS = ['#5b2c1d', '#2f5e8c', '#7a2d2a', '#3fa7a0', '#3d6b2f'];
 const BULBS = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'];
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 const col = (c) => new THREE.Color(c);
+const SEG = 6;   // curve segments for window/door shapes
 
-// ---------- shapes ----------
-// Roof arch: s in [-1, 1] across the facade -> height. Rounded, with an optional point.
-function archY(s, h, point) {
-  const a = Math.abs(s);
-  return h * Math.pow(Math.max(0, 1 - Math.pow(a, 1.8)), 0.62) + h * point * Math.pow(Math.max(0, 1 - a * 3), 2);
-}
-function archPoints(A, h, point, n = 28) {
-  const pts = [];
-  for (let i = 0; i <= n; i++) { const s = -1 + (2 * i) / n; pts.push(new THREE.Vector2(s * A, archY(s, h, point))); }
-  return pts;
-}
-// A tall window or door outline: straight sides, pointed-arch top (two curves meeting).
-function pointedArch(w, h, peak = 0.75) {
-  const s = new THREE.Shape();
-  s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h);
-  s.quadraticCurveTo(-w / 2, h + w * peak * 0.85, 0, h + w * peak);
-  s.quadraticCurveTo(w / 2, h + w * peak * 0.85, w / 2, h);
-  s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0);
-  return s;
-}
+// ---------- small helpers ----------
 function shapeGeo(shape, depth, color) {
-  const g = depth ? new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 10 }) : new THREE.ShapeGeometry(shape, 10);
+  const g = depth ? new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: SEG }) : new THREE.ShapeGeometry(shape, SEG);
   return clean(tint(g, color));
 }
-// Place a flat feature (built in the xy plane, facing +z) onto a wall facing direction `face`.
+// Put a flat feature (built in xy, facing +z) on a wall that faces direction `face`.
 function onWall(g, x, y, z, face, out = 0) {
   const o = new THREE.Object3D();
   o.position.set(x + Math.cos(face) * out, y, z - Math.sin(face) * out);
@@ -52,27 +38,37 @@ function onWall(g, x, y, z, face, out = 0) {
   o.updateMatrix();
   return g.applyMatrix4(o.matrix);
 }
+const outline = {
+  pointed: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.quadraticCurveTo(-w / 2, h + w * 0.64, 0, h + w * 0.75); s.quadraticCurveTo(w / 2, h + w * 0.64, w / 2, h); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
+  roundtop: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.absarc(0, h, w / 2, Math.PI, 0, true); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
+  tall: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.quadraticCurveTo(0, h + w * 0.5, w / 2, h); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
+};
 
-// ---------- one volume: body + roof + snow ----------
-// Builds a lofted body and its roof. Returns parts plus helpers for placing things on it.
-function volume(out, r, { a, b, H, lean, twist, wall, trim, roofH, point, roofAlongZ = false }) {
-  const K = Math.max(12, Math.ceil(H / 0.16)), N = 40, n = 4.5;
-  const flare = 0.16 + r() * 0.12, waist = 0.04 + r() * 0.06, top = 0.88 + r() * 0.1;
+// ---------- BLOCK: body ----------
+// A lofted superellipse: flat-ish faces with soft corners. Returns helpers to find its walls.
+export function body(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, flare, waist, top, lean = [0, 0], twist = 0, wall, siding = 'boards', stone = true }) {
+  flare ??= 0.12 + r() * 0.14; waist ??= 0.03 + r() * 0.06; top ??= 0.86 + r() * 0.1;
+  const K = Math.max(8, Math.ceil(H / 0.22)), N = 32, n = 4.5;
   const scale = (y) => { const t = y / H; return (1 + flare * Math.exp(-y / 0.7)) * (1 - waist * Math.sin(Math.PI * t)) * (1 + (top - 1) * t); };
-  const off = (y) => { const t = y / H; return [lean[0] * t * t, lean[1] * t * t]; };
+  const off = (y) => { const t = y / H; return [cx + lean[0] * t * t, cz + lean[1] * t * t]; };
   const pos = [], colors = [], idx = [];
-  const wc = col(wall), board = col(wall).multiplyScalar(0.86), stone = col('#8d8f98'), mortar = col('#6c6e78');
+  const wc = col(wall), dark = col(wall).multiplyScalar(0.84), groove = col(wall).multiplyScalar(0.68);
+  const stoneC = col('#8d8f98'), mortar = col('#6c6e78');
   for (let k = 0; k <= K; k++) {
     const y = (k / K) * H, sc = scale(y), [ox, oz] = off(y), tw = twist * (y / H);
-    const isStone = y < 0.85;
     for (let i = 0; i <= N; i++) {
       const t = (i / N) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
       let x = b * sc * Math.sign(c) * Math.pow(Math.abs(c), 2 / n), z = a * sc * Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
       [x, z] = [x * Math.cos(tw) - z * Math.sin(tw), x * Math.sin(tw) + z * Math.cos(tw)];
-      pos.push(x + ox, y, z + oz);
-      const cc = isStone ? ((i + k) % 3 === 0 ? mortar : stone.clone().multiplyScalar(0.9 + r() * 0.2)) : (Math.floor(k / 2) % 2 ? board : wc);
+      pos.push(x + ox, y + y0, z + oz);
+      let cc;
+      if (stone && y0 === 0 && y < 0.8) cc = (i + k) % 3 === 0 ? mortar : stoneC.clone().multiplyScalar(0.88 + r() * 0.24);
+      else if (siding === 'shingles') cc = (k + (i % 2)) % 2 ? dark : wc;
+      else if (siding === 'logs') cc = k % 3 === 0 ? groove : wc;
+      else cc = Math.floor(k / 2) % 2 ? dark : wc;
       colors.push(cc.r, cc.g, cc.b);
-      if (k < K && i < N) { const q = k * (N + 1) + i; idx.push(q, q + 1, q + N + 1, q + 1, q + N + 2, q + N + 1); }
+      // Wound so faces point outward (counter-clockwise seen from outside).
+      if (k < K && i < N) { const q = k * (N + 1) + i; idx.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2); }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -80,214 +76,304 @@ function volume(out, r, { a, b, H, lean, twist, wall, trim, roofH, point, roofAl
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setIndex(idx); g.computeVertexNormals();
   out.body.push(clean(g));
-
-  // Roof: gables in siding colour, then a thick bevelled snow slab over the arch.
-  const sTop = scale(H), [tx, tz] = off(H);
-  const A = (roofAlongZ ? b : a) * sTop + 0.35, D = (roofAlongZ ? a : b) * sTop;   // half-width across, half-depth along
-  const arch = archPoints(A, roofH, point);
-  const gable = new THREE.Shape(arch); gable.lineTo(-A, 0);
-  const place = (geo, dx, rotY) => { geo.rotateY(rotY); return geo.translate(tx + (roofAlongZ ? 0 : dx), H - 0.02, tz + (roofAlongZ ? dx : 0)); };
-  const axis = roofAlongZ ? 0 : Math.PI / 2;
-  for (const sgn of [1, -1]) {
-    const gg = shapeGeo(gable, 0, wall);
-    gg.rotateY(sgn > 0 ? 0 : Math.PI);
-    out.body.push(place(gg, sgn * D, axis));
-  }
-  const T = 0.55 + r() * 0.35, over = 0.55;
-  const outer = archPoints(A + 0.35, roofH + T, point * 0.85);
-  const slab = new THREE.Shape(outer);
-  for (let i = arch.length - 1; i >= 0; i--) slab.lineTo(arch[i].x, arch[i].y - 0.05);
-  const L = 2 * D + 2 * over;
-  const sg = new THREE.ExtrudeGeometry(slab, { depth: L, bevelEnabled: true, bevelThickness: 0.28, bevelSize: 0.26, bevelSegments: 4, curveSegments: 12 });
-  sg.translate(0, 0, -L / 2);
-  out.snow.push(clean(place(sg, 0, axis)));
-  // Drips hanging off the front and back edges of the slab, and along the eaves.
-  for (const sgn of [1, -1]) {
-    for (let k = 0; k < 7; k++) {
-      const s = -0.95 + (1.9 * (k + r() * 0.6)) / 7, y = archY(s, roofH, point) - 0.1, br = 0.2 + r() * 0.18;
-      const blob = new THREE.SphereGeometry(br, 8, 6); blob.scale(1, 1.5 + r(), 1);
-      blob.translate(s * A, y, 0);
-      out.snow.push(clean(place(blob, sgn * (D + over + 0.15), axis)));
-    }
-  }
-  // Coloured lights along the front edge of the roof, on a green garland.
-  const front = arch.map((p) => new THREE.Vector3(0, p.y - 0.18, p.x * 0.98)).filter((_, i) => i % 2 === 0);
-  const garland = sweep(front, 0.09, '#2f6b33', { radial: 5, tubular: 40 });
-  out.body.push(place(garland, D + over * 0.6, axis - Math.PI / 2 + (roofAlongZ ? 0 : 0)));
-  for (let k = 1; k < front.length - 1; k++) {
-    const b2 = new THREE.SphereGeometry(0.075, 6, 5); b2.translate(front[k].x, front[k].y - 0.12, front[k].z);
-    out.glow.push(clean(place(tint(b2, BULBS[(k + Math.floor(r() * 6)) % BULBS.length]), D + over * 0.6, axis - Math.PI / 2)));
-  }
-  return { scale, off, a, b, H, top: H + roofH + T, A, D, tx, tz };
+  return {
+    a, b, H, y0, wall, scale, off,
+    frontX: (y) => b * scale(y - y0) + off(y - y0)[0],
+    midZ: (y) => off(y - y0)[1],
+    halfW: (y) => a * scale(y - y0),
+    topY: y0 + H,
+  };
 }
 
-// ---------- features ----------
-function windowOn(out, r, { x, y, z, face, w, h, trim, shutter, round = false }) {
-  if (round) {
+// ---------- BLOCK: roof ----------
+// An arched gable buried under a bevelled snow slab. Styles change the arch profile.
+const ROOF_STYLES = {
+  round: { h: [1.8, 2.8], f: (s) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(s), 1.8)), 0.62) },
+  pointed: { h: [2.4, 3.6], f: (s) => Math.pow(Math.max(0, 1 - Math.abs(s)), 0.75) },
+  steep: { h: [3.4, 5.0], f: (s) => Math.pow(Math.max(0, 1 - Math.abs(s)), 0.9) },
+  low: { h: [1.0, 1.6], f: (s) => Math.pow(Math.max(0, 1 - s * s), 0.5) },
+  saltbox: { h: [2.4, 3.4], f: (s) => { const k = 0.35; return s < k ? Math.sin(((s + 1) / (k + 1)) * Math.PI / 2) : Math.pow(Math.sin(((1 - s) / (1 - k)) * Math.PI / 2), 1.4); } },
+};
+export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = true }) {
+  const st = ROOF_STYLES[style], hR = st.h[0] + r() * (st.h[1] - st.h[0]);
+  const Hy = bd.topY - 0.02, sTop = bd.scale(bd.H), [tx, tz] = bd.off(bd.H);
+  const across = (alongZ ? bd.b : bd.a) * sTop + 0.3, along = (alongZ ? bd.a : bd.b) * sTop;
+  const pts = (A, h, n = 22) => Array.from({ length: n + 1 }, (_, i) => { const s = -1 + (2 * i) / n; return new THREE.Vector2(s * A, h * st.f(s)); });
+  const arch = pts(across, hR);
+  const axis = alongZ ? 0 : Math.PI / 2;
+  const place = (geo, dAlong) => { geo.rotateY(axis); return geo.translate(tx + (alongZ ? 0 : dAlong), Hy, tz + (alongZ ? dAlong : 0)); };
+  const gable = new THREE.Shape(arch); gable.lineTo(-across, 0);
+  for (const sgn of [1, -1]) { const gg = shapeGeo(gable, 0, bd.wall); if (sgn < 0) gg.rotateY(Math.PI); out.body.push(place(gg, sgn * along)); }
+  // Snow slab: thicker on top, bevelled so its edges look soft and heavy.
+  const T = 0.5 + r() * 0.35;
+  const outer = pts(across + 0.3, hR + T);
+  const slab = new THREE.Shape(outer);
+  for (let i = arch.length - 1; i >= 0; i--) slab.lineTo(arch[i].x, arch[i].y - 0.05);
+  const L = 2 * along + 2 * over;
+  const sg = new THREE.ExtrudeGeometry(slab, { depth: L, bevelEnabled: true, bevelThickness: 0.26, bevelSize: 0.24, bevelSegments: 3, curveSegments: 8 });
+  sg.translate(0, 0, -L / 2);
+  out.snow.push(clean(place(sg, 0)));
+  // Drips along the gable edges.
+  for (const sgn of [1, -1]) for (let k = 0; k < 6; k++) {
+    const s = -0.92 + (1.84 * (k + r() * 0.7)) / 6, y = hR * st.f(s) - 0.08, br = 0.17 + r() * 0.15;
+    const blob = new THREE.SphereGeometry(br, 7, 5); blob.scale(1, 1.5 + r(), 1); blob.translate(s * across, y, 0);
+    out.snow.push(clean(place(blob, sgn * (along + over + 0.12))));
+  }
+  // Fairy lights on a garland along the front edge.
+  if (lights) {
+    const front = [];
+    if (!alongZ) for (let i = 0; i < arch.length; i += 2) front.push(new THREE.Vector3(0, arch[i].y - 0.2, arch[i].x * 0.96));
+    else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))), t * (along + over * 0.6))); }
+    const fx = alongZ ? across + 0.15 : along + over * 0.55;
+    const tr = (g) => g.translate(tx + fx, Hy, tz);
+    out.body.push(tr(sweep(front, 0.08, '#2f6b33', { radial: 4, tubular: 30 })));
+    for (let k = 1; k < front.length - 1; k++) {
+      const b2 = new THREE.SphereGeometry(0.07, 5, 4); b2.translate(front[k].x, front[k].y - 0.1, front[k].z);
+      out.glow.push(clean(tr(tint(b2, BULBS[(k + Math.floor(r() * 6)) % 6]))));
+    }
+  }
+  return { top: Hy + hR + T, ridgeY: Hy + hR, tx, tz, across, along, gableX: tx + (alongZ ? across - 0.3 : along), alongZ };
+}
+
+// ---------- BLOCK: openings ----------
+export function window(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, shutter, glow }) {
+  glow ??= r() < 0.2 ? '#ffb347' : '#ffe08a';
+  if (kind === 'porthole') {
     const R = w / 2;
-    out.glow.push(onWall(clean(tint(new THREE.CircleGeometry(R, 20), '#ffe08a')), x, y, z, face, 0.04));
-    out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R + 0.07, 0.11, 6, 22), trim)), x, y, z, face, 0.06));
-    const bar = new THREE.BoxGeometry(R * 2, 0.06, 0.05);
-    out.body.push(onWall(clean(tint(bar, trim)), x, y, z, face, 0.07));
+    out.glow.push(onWall(clean(tint(new THREE.CircleGeometry(R, 16), glow)), x, y, z, face, 0.04));
+    out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R + 0.07, 0.1, 5, 16), trim)), x, y, z, face, 0.06));
+    out.body.push(onWall(clean(tint(new THREE.BoxGeometry(R * 2, 0.06, 0.05), trim)), x, y, z, face, 0.07));
     return;
   }
-  const pane = pointedArch(w, h);
-  out.glow.push(onWall(shapeGeo(pane, 0, r() < 0.2 ? '#ffb347' : '#ffe08a'), x, y - h / 2, z, face, 0.04));
-  // Fat trim: an outline shape with the pane cut out.
-  const frame = pointedArch(w + 0.3, h + 0.15, 0.7); frame.holes.push(pointedArch(w, h));
-  const fg = shapeGeo(frame, 0.12, trim); fg.translate(0, -0.08, 0);
+  const make = outline[kind];
+  out.glow.push(onWall(shapeGeo(make(w, h), 0, glow), x, y - h / 2, z, face, 0.04));
+  const frame = make(w + 0.28, h + 0.12); frame.holes.push(make(w, h));
+  const fg = shapeGeo(frame, 0.12, trim); fg.translate(0, -0.06, 0);
   out.body.push(onWall(fg, x, y - h / 2, z, face, 0.02));
-  const mull = new THREE.BoxGeometry(0.06, h + w * 0.6, 0.05); mull.translate(0, h / 2 + 0.1, 0.03);
+  const mull = new THREE.BoxGeometry(0.05, h + w * 0.55, 0.05); mull.translate(0, h / 2 + 0.08, 0.03);
   out.body.push(onWall(clean(tint(mull, trim)), x, y - h / 2, z, face, 0.04));
-  // Snow on the sill.
-  const sill = new THREE.CapsuleGeometry(0.12, w + 0.1, 4, 8); sill.rotateZ(Math.PI / 2); sill.translate(0, -0.1, 0.16);
+  const sill = new THREE.CapsuleGeometry(0.11, w + 0.1, 3, 6); sill.rotateZ(Math.PI / 2); sill.translate(0, -0.08, 0.15);
   out.snow.push(onWall(clean(sill), x, y - h / 2, z, face, 0.02));
-  // Shutters flared at the bottom, swung slightly open.
   if (shutter) for (const side of [-1, 1]) {
-    const sh = new THREE.Shape();
-    const sw = w * 0.5, top = h + w * 0.3;
-    sh.moveTo(0, 0); sh.lineTo(side * (sw + 0.12), 0); sh.lineTo(side * sw, top); sh.lineTo(0, top + 0.1 * side * 0); sh.lineTo(0, 0);
-    const sg = shapeGeo(sh, 0.05, shutter);
-    sg.rotateY(side * 0.35);
-    sg.translate(side * (w / 2 + 0.16), 0, 0.05);
+    const sh = new THREE.Shape(), sw = w * 0.5, tp = h + w * 0.25;
+    sh.moveTo(0, 0); sh.lineTo(side * (sw + 0.12), 0); sh.lineTo(side * sw, tp); sh.lineTo(0, tp); sh.lineTo(0, 0);
+    const sg = shapeGeo(sh, 0.05, shutter); sg.rotateY(side * 0.3); sg.translate(side * (w / 2 + 0.15), 0, 0.05);
     out.body.push(onWall(sg, x, y - h / 2, z, face, 0.02));
   }
 }
 
-function wreath(out, x, y, z, face, R = 0.32) {
-  out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R, R * 0.32, 6, 18), '#2f6b33')), x, y, z, face, 0.12));
-  const bow = new THREE.SphereGeometry(R * 0.28, 8, 6); bow.translate(0, -R, 0);
+export function wreath(out, x, y, z, face = 0, R = 0.3) {
+  out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R, R * 0.32, 5, 14), '#2f6b33')), x, y, z, face, 0.12));
+  const bow = new THREE.SphereGeometry(R * 0.28, 6, 5); bow.translate(0, -R, 0);
   out.body.push(onWall(clean(tint(bow, '#d62828')), x, y, z, face, 0.16));
-  for (let k = 0; k < 6; k++) {
-    const a = (k / 6) * Math.PI * 2, b = new THREE.SphereGeometry(0.045, 6, 4); b.translate(Math.cos(a) * R, Math.sin(a) * R, 0);
-    out.glow.push(onWall(clean(tint(b, BULBS[k % BULBS.length])), x, y, z, face, 0.2));
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2, b = new THREE.SphereGeometry(0.045, 5, 4); b.translate(Math.cos(a) * R, Math.sin(a) * R, 0);
+    out.glow.push(onWall(clean(tint(b, BULBS[k])), x, y, z, face, 0.2));
   }
 }
 
-function door(out, r, { x, z, face, trim }) {
-  const d = pointedArch(1.25, 1.9, 0.55);
-  out.body.push(onWall(shapeGeo(d, 0.1, pick(r, ['#5b2c1d', '#2f5e8c', '#7a2d2a', '#3fa7a0'])), x, 0.15, z, face, 0.0));
-  const frame = pointedArch(1.6, 2.0, 0.55); frame.holes.push(pointedArch(1.25, 1.9, 0.55));
-  out.body.push(onWall(shapeGeo(frame, 0.14, trim), x, 0.1, z, face, 0.0));
-  const knob = new THREE.SphereGeometry(0.07, 8, 6); knob.translate(0.4, 1.0, 0.14);
-  out.body.push(onWall(clean(tint(knob, '#f4c542')), x, 0.15, z, face, 0.0));
-  const step = new THREE.BoxGeometry(2.0, 0.22, 0.9); step.translate(0, 0.11, 0.45);
-  out.body.push(onWall(clean(tint(step, '#9a9ca5')), x, 0, z, face, 0.0));
-  if (r() < 0.7) wreath(out, x, 1.25, z, face, 0.28);
+export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true }) {
+  const make = outline[kind === 'porthole' ? 'roundtop' : kind];
+  out.body.push(onWall(shapeGeo(make(1.2, 1.75), 0.1, color), x, y + 0.15, z, 0, 0));
+  const frame = make(1.55, 1.85); frame.holes.push(make(1.2, 1.75));
+  out.body.push(onWall(shapeGeo(frame, 0.14, trim), x, y + 0.1, z, 0, 0));
+  const knob = new THREE.SphereGeometry(0.07, 6, 5); knob.translate(0.38, 1.0, 0.14);
+  out.body.push(onWall(clean(tint(knob, '#f4c542')), x, y + 0.15, z, 0, 0));
+  if (y === 0) { const step = new THREE.BoxGeometry(1.9, 0.22, 0.9); step.translate(0, 0.11, 0.45); out.body.push(onWall(clean(tint(step, '#9a9ca5')), x, 0, z, 0, 0)); }
+  if (wreathOn) wreath(out, x, y + 1.2, z, 0, 0.27);
 }
 
-function chimney(out, r, x, yBase, z, yTop) {
-  const pts = [], lean = (r() - 0.5) * 0.6;
+// A little arched hood over a door, heaped with snow.
+export function porchHood(out, r, { x, z, y = 0, color }) {
+  const s = new THREE.Shape(); s.absarc(0, 0, 1.05, 0, Math.PI, false); s.lineTo(-0.85, 0); s.absarc(0, 0, 0.85, Math.PI, 0, true);
+  const g = new THREE.ExtrudeGeometry(s, { depth: 1.0, bevelEnabled: false, curveSegments: 8 });
+  out.body.push(onWall(clean(tint(g, color)), x, y + 2.35, z, 0, 0));
+  const snow = new THREE.CapsuleGeometry(0.3, 1.2, 4, 8); snow.rotateZ(Math.PI / 2); snow.scale(1, 0.7, 1.4); snow.translate(0, 1.15, 0.5);
+  out.snow.push(onWall(clean(snow), x, y + 2.35, z, 0, 0));
+}
+
+// ---------- BLOCK: chimneys ----------
+export function chimney(out, r, { x, z, yBase, yTop, kind }) {
+  const lean = (r() - 0.5) * 0.6;
+  if (kind === 'pipe') {
+    const dx = (r() - 0.5) * 1.4, dz = (r() - 0.5) * 1.4, H = yTop - yBase;
+    const pts = [new THREE.Vector3(x, yBase, z), new THREE.Vector3(x + dx * 0.2, yBase + H * 0.45, z + dz * 0.2), new THREE.Vector3(x - dx * 0.3, yBase + H * 0.8, z - dz * 0.3), new THREE.Vector3(x + dx * 0.25, yTop, z + dz * 0.25)];
+    out.body.push(sweep(pts, 0.26, '#4a3b3b', { radial: 7, tubular: 14 }));
+    const cap = new THREE.SphereGeometry(0.45, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.6); cap.translate(pts[3].x, yTop + 0.2, pts[3].z);
+    out.snow.push(clean(cap));
+    return;
+  }
   for (let y = yBase; y < yTop; y += 0.34) {
-    const g = new THREE.CylinderGeometry(0.42 + r() * 0.06, 0.45 + r() * 0.06, 0.32, 9);
     const t = (y - yBase) / (yTop - yBase);
+    const g = kind === 'brick' ? new THREE.BoxGeometry(0.85, 0.32, 0.85) : new THREE.CylinderGeometry(0.42 + r() * 0.06, 0.45 + r() * 0.06, 0.32, 8);
+    if (kind === 'brick') g.rotateY((r() - 0.5) * 0.15);
     g.translate(x + lean * t * t, y + 0.16, z);
-    out.body.push(clean(tint(g, col('#8d8f98').multiplyScalar(0.85 + r() * 0.3).getStyle())));
-    pts.push(y);
+    out.body.push(clean(tint(g, (kind === 'brick' ? col('#9c4a3a') : col('#8d8f98')).multiplyScalar(0.85 + r() * 0.3).getStyle())));
   }
-  const cap = new THREE.SphereGeometry(0.62, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.6); cap.scale(1, 0.9, 1);
-  cap.translate(x + lean, yTop + 0.25, z);
+  const cap = new THREE.SphereGeometry(0.62, 9, 7, 0, Math.PI * 2, 0, Math.PI * 0.6); cap.scale(1, 0.9, 1); cap.translate(x + lean, yTop + 0.25, z);
   out.snow.push(clean(cap));
-  const drip = new THREE.SphereGeometry(0.2, 6, 5); drip.scale(1, 1.8, 1); drip.translate(x + lean + 0.45, yTop + 0.05, z + 0.2);
-  out.snow.push(clean(drip));
 }
 
-// A curving outdoor stair up the side to an upper door, with a railing.
-function sideStair(out, r, v, trim, rise) {
-  const sideZ = v.a * v.scale(rise * 0.5) + 0.35;
-  const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(v.b * 1.1 + 1.4, 0, sideZ + 0.3),
-    new THREE.Vector3(v.b * 0.6, rise * 0.3, sideZ + 1.4),
-    new THREE.Vector3(-v.b * 0.1, rise * 0.7, sideZ + 1.1),
-    new THREE.Vector3(-v.b * 0.45, rise, sideZ + 0.5),
-  ]);
+// ---------- BLOCK: add-ons ----------
+// A bay window bulging out of the front at an upper floor, with its own little roof.
+export function bay(out, r, bd, { y, z, trim, wall, kind }) {
+  const x = bd.frontX(y) - 0.2;
+  body(out, r, { cx: x, cz: z, y0: y - 1.1, a: 0.95, b: 0.55, H: 2.0, flare: -0.1, waist: 0, top: 1.05, wall, stone: false });
+  window(out, r, { x: x + 0.62, y: y + 0.1, z, w: 0.75, h: 0.75, kind, trim });
+  const cap = new THREE.SphereGeometry(1.15, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); cap.scale(0.7, 0.45, 1.05); cap.translate(x + 0.1, y + 0.95, z);
+  out.snow.push(clean(cap));
+  const corbel = new THREE.ConeGeometry(0.8, 0.9, 10); corbel.rotateX(Math.PI); corbel.scale(0.7, 1, 1.1); corbel.translate(x + 0.1, y - 1.55, z);
+  out.body.push(clean(tint(corbel, wall)));
+}
+
+export function balcony(out, r, bd, { y, trim, color }) {
+  const fx = bd.frontX(y), z = bd.midZ(y), hw = bd.halfW(y) * 0.8;
+  const deck = new THREE.BoxGeometry(1.1, 0.16, hw * 2); deck.translate(fx + 0.5, y, z);
+  out.body.push(clean(tint(deck, color)));
+  const rail = new THREE.BoxGeometry(0.08, 0.08, hw * 2); rail.translate(fx + 1.0, y + 0.85, z);
+  out.body.push(clean(tint(rail, color)));
+  const posts = Math.round(hw * 4);
+  for (let k = 0; k <= posts; k++) {
+    const p = new THREE.CylinderGeometry(0.035, 0.035, 0.8, 4); p.translate(fx + 1.0, y + 0.45, z - hw + (k / posts) * hw * 2);
+    out.body.push(clean(tint(p, trim)));
+  }
+  const sn = new THREE.CapsuleGeometry(0.09, hw * 2, 3, 6); sn.rotateX(Math.PI / 2); sn.translate(fx + 1.0, y + 0.95, z);
+  out.snow.push(clean(sn));
+  door(out, r, { x: fx + 0.02, z, y: y + 0.08, kind: 'roundtop', trim, color: pick(r, DOORS), wreathOn: false });
+}
+
+// A stair climbing across the front of the house to an upper door.
+export function frontStair(out, r, bd, { rise, dir, trim }) {
+  const z0 = bd.midZ(0) - dir * bd.halfW(0) * 0.85, z1 = bd.midZ(rise) + dir * bd.halfW(rise) * 0.35;
   const n = Math.round(rise / 0.3), rail = [];
   for (let i = 0; i < n; i++) {
-    const t = i / n, p = curve.getPoint(t), tan = curve.getTangent(t);
-    const g = new THREE.BoxGeometry(0.42, 0.14, 1.15);
-    g.rotateY(Math.atan2(tan.x, tan.z) + Math.PI / 2);
-    g.translate(p.x, t * rise + 0.1, p.z);
+    const t = i / n, y = t * rise, z = z0 + (z1 - z0) * t, x = Math.max(bd.frontX(y), bd.frontX(0)) + 0.55;
+    const g = new THREE.BoxGeometry(1.0, 0.13, 0.36); g.translate(x, y + 0.08, z);
     out.body.push(clean(tint(g, '#7a4b2a')));
-    const sn = new THREE.CapsuleGeometry(0.07, 0.9, 3, 6); sn.rotateX(Math.PI / 2); sn.rotateY(Math.atan2(tan.x, tan.z) + Math.PI / 2);
-    sn.translate(p.x, t * rise + 0.22, p.z);
+    const sn = new THREE.CapsuleGeometry(0.06, 0.8, 3, 5); sn.rotateZ(Math.PI / 2); sn.translate(x, y + 0.2, z);
     out.snow.push(clean(sn));
-    rail.push(new THREE.Vector3(p.x, t * rise + 1.05, p.z + 0.55));
+    rail.push(new THREE.Vector3(x + 0.48, y + 1.0, z));
   }
-  out.body.push(sweep(rail, 0.05, '#2d2d2d', { radial: 5, tubular: 40 }));
-  // Stringers under the treads, so the stair reads as one curving piece of carpentry.
-  for (const side of [-0.5, 0.5]) {
-    const pts = [];
-    for (let i = 0; i <= 16; i++) { const t = i / 16, p = curve.getPoint(t); pts.push(new THREE.Vector3(p.x, t * rise - 0.05, p.z + side)); }
-    out.body.push(sweep(pts, 0.11, '#5b3a22', { radial: 5, tubular: 32 }));
-  }
-  const landing = new THREE.BoxGeometry(1.6, 0.18, 1.4); landing.translate(-v.b * 0.45, rise + 0.05, sideZ + 0.4);
+  out.body.push(sweep(rail, 0.045, '#2d2d2d', { radial: 4, tubular: 24 }));
+  const x = bd.frontX(rise);
+  const landing = new THREE.BoxGeometry(1.1, 0.16, 1.3); landing.translate(x + 0.55, rise + 0.02, z1);
   out.body.push(clean(tint(landing, '#7a4b2a')));
-  const d = pointedArch(1.0, 1.7, 0.55);
-  out.body.push(onWall(shapeGeo(d, 0.08, '#5b2c1d'), -v.b * 0.45, rise + 0.14, sideZ - 0.32, -Math.PI / 2, 0));
+  door(out, r, { x: x + 0.02, z: z1, y: rise + 0.1, kind: 'roundtop', trim, color: pick(r, DOORS), wreathOn: r() < 0.5 });
 }
 
-// ---------- the house ----------
-export function whoHouse(seed, size, { shop = false } = {}) {
-  const r = rng('who-' + seed);
-  const out = { body: [], glow: [], snow: [] };
-  const trim = pick(r, TRIMS), shutter = pick(r, SHUTTERS), wall = pick(r, WALLS);
-  const a = (size / 2) * (0.48 + r() * 0.1), b = (size / 2) * (0.5 + r() * 0.12);
-  const H = (shop ? 7.5 : 7) + r() * 3.5;
-  const v = volume(out, r, {
-    a, b, H, lean: [(r() - 0.5) * 1.2, (r() - 0.5) * 1.4], twist: (r() - 0.5) * 0.25,
-    wall, trim, roofH: 2.2 + r() * 1.8, point: r() < 0.55 ? 0.35 : 0,
-  });
-  // Front: door (or a shop window and door), and windows on each floor.
-  const fx = (y) => b * v.scale(y) + v.off(y)[0];
-  const fz = (y) => v.off(y)[1];
-  door(out, r, { x: fx(1), z: fz(1) + (shop ? a * 0.45 : 0), face: 0, trim });
-  if (shop) {
-    windowOn(out, r, { x: fx(1.6), y: 1.7, z: fz(1.6) - a * 0.35, face: 0, w: 1.6, h: 1.4, trim, shutter: null });
-    const sign = new THREE.BoxGeometry(0.12, 0.7, 2.2); sign.translate(fx(3.1) + 0.25, 3.1, fz(3.1));
-    out.body.push(clean(tint(sign, '#7a2d2a')));
-    const plate = new THREE.PlaneGeometry(1.9, 0.5); plate.rotateY(Math.PI / 2); plate.translate(fx(3.1) + 0.32, 3.1, fz(3.1));
-    out.glow.push(clean(tint(plate, pick(r, ['#ffcf6b', '#ff8fa3', '#9fe0ff']))));
-    // A striped awning over the shop window.
-    for (let k = 0; k < 7; k++) {
-      const g = new THREE.BoxGeometry(1.1, 0.06, 0.3); g.rotateZ(-0.45); g.translate(fx(2.6) + 0.45, 2.75, fz(2.6) - a * 0.35 + (k - 3) * 0.3);
-      out.body.push(clean(tint(g, k % 2 ? '#fff6ea' : pick(r, ['#c8423a', '#2f5e8c', '#3fa7a0']))));
-    }
-  } else {
-    for (const s of [-1, 1]) if (a > 2.3) windowOn(out, r, { x: fx(1.9), y: 1.9, z: fz(1.9) + s * a * 0.62, face: 0, w: 0.6, h: 1.0, trim, shutter: r() < 0.5 ? shutter : null });
+// A small turret on the ridge with a pointed snowy cap.
+export function cupola(out, r, rf, { wall, trim }) {
+  const R = 0.6 + r() * 0.3, H = 1.4 + r() * 0.8, y = rf.ridgeY - 0.2;
+  const g = new THREE.CylinderGeometry(R * 0.9, R, H, 10); g.translate(rf.tx, y + H / 2, rf.tz);
+  out.body.push(clean(tint(g, wall)));
+  window(out, r, { x: rf.tx + R * 0.92, y: y + H * 0.55, z: rf.tz, w: 0.5, h: 0.5, kind: 'porthole', trim });
+  const cone = new THREE.ConeGeometry(R * 1.35, 1.6 + r(), 10); cone.translate(rf.tx, y + H + 0.7, rf.tz);
+  out.snow.push(clean(cone));
+}
+
+// Shop front: a big window, a striped awning and a glowing sign.
+export function shopFront(out, r, bd, { z, trim }) {
+  const fx = bd.frontX(1.5), w = Math.min(2.2, bd.halfW(1.5) * 1.1);
+  window(out, r, { x: fx, y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8' });
+  const stripe = pick(r, ['#c8423a', '#2f5e8c', '#3fa7a0', '#8a5a9e', '#e08a2e']);
+  const n = Math.max(5, Math.round(w / 0.32));
+  for (let k = 0; k < n; k++) {
+    const g = new THREE.BoxGeometry(1.0, 0.05, w / n + 0.01); g.rotateZ(-0.5); g.translate(bd.frontX(2.8) + 0.42, 2.85, z - w / 2 + (k + 0.5) * (w / n));
+    out.body.push(clean(tint(g, k % 2 ? '#fff6ea' : stripe)));
   }
-  const floors = Math.floor((H - 1) / 2.7);
-  for (let f = 1; f <= floors; f++) {
-    const y = 1.3 + f * 2.6;
-    if (y > H - 0.9) break;
-    const count = a > 2.4 && r() < 0.6 ? 2 : 1;
+  const sn = new THREE.CapsuleGeometry(0.1, w, 3, 6); sn.rotateX(Math.PI / 2); sn.translate(bd.frontX(2.8) + 0.3, 3.15, z);
+  out.snow.push(clean(sn));
+  const sign = new THREE.BoxGeometry(0.1, 0.55, w * 0.9); sign.translate(bd.frontX(3.7) + 0.08, 3.7, z);
+  out.body.push(clean(tint(sign, '#4a2a1a')));
+  const plate = new THREE.PlaneGeometry(w * 0.8, 0.4); plate.rotateY(Math.PI / 2); plate.translate(bd.frontX(3.7) + 0.14, 3.7, z);
+  out.glow.push(clean(tint(plate, pick(r, ['#ffcf6b', '#ff8fa3', '#9fe0ff', '#b9f6a8']))));
+}
+
+// ---------- decorating a body ----------
+function windowsFor(out, r, bd, s, { fromY }) {
+  for (let y = fromY; y < bd.topY - 1.0; y += 2.6 + r() * 0.3) {
+    const hw = bd.halfW(y), count = Math.max(1, Math.min(3, Math.floor((hw * 2) / 1.5)));
     for (let k = 0; k < count; k++) {
-      const z = count === 1 ? (r() - 0.5) * a * 0.3 : (k ? 1 : -1) * a * 0.42;
-      windowOn(out, r, { x: fx(y), y, z: fz(y) + z, face: 0, w: 0.75 + r() * 0.15, h: 1.15 + r() * 0.3, trim, shutter: r() < 0.6 ? shutter : null });
-    }
-    // Side windows.
-    for (const s of [-1, 1]) if (r() < 0.6) {
-      const zz = s * a * v.scale(y) + v.off(y)[1];
-      windowOn(out, r, { x: v.off(y)[0] + (r() - 0.5) * b, y, z: zz, face: s * -Math.PI / 2, w: 0.65, h: 1.0, trim, shutter: r() < 0.5 ? shutter : null });
+      const z = bd.midZ(y) + (count === 1 ? 0 : (-1 + (2 * k) / (count - 1)) * hw * 0.55);
+      const kind = r() < 0.12 ? 'porthole' : s.window;
+      window(out, r, { x: bd.frontX(y), y, z, w: kind === 'porthole' ? 0.7 : s.winW, h: s.winH, kind, trim: s.trim, shutter: r() < s.shutterChance ? s.shutter : null });
     }
   }
-  // A window in the gable under the snow.
-  windowOn(out, r, { x: v.tx + v.D + 0.02, y: H + 0.9, z: v.tz, face: 0, w: 0.75, h: 0.75, trim, round: r() < 0.6 });
-  if (r() < 0.5) wreath(out, v.tx + v.D + 0.05, H + 0.9, v.tz, 0, 0.42);
+}
 
-  chimney(out, r, v.tx - v.D * 0.35, H + 0.4, v.tz + (r() < 0.5 ? -1 : 1) * v.A * 0.4, v.top + 0.6 + r() * 1.2);
+// ---------- LAYOUTS ----------
+// Build one building to fit its lot. kind: 'home' (pilferable) or 'shop'.
+export function buildLot(seed, { w, d }, kind = 'home') {
+  const r = rng('lot-' + seed);
+  const out = { body: [], glow: [], snow: [] };
+  const W2 = w / 2, D2 = d / 2;
+  const s = {
+    trim: pick(r, TRIMS), shutter: pick(r, SHUTTERS), shutterChance: r() < 0.3 ? 0 : 0.5 + r() * 0.5,
+    window: pick(r, ['pointed', 'pointed', 'roundtop', 'tall']), winW: 0.65 + r() * 0.2, winH: 0.95 + r() * 0.45,
+    siding: pick(r, ['boards', 'boards', 'shingles', 'logs']),
+  };
+  const shop = kind === 'shop';
+  const layouts = shop ? ['house', 'twin', 'stacked', 'house'] : (w < 6.6 ? ['tower', 'house', 'stacked'] : ['house', 'cottage', 'twin', 'towered', 'stacked', 'tower']);
+  const layout = pick(r, layouts);
+  const leanX = () => (r() - 0.5) * 1.2, leanZ = (room) => (r() - 0.5) * Math.min(0.5, room);
+  const roofStyle = () => pick(r, ['round', 'pointed', 'steep', 'saltbox', 'round', 'pointed', 'low']);
+  const bodies = [];
+  const mk = (o) => { const bd = body(out, r, { siding: s.siding, ...o }); bodies.push(bd); return bd; };
+  const rf = (bd, o = {}) => roof(out, r, bd, { style: roofStyle(), alongZ: r() < 0.3, over: 0.25, ...o });
 
-  // A taller tower joined to one side, with its own roof turned the other way.
-  let cap = { lx: v.tx, lz: v.tz, base: H, top: v.top, r: v.A + 0.4 };
-  if (!shop && r() < 0.45) {
-    const side = r() < 0.5 ? -1 : 1, ta = a * 0.55, tb = b * 0.55, tH = H * (1.15 + r() * 0.35);
-    const sub = { body: [], glow: [], snow: [] };
-    const tv = volume(sub, r, { a: ta, b: tb, H: tH, lean: [(r() - 0.5) * 0.8, side * r() * 0.9], twist: (r() - 0.5) * 0.3,
-      wall: pick(r, WALLS), trim, roofH: 2.4 + r() * 1.6, point: 0.4, roofAlongZ: true });
-    for (let y = 3.9; y < tH - 1; y += 2.6) windowOn(sub, r, { x: tb * tv.scale(y) + tv.off(y)[0], y, z: tv.off(y)[1], face: 0, w: 0.6, h: 0.95, trim, shutter: r() < 0.5 ? shutter : null });
-    const dz = side * (a * 0.95 + ta * 0.45), dx = -b * 0.25;
-    for (const k of ['body', 'glow', 'snow']) for (const g of sub[k]) out[k].push(g.translate(dx, 0, dz));
-  } else if (!shop && r() < 0.5) {
-    sideStair(out, r, v, trim, 2.6 + r() * 0.6);
+  let main, mainRoof;
+  if (layout === 'twin') {
+    // Two narrow buildings joined at the hip, different colours and heights.
+    const a = W2 * 0.38, b = D2 * 0.7;
+    const L = mk({ cz: -W2 * 0.47, a, b, H: 6 + r() * 4, wall: pick(r, WALLS), lean: [leanX(), -0.2 * r()] });
+    const R = mk({ cz: W2 * 0.47, a, b: b * (0.85 + r() * 0.15), H: 6 + r() * 5, wall: pick(r, WALLS), lean: [leanX(), 0.2 * r()] });
+    const rl = rf(L, { alongZ: false }), rr = rf(R, { alongZ: false });
+    main = L.H > R.H ? L : R; mainRoof = L.H > R.H ? rl : rr;
+    for (const bd of [L, R]) windowsFor(out, r, bd, s, { fromY: 4.0 });
+  } else if (layout === 'stacked') {
+    // A wide ground floor with a narrower upper storey set back on top of it.
+    const lower = mk({ a: W2 * 0.72, b: D2 * 0.72, H: 3.6 + r() * 0.8, wall: pick(r, WALLS), lean: [0, 0] });
+    const ledge = new THREE.TorusGeometry(1, 0.22, 6, 28); ledge.rotateX(Math.PI / 2);
+    ledge.scale(lower.b * lower.scale(lower.H) * 1.05, 1, lower.a * lower.scale(lower.H) * 1.05); ledge.translate(0, lower.topY + 0.05, 0);
+    out.snow.push(clean(ledge));
+    const upper = mk({ y0: lower.topY, a: W2 * 0.52, b: D2 * 0.55, H: 3.4 + r() * 4, wall: pick(r, WALLS), lean: [leanX() * 0.7, leanZ(W2 * 0.2)], flare: 0.04, stone: false });
+    main = upper; mainRoof = rf(upper);
+    windowsFor(out, r, upper, s, { fromY: upper.y0 + 1.5 });
+  } else {
+    const H = layout === 'tower' ? 10 + r() * 6 : layout === 'cottage' ? 4.4 + r() * 1.4 : 6.2 + r() * 3.5;
+    const a = layout === 'towered' ? W2 * 0.5 : W2 * (layout === 'tower' ? 0.62 : 0.72);
+    const cz = layout === 'towered' ? -W2 * 0.22 : 0;
+    main = mk({ cz, a, b: D2 * 0.72, H, wall: pick(r, WALLS), lean: [leanX(), leanZ(W2 - a * 1.1)], twist: (r() - 0.5) * 0.2 });
+    mainRoof = rf(main, layout === 'cottage' ? { style: pick(r, ['steep', 'pointed', 'saltbox']) } : {});
+    windowsFor(out, r, main, s, { fromY: 4.0 });
+    if (layout === 'towered') {
+      // A taller, skinnier tower beside it, with a roof turned the other way.
+      const tw = mk({ cz: W2 * 0.55, a: W2 * 0.33, b: D2 * 0.5, H: H * (1.2 + r() * 0.4), wall: pick(r, WALLS), lean: [leanX() * 0.6, 0.15], flare: 0.18 });
+      rf(tw, { alongZ: !mainRoof.alongZ, style: pick(r, ['steep', 'pointed', 'round']) });
+      windowsFor(out, r, tw, { ...s, winW: 0.55 }, { fromY: 3.2 });
+    }
   }
-  return { ...out, cap, height: v.top + 0.5 };
+
+  // Ground floor of the front building: door, ground windows or a shop front.
+  const g0 = bodies[0];
+  const doorZ = shop ? g0.midZ(1) + g0.halfW(1) * 0.55 : g0.midZ(1) + (r() - 0.5) * g0.halfW(1) * 0.5;
+  door(out, r, { x: g0.frontX(1), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8 });
+  if (r() < 0.35) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
+  if (shop) shopFront(out, r, g0, { z: g0.midZ(1.5) - g0.halfW(1.5) * 0.3, trim: s.trim });
+  else if (g0.halfW(1.6) > 1.8) {
+    const z = doorZ > g0.midZ(1) ? doorZ - 1.6 : doorZ + 1.6;
+    window(out, r, { x: g0.frontX(1.8), y: 1.8, z, w: s.winW, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter: r() < s.shutterChance ? s.shutter : null });
+  }
+
+  // A few extras, so no two look alike.
+  const extra = r();
+  if (!shop && extra < 0.22 && main.H > 6.5 && main.y0 === 0) bay(out, r, main, { y: 4.4, z: main.midZ(4.4), trim: s.trim, wall: pick(r, WALLS), kind: s.window });
+  else if (extra < 0.42 && main.H > 6.5 && main.y0 === 0) balcony(out, r, main, { y: 3.4, trim: s.trim, color: pick(r, ['#7a4b2a', '#2d2d2d', s.shutter]) });
+  else if (!shop && extra < 0.6 && main.H > 6.5 && main.y0 === 0 && main.halfW(0) > 2) frontStair(out, r, main, { rise: 3.2, dir: doorZ > main.midZ(0) ? -1 : 1, trim: s.trim });
+  if (r() < 0.25 && !mainRoof.alongZ) cupola(out, r, mainRoof, { wall: pick(r, WALLS), trim: s.trim });
+  if (!mainRoof.alongZ) window(out, r, { x: mainRoof.gableX + 0.02, y: main.topY + 0.85, z: mainRoof.tz, w: 0.7, h: 0.7, kind: r() < 0.6 ? 'porthole' : s.window, trim: s.trim });
+  chimney(out, r, { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) });
+
+  const cap = { lx: mainRoof.tx, lz: mainRoof.tz, base: main.topY, top: mainRoof.top, r: mainRoof.across + 0.3 };
+  return { ...out, cap, height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
 }

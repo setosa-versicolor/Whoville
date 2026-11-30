@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { V } from './util3d.js';
 import { CharacterRig } from './character.js';
+import { inLot } from './layout.js';
 
 // Third-person controller: walking on the layout's surfaces, collisions, camera.
 export class Player {
@@ -75,8 +76,10 @@ export class Player {
     for (const c of this.colliders) if (z + 1 > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r + 0.5) return null;
     for (const h of this.houses) {
       if (Math.abs(h.z - g) > 6 && Math.abs(h.z - z) > 6) continue;
-      if (Math.abs(h.x - x) > 8 || Math.abs(h.y - y) > 8) continue;
-      if (Math.hypot(x - h.x, y - h.y) < h.size / 2 * 0.95 + 0.4 && z < h.z + (h.height ?? 12)) return null;
+      if (Math.abs(h.x - x) > 9 || Math.abs(h.y - y) > 9) continue;
+      if (z >= h.z + (h.height ?? 12)) continue;
+      // Row buildings collide as their lot's rectangle; detached houses as a circle.
+      if (h.w ? inLot(h, x, y, 0.3) : Math.hypot(x - h.x, y - h.y) < h.size / 2 * 0.95 + 0.4) return null;
     }
     return g;
   }
@@ -85,8 +88,8 @@ export class Player {
     if (z < this.L.terrainHeight(x, y) + 0.5) return true;
     for (const c of this.colliders) if (z > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r) return true;
     for (const h of this.houses) {
-      if (Math.abs(h.x - x) > 6 || Math.abs(h.y - y) > 6) continue;
-      if (z > h.z && z < h.z + (h.height ?? 12) + 2 && Math.hypot(x - h.x, y - h.y) < h.size / 2 + 0.5) return true;
+      if (Math.abs(h.x - x) > 9 || Math.abs(h.y - y) > 9) continue;
+      if (z > h.z && z < h.z + (h.height ?? 12) + 2 && (h.w ? inLot(h, x, y, 0.4) : Math.hypot(x - h.x, y - h.y) < h.size / 2 + 0.5)) return true;
     }
     return false;
   }

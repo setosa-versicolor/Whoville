@@ -56,28 +56,34 @@ two in, and **G** summons one on demand.
 
 ## Storybook streets
 
-Main Street and Holly Lane use a procedural storybook house generator (`src/whohouse.js`).
-It's an original design in a whimsical, Seussian architectural style:
+Main Street and Holly Lane are **row streets** (`"row": true` in `town.json`). Rectangular
+lots of random width and depth are packed shoulder to shoulder along both sides, with gaps of
+half a metre to a metre and a half. The street's homes are spread evenly among the lots, and
+the rest become shops (`L.fillers`): not pilferable, and set apart by awnings and glowing
+signs. The town still has exactly 223 homes. The layout check verifies that no two lots
+overlap, and the Grinch collides with each lot's rectangle, so he can't cut through the gaps
+between buildings.
 
-- **Bodies:** tall, narrow buildings with flat walls whose outline flares at a stone base,
-  pinches in, leans and twists as it rises. They're lofted from soft-cornered rectangles,
-  with board siding.
-- **Roofs:** arched (rounded or pointed) and buried under a thick, bevelled slab of snow that
-  overhangs the walls, with drips along its edges.
-- **Windows:** tall pointed-arch windows in fat trim, with flared shutters and snow on the
-  sills, plus round gable windows and wreaths.
-- **Details:** stacked-stone chimneys with snow caps, a garland of coloured lights along the
-  roof edge, and pointed-arch doors with steps. Some houses get a taller tower joined to the
-  side (its roof turned the other way) or a curving outdoor stair up to a side door.
-- **Shops on Main Street:** a shop window, a striped awning and a glowing sign.
-- **Street dressing:** curly lamp posts and spiral topiaries on Holly Lane, and lantern arches
-  over Main Street.
+Every building is assembled from **reusable, randomised building blocks** in
+`src/whohouse.js`. It's an original design in a whimsical, Seussian architectural style:
 
-To roll this out to another street, add it to `WHIMSY_STREETS` in `src/houses.js`.
+- **`body`:** a lofted, soft-cornered volume that flares at a stone base, pinches, leans and
+  twists. It comes in board, shingle or log siding and can be stacked on top of another body.
+- **`roof`:** an arched gable in five styles (round, pointed, steep, low, lopsided saltbox),
+  facing either way, under a bevelled snow slab with drips and a garland of fairy lights.
+- **`window`:** pointed-arch, round-top, tall or porthole, with fat trim, flared shutters and
+  snow on the sill. **`door`**, **`porchHood`** and **`wreath`** go with them.
+- **`chimney`:** stacked stone, brick, or a bendy pipe, each with a snow cap.
+- **Add-ons:** `bay` (window), `balcony`, `frontStair` (to an upper door), `cupola` (on the
+  ridge) and `shopFront` (window, striped awning and sign).
+- **Layouts that combine them:** tower, house, cottage, twin (two buildings joined), towered
+  (main body plus a taller side tower) and stacked (a narrower storey set back on top). Each
+  is sized to fit its lot.
+
+To make another street a row street, set `"row": true` on it in `layout/town.json`.
 
 ![Holly Lane](docs/holly-lane.png)
-![Main Street](docs/main-street-day.png)
-![A house at night](docs/house-closeup-night.png)
+![Main Street at night](docs/main-street-night.png)
 
 ## The character
 

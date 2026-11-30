@@ -201,7 +201,8 @@
    "sides": "both",
    "notes": "Shops at street level, homes above; garlands across the street (street still)",
    "label_dy": -10,
-   "label_at": 1
+   "label_at": 1,
+   "row": true
   },
   {
    "id": "holly",
@@ -230,7 +231,8 @@
     ]
    ],
    "houses": 18,
-   "sides": "both"
+   "sides": "both",
+   "row": true
   },
   {
    "id": "fir",
