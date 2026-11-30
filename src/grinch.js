@@ -22,6 +22,7 @@ export class Player {
     this.onLand = null;   // (x, y, z, impactSpeed) after a jump or fall
     this.onMove = null;   // (x, y, z, heading, dist) every frame he moves
     this.lastSin = 0;
+    this.load = 0; this.maxLoad = 20; this.balance = 0; this.tumble = null;
     this.stick = { x: 0, y: 0 };   // analog input from the touch thumbstick (y = forward)
     this.touchMode = false;          // camera swings behind him as he walks
     this.lastLook = 0; this.jumpQueued = false;
@@ -96,6 +97,8 @@ export class Player {
   }
 
   update(dt) {
+    if (this.tumble) { this.updateTumble(dt); return; }
+    if (this.model.quaternion.x || this.model.quaternion.z) this.model.quaternion.set(0, 0, 0, 1);
     const k = this.keys;
     let fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     let strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
@@ -135,7 +138,13 @@ export class Player {
     }
     this.vz -= 22 * dt;
     this.pos.z += this.vz * dt;
-    if (this.pos.z <= g) { this.pos.z = g; this.vz = 0; this.onGround = true; if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore); }
+    let hardLanding = false;
+    if (this.pos.z <= g) {
+      this.pos.z = g; this.vz = 0; this.onGround = true;
+      if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
+      // Falling too fast always knocks him over; with sacks on, even a modest drop does.
+      if (!wasOnGround && (vzBefore < -11 || (this.load > 0 && vzBefore < -8.5))) hardLanding = true;
+    }
     else if (this.onGround && this.vz <= 0 && this.pos.z - g < 0.7) { this.pos.z = g; this.vz = 0; } // walking down slopes and stairs
     else this.onGround = false;
 
@@ -149,6 +158,7 @@ export class Player {
       this.onStep?.(this.pos.x + lx + Math.cos(this.heading) * 0.2, this.pos.y + ly + Math.sin(this.heading) * 0.2, this.pos.z, this.heading, side, run);
     }
     this.lastSin = sinNow;
+    if (hardLanding) { this.stumble('fall'); return; }
 
     // Model: its face points along three.js +z, so turn it to the heading.
     // His feet sink to the bottom of his own footprints.
@@ -167,6 +177,89 @@ export class Player {
     if (dt > 0) this.vel.set((this.pos.x - x0) / dt, this.vz, -(this.pos.y - y0) / dt);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
 
+    // Balance: carrying sacks makes him wobbly. Running, sharp turns, deep snow and rushing
+    // down stairs tip him toward a tumble; walking gently or standing still steadies him.
+    const turnRate = dt > 0 ? Math.abs(Math.atan2(Math.sin(this.heading - (this.prevHeading ?? this.heading)), Math.cos(this.heading - (this.prevHeading ?? this.heading)))) / dt : 0;
+    this.prevHeading = this.heading;
+    const hs = dt > 0 ? moved / dt : 0, accel = dt > 0 ? (hs - (this.prevSpeed ?? hs)) / dt : 0;
+    this.prevSpeed = hs;
+    if (this.load > 0) {
+      let gain = (moving && run ? 0.55 : moving ? 0.1 : 0) + Math.min(4, turnRate) * 0.07;
+      if (moving && depth > 0.25) gain += 0.12;
+      if (moving && this.L.onStair(this.pos.x, this.pos.y)) gain += run ? 0.4 : 0.15;
+      gain *= 0.25 + 0.11 * this.load;
+      const recover = !moving ? 0.5 : run ? 0 : 0.2;
+      this.balance = Math.max(0, this.balance + (gain - recover) * dt);
+      if (this.balance >= 1 && this.onGround) { this.stumble('balance'); }
+    } else this.balance = Math.max(0, this.balance - dt);
+    this.rig.updateStack(dt, accel, turnRate * Math.sign(Math.sin(this.heading - (this.prevHeading2 ?? this.heading))), this.balance);
+    this.prevHeading2 = this.heading;
+    this.updateCamera(dt);
+  }
+
+  // ---------- sacks and tumbles ----------
+  addSack() { this.load++; this.rig.setSacks(this.load); this.balance = Math.min(0.95, this.balance + 0.08); }
+  clearSacks() { this.load = 0; this.rig.setSacks(0); this.balance = 0; }
+
+  stumble(reason) {
+    if (this.tumble) return;
+    const sp = Math.hypot(this.vel.x, this.vel.z);
+    const v = Math.max(3.5, sp * 0.85);
+    this.tumble = { phase: 'slide', t: 0, vx: Math.cos(this.heading) * v, vy: Math.sin(this.heading) * v, pitch: 0, pitchV: 6 + sp * 0.35, roll: 0, rollV: (Math.random() - 0.5) * 7, landed: false, furrow: 0, reason };
+    if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
+    this.load = 0; this.rig.setSacks(0); this.balance = 0;
+    this.rig.flop(0, 'limp');
+    this.onTumble?.(reason);
+  }
+
+  updateTumble(dt) {
+    const T = this.tumble, L = this.L;
+    T.t += dt;
+    if (T.phase === 'slide') {
+      // Slide on his front, slowed by the snow (deep powder grabs harder).
+      const depth = L.snowDepthAt(this.pos.x, this.pos.y);
+      const f = Math.exp(-dt * (1.8 + depth * 6));
+      T.vx *= f; T.vy *= f;
+      const nx = this.pos.x + T.vx * dt, ny = this.pos.y + T.vy * dt;
+      const g = this.groundAt(nx, ny, this.pos.z);
+      if (g !== null && g > this.pos.z - 2.5) { this.pos.x = nx; this.pos.y = ny; } else { T.vx *= -0.3; T.vy *= -0.3; }
+      // Falls onto his face: pitch swings forward past flat, bounces, settles.
+      T.pitchV += (-(T.pitch - Math.PI / 2) * 38 - T.pitchV * 5) * dt;
+      T.pitch += T.pitchV * dt;
+      T.rollV += (-T.roll * 14 - T.rollV * 3) * dt;
+      T.roll += T.rollV * dt;
+      if (!T.landed && T.pitch > 1.2) { T.landed = true; this.rig.snow = 1; this.rig.kickFlop(1); this.onTumbleImpact?.(this.pos.x, this.pos.y, this.pos.z, Math.hypot(T.vx, T.vy)); }
+      const sp = Math.hypot(T.vx, T.vy);
+      T.furrow += sp * dt;
+      if (T.landed && T.furrow > 0.35 && sp > 0.4) { T.furrow = 0; this.onTumbleSlide?.(this.pos.x, this.pos.y, this.pos.z, this.heading, sp); }
+      if (T.t > 1.3 && sp < 0.5) { T.phase = 'down'; T.t = 0; }
+      this.rig.flop(dt, 'limp');
+    } else if (T.phase === 'down') {
+      T.pitch += (Math.PI / 2 - T.pitch) * Math.min(1, dt * 6); T.roll *= 1 - Math.min(1, dt * 4);
+      this.rig.flop(dt, 'limp');
+      if (T.t > 0.8) { T.phase = 'getup'; T.t = 0; T.pitch0 = T.pitch; }
+    } else {
+      // Push up and stand, limbs springing back.
+      const u = Math.min(1, T.t / 0.9), e = u * u * (3 - 2 * u);
+      T.pitch = T.pitch0 * (1 - e); T.roll *= 1 - Math.min(1, dt * 6);
+      this.rig.flop(dt, 'stand');
+      if (u >= 1) { this.tumble = null; this.rig.endFlop(); this.rig.shakeT = 0; this.vz = 0; this.onGetUp?.(); }
+    }
+    const g = Math.max(-5, ...L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
+    this.pos.z = g; this.vz = 0; this.onGround = true;
+    // Body orientation: heading, then pitched onto his front, with a little roll.
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading + Math.PI / 2)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), T ? T.pitch : 0))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), T ? T.roll : 0));
+    this.model.quaternion.copy(q);
+    const lie = Math.sin(Math.min(Math.PI / 2, Math.max(0, T ? T.pitch : 0)));
+    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + 0.3 * lie));
+    this.vel.set(T ? T.vx : 0, 0, T ? -T.vy : 0);
+    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
+    this.updateCamera(dt);
+  }
+
+  updateCamera(dt) {
     // Camera: behind and above, kept above the ground.
     const target = V(this.pos.x, this.pos.y, this.pos.z + 2.2);
     // Pull the camera in front of any building between it and the Grinch. On narrow

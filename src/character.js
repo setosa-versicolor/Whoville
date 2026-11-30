@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { canvasTexture } from './util3d.js';
+import { sackGeometry, SACK_MAT } from './heist.js';
 
 // Our own original character: a tall, lanky, hunched green grump with shaggy fur,
 // long floppy ears, heavy-lidded amber eyes and a knitted mustard-and-plum scarf.
@@ -328,9 +329,63 @@ export class CharacterRig {
     });
 
     root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    // The pile of stolen sacks on his back. It sways on a spring, more as it gets taller.
+    this.stack = new THREE.Group(); this.stack.position.set(0, 0.35, -0.45); torso.add(this.stack);
+    this.sackGeo = sackGeometry(); this.sackMeshes = [];
+    this.sway = { x: 0, z: 0, vx: 0, vz: 0 };
+    // Floppy limbs for tumbles: each joint angle is a damped spring.
+    this.flopJ = null;
     this.t = 0;
     this.tmp = new THREE.Vector3();
   }
+
+  setSacks(n) {
+    while (this.sackMeshes.length < n) {
+      const i = this.sackMeshes.length, m = new THREE.Mesh(this.sackGeo, SACK_MAT);
+      // Stack in a lopsided pile: pairs side by side, each layer a bit higher and wobblier.
+      const layer = Math.floor(i / 2), side = i % 2 ? 1 : -1;
+      m.position.set(side * 0.2 + (Math.random() - 0.5) * 0.1, layer * 0.42, -0.1 - (layer % 2) * 0.08);
+      m.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 6, (Math.random() - 0.5) * 0.5 + side * 0.2);
+      m.castShadow = true;
+      this.stack.add(m); this.sackMeshes.push(m);
+    }
+    while (this.sackMeshes.length > n) this.stack.remove(this.sackMeshes.pop());
+  }
+
+  // Sway the pile: it lags behind his accelerations and turns, and wobbles near the tipping point.
+  updateStack(dt, accel, turn, balance) {
+    const s = this.sway, n = this.sackMeshes.length;
+    if (!n) { s.x = s.z = s.vx = s.vz = 0; this.stack.rotation.set(0, 0, 0); return; }
+    const k = 30 / (1 + n * 0.08), c = 4;
+    s.vx += (-k * s.x - c * s.vx - accel * 0.06) * dt;
+    s.vz += (-k * s.z - c * s.vz + turn * 0.05 * n * 0.15) * dt;
+    s.x += s.vx * dt; s.z += s.vz * dt;
+    const wob = balance * balance * 0.25;
+    this.stack.rotation.x = s.x - 0.15 + Math.sin(this.t * 7) * wob;
+    this.stack.rotation.z = s.z + Math.sin(this.t * 5.3 + 1) * wob;
+  }
+
+  // Ragdoll-ish limbs: springs toward a limp pose (or back to standing), kicked on impacts.
+  flop(dt, mode) {
+    if (!this.flopJ) {
+      const J = (o, ax) => ({ o, ax, a: o.rotation[ax], v: (Math.random() - 0.5) * 14 });
+      this.flopJ = [];
+      for (const arm of this.arms) this.flopJ.push(Object.assign(J(arm.shoulder, 'x'), { limp: -2.4 + Math.random() * 0.8 }), Object.assign(J(arm.shoulder, 'z'), { limp: arm.side * (0.9 + Math.random() * 0.6) }), Object.assign(J(arm.elbow, 'x'), { limp: -0.2 - Math.random() * 0.6 }));
+      for (const leg of this.legs) this.flopJ.push(Object.assign(J(leg.hip, 'x'), { limp: 0.2 + Math.random() * 0.5 }), Object.assign(J(leg.hip, 'z'), { limp: leg.side * (0.25 + Math.random() * 0.3) }), Object.assign(J(leg.knee, 'x'), { limp: 0.3 + Math.random() * 0.9 }), Object.assign(J(leg.ankle, 'x'), { limp: 0.6 }));
+      this.flopJ.push(Object.assign(J(this.head, 'x'), { limp: -0.5 }), Object.assign(J(this.head, 'y'), { limp: (Math.random() - 0.5) * 1.2 }), Object.assign(J(this.torso, 'x'), { limp: 0.05 }));
+    }
+    this.t += dt;
+    const k = mode === 'stand' ? 60 : 28, c = mode === 'stand' ? 11 : 3.2;
+    for (const j of this.flopJ) {
+      const target = mode === 'stand' ? (j.o === this.torso && j.ax === 'x' ? 0.16 : 0) : j.limp;
+      j.v += (k * (target - j.a) - c * j.v) * dt;
+      j.a += j.v * dt;
+      j.o.rotation[j.ax] = j.a;
+    }
+    this.hips.position.y = 0.96;
+  }
+  kickFlop(strength) { for (const j of this.flopJ ?? []) j.v += (Math.random() - 0.5) * 16 * strength; }
+  endFlop() { this.flopJ = null; }
 
   // Where the mouth is, in world space (for breath puffs).
   mouthWorld(out = new THREE.Vector3()) { this.head.updateWorldMatrix(true, false); return out.set(0, 0.14, 0.42).applyMatrix4(this.head.matrixWorld); }

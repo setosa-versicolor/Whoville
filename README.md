@@ -29,6 +29,25 @@ itself never zooms.
 URL options for testing: `?spot=1..4`, `?mode=day`, and `&yaw=` `&pitch=` `&dist=` to set the camera.
 Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower machines.
 
+## The heist
+
+- **Sacks:** every house you pilfer adds a sack of presents to a wobbling pile on the Grinch's
+  back (up to 20).
+- **Balance:** a meter shows how close he is to toppling. It rises faster the more sacks he
+  carries, and faster still when running, turning hard, wading through deep powder or rushing
+  down stairs. Walking gently or standing still settles it.
+- **Tumbles:** losing balance, or landing from too high, sends him tumbling. He pitches onto
+  his face and slides through the snow (leaving a body-shaped furrow) with floppy,
+  spring-driven limbs, lies there a moment, then gets up caked in snow. Every sack on his back
+  goes flying and lands somewhere in the snow; walk over them to pick them up.
+- **The sled:** it waits at the bottom of the Crumpit trail by the bridge. Walk up to it and
+  the sacks on your back fly in and are safe for good; the heap of presents in the sled grows.
+  Travel is off while you carry sacks. The minimap shows the sled (red) and dropped sacks
+  (orange).
+
+![A tumble](docs/heist-tumble.png)
+![At the sled](docs/heist-sled.png)
+
 ## Snow
 
 The snow is built from fast approximations that run in real time, not a full physics

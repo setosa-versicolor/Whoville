@@ -1,0 +1,177 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { V, tint, clean } from './util3d.js';
+import { sweep } from './whimsy.js';
+
+// The heist loop: every pilfered house becomes a sack of presents on the Grinch's back. Carry
+// too many, run, turn hard or fall from a height and he tumbles, scattering them in the snow.
+// Get them to the sled by the bridge, where they're safe for good.
+
+// ---------- models (original designs) ----------
+// A lumpy burlap sack, tied at the neck with a red bow, a present corner poking out.
+export function sackGeometry() {
+  const parts = [];
+  const body = new THREE.SphereGeometry(0.34, 14, 10);
+  const p = body.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const lump = 1 + 0.08 * Math.sin(x * 19) * Math.sin(z * 17) + 0.06 * Math.sin(y * 23);
+    p.setXYZ(i, x * lump * 1.05, y * (y > 0 ? 1.05 : 0.8) * lump, z * lump);
+  }
+  body.computeVertexNormals();
+  parts.push(clean(tint(body, '#9c7448')));
+  const neck = new THREE.CylinderGeometry(0.07, 0.16, 0.22, 10); neck.translate(0, 0.42, 0); parts.push(clean(tint(neck, '#8a6440')));
+  const flare = new THREE.ConeGeometry(0.14, 0.14, 10); flare.rotateX(Math.PI); flare.translate(0, 0.58, 0); parts.push(clean(tint(flare, '#9c7448')));
+  const tie = new THREE.TorusGeometry(0.085, 0.03, 6, 12); tie.rotateX(Math.PI / 2); tie.translate(0, 0.47, 0); parts.push(clean(tint(tie, '#d62828')));
+  for (const s of [-1, 1]) { const loop = new THREE.TorusGeometry(0.06, 0.022, 5, 10); loop.translate(s * 0.08, 0.5, 0.06); loop.rotateZ(s * 0.6); parts.push(clean(tint(loop, '#d62828'))); }
+  const gift = new THREE.BoxGeometry(0.2, 0.2, 0.2); gift.rotateY(0.6); gift.rotateZ(0.4); gift.translate(0.1, 0.45, -0.08); parts.push(clean(tint(gift, '#3fa7a0')));
+  const ribbon = new THREE.BoxGeometry(0.21, 0.04, 0.21); ribbon.rotateY(0.6); ribbon.rotateZ(0.4); ribbon.translate(0.1, 0.45, -0.08); parts.push(clean(tint(ribbon, '#f2c14e')));
+  return mergeGeometries(parts);
+}
+export const SACK_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+
+// A wooden sled with curling runners and a red box, and a heap of presents that grows.
+function sledModel() {
+  const g = new THREE.Group(), parts = [];
+  for (const s of [-1, 1]) {
+    const pts = [];
+    for (let i = 0; i <= 20; i++) { const t = i / 20; pts.push(new THREE.Vector3(-2.2 + t * 4.4, 0.12, s * 0.9)); }
+    for (let i = 1; i <= 10; i++) { const a = (i / 10) * Math.PI * 1.4; pts.push(new THREE.Vector3(2.2 + Math.sin(a) * 0.6, 0.72 - Math.cos(a) * 0.6, s * 0.9)); }
+    parts.push(sweep(pts, 0.07, '#c9a227', { radial: 6, tubular: 60 }));
+    for (const x of [-1.5, 0, 1.5]) { const post = new THREE.CylinderGeometry(0.05, 0.05, 0.5, 5); post.translate(x, 0.37, s * 0.9); parts.push(clean(tint(post, '#5b3d27'))); }
+  }
+  const deck = new THREE.BoxGeometry(4.2, 0.14, 2.0); deck.translate(0, 0.66, 0); parts.push(clean(tint(deck, '#9a6b47')));
+  const box = new THREE.BoxGeometry(3.6, 0.8, 1.9); box.translate(-0.1, 1.12, 0); parts.push(clean(tint(box, '#c8423a')));
+  const inner = new THREE.BoxGeometry(3.3, 0.6, 1.6); inner.translate(-0.1, 1.27, 0); parts.push(clean(tint(inner, '#5b2c1d')));
+  for (const [x, z] of [[-1.9, 0], [1.75, 0]]) { const rim = new THREE.BoxGeometry(0.12, 0.95, 2.0); rim.translate(x, 1.15, z); parts.push(clean(tint(rim, '#f2c14e'))); }
+  const scroll = sweep([new THREE.Vector3(-1.95, 1.5, -0.95), new THREE.Vector3(-2.3, 2.1, -0.95), new THREE.Vector3(-2.0, 2.5, -0.95), new THREE.Vector3(-1.8, 2.2, -0.95)], 0.06, '#f2c14e', { radial: 5, tubular: 16 });
+  parts.push(scroll, scroll.clone().translate(0, 0, 1.9));
+  const snow = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); snow.scale(0.5, 0.15, 0.8); snow.translate(1.9, 0.75, 0); parts.push(clean(tint(snow, '#ffffff')));
+  const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  g.add(mesh);
+  return g;
+}
+
+// ---------- the heist ----------
+export class Heist {
+  constructor({ scene, L, player, puffs, trail, colliders, sledPos = [-20.5, 251], sledFacing = 1.85 }) {
+    Object.assign(this, { scene, L, player, puffs, trail });
+    this.geo = sackGeometry();
+    this.sacks = [];        // dropped sacks lying about: { mesh, p, v, spin, w, resting }
+    this.flying = [];       // sacks flying into the sled
+    this.safe = 0;          // sacks safely in the sled
+    this.pilfered = 0;
+    // Sled.
+    const [sx, sy] = sledPos;
+    this.sled = { x: sx, y: sy, z: L.topSurface(sx, sy) };
+    this.sledGroup = sledModel();
+    this.sledGroup.position.copy(V(sx, sy, this.sled.z));
+    this.sledGroup.rotation.y = sledFacing;
+    scene.add(this.sledGroup);
+    colliders.push({ x: sx, y: sy, r: 1.9, zMin: this.sled.z - 1, zMax: this.sled.z + 2 });
+    // The heap of presents in the sled (instanced, grows as sacks arrive).
+    const GIFT = ['#e2504f', '#3fa7a0', '#f2c14e', '#8a5a9e', '#6f9a4a', '#3c6fa8', '#f07a55'];
+    this.heap = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), new THREE.MeshStandardMaterial({ roughness: 0.7 }), 240);
+    this.heap.count = 0; this.heap.castShadow = true;
+    this.sledGroup.add(this.heap);
+    this.heapSlots = [];
+    for (let i = 0; i < 240; i++) {
+      const layer = Math.floor(i / 21), k = i % 21, col = k % 7, row = Math.floor(k / 7);
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(-1.6 + col * 0.48 + (layer % 2) * 0.2 - 0.1, 1.15 + layer * 0.36, -0.55 + row * 0.55 + (Math.random() - 0.5) * 0.1),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler((Math.random() - 0.5) * 0.4, Math.random() * 3, (Math.random() - 0.5) * 0.4)),
+        new THREE.Vector3(0.8 + Math.random() * 0.5, 0.8 + Math.random() * 0.6, 0.8 + Math.random() * 0.5));
+      this.heap.setMatrixAt(i, m);
+      this.heap.setColorAt(i, new THREE.Color(GIFT[i % GIFT.length]));
+    }
+    // Hook the player's tumbles.
+    player.onStumble = (pos, load, heading, speed) => this.scatter(pos, load, heading, speed);
+  }
+
+  // A tumble flings every sack off his back.
+  scatter(pos, n, heading, speed) {
+    const base = V(pos.x, pos.y, pos.z);
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(this.geo, SACK_MAT);
+      mesh.castShadow = true;
+      const a = heading + Math.PI + (Math.random() - 0.5) * 2.6, s = 2 + Math.random() * 3 + speed * 0.35;
+      const p = base.clone().add(new THREE.Vector3(0, 1.6 + (i % 4) * 0.45, 0));
+      const v = new THREE.Vector3(Math.cos(heading) * speed * 0.6 + Math.cos(a) * s, 3 + Math.random() * 3.5, -(Math.sin(heading) * speed * 0.6 + Math.sin(a) * s));
+      mesh.position.copy(p);
+      this.scene.add(mesh);
+      this.sacks.push({ mesh, p, v, spin: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8), resting: false, age: 0 });
+    }
+  }
+
+  canTravel() { return this.player.load === 0; }
+
+  update(dt) {
+    const P = this.player, pp = V(P.pos.x, P.pos.y, P.pos.z);
+    // Dropped sacks: bounce and roll in the snow, then lie still.
+    for (const s of this.sacks) {
+      s.age += dt;
+      if (!s.resting) {
+        s.v.y -= 18 * dt;
+        s.p.addScaledVector(s.v, dt);
+        const wx = s.p.x, wy = -s.p.z;
+        const ground = this.L.topSurface(wx, wy) + Math.min(0.2, this.L.snowDepthAt(wx, wy) * 0.6) + 0.22;
+        if (s.p.y < ground) {
+          s.p.y = ground;
+          if (s.v.y < -2.5) {
+            this.puffs.burst(s.p.x, s.p.z, ground - 0.2, 8, 0.4);
+            this.trail.mound(s.p.x, s.p.z, 0.35, 0.4);
+            this.trail.stamp(s.p.x, s.p.z, 0, 0.6, 0.6, 0.6, 0.3);
+          }
+          s.v.y = -s.v.y * 0.28;
+          s.v.x *= 0.55; s.v.z *= 0.55; s.spin.multiplyScalar(0.5);
+          if (Math.hypot(s.v.x, s.v.y, s.v.z) < 0.6) { s.resting = true; s.v.set(0, 0, 0); }
+        }
+        s.mesh.rotation.x += s.spin.x * dt; s.mesh.rotation.y += s.spin.y * dt; s.mesh.rotation.z += s.spin.z * dt;
+      } else {
+        // Settle upright-ish, half sunk in the snow.
+        s.mesh.rotation.x *= 1 - Math.min(1, dt * 3); s.mesh.rotation.z *= 1 - Math.min(1, dt * 3);
+      }
+      s.mesh.position.copy(s.p);
+    }
+    // Pick up any sack he walks over (once it has landed and he's back on his feet).
+    if (!P.tumble) {
+      this.sacks = this.sacks.filter((s) => {
+        if (s.age < 0.6 || s.p.distanceTo(pp.clone().setY(s.p.y)) > 1.5 || Math.abs(s.p.y - pp.y) > 2.5 || P.load >= P.maxLoad) return true;
+        this.scene.remove(s.mesh);
+        P.addSack();
+        this.onPickup?.();
+        return false;
+      });
+    }
+    // Deliver to the sled: everything on his back flies in.
+    const sl = this.sled;
+    if (!P.tumble && P.load > 0 && Math.hypot(P.pos.x - sl.x, P.pos.y - sl.y) < 4.5 && Math.abs(P.pos.z - sl.z) < 3) {
+      const n = P.load;
+      for (let i = 0; i < n; i++) {
+        const mesh = new THREE.Mesh(this.geo, SACK_MAT);
+        const from = pp.clone().add(new THREE.Vector3(0, 1.8 + i * 0.4, 0));
+        this.scene.add(mesh);
+        this.flying.push({ mesh, from, to: V(sl.x, sl.y, sl.z + 1.6), t: -i * 0.12 });
+      }
+      P.clearSacks();
+      this.onDeliver?.(n);
+    }
+    this.flying = this.flying.filter((f) => {
+      f.t += dt;
+      const u = Math.max(0, Math.min(1, f.t / 0.7));
+      f.mesh.position.lerpVectors(f.from, f.to, u).add(new THREE.Vector3(0, Math.sin(Math.PI * u) * 2.5, 0));
+      f.mesh.rotation.y += dt * 8;
+      f.mesh.visible = f.t > 0;
+      if (u >= 1) {
+        this.scene.remove(f.mesh);
+        this.safe++;
+        this.heap.count = Math.min(240, this.safe);
+        this.heap.instanceMatrix.needsUpdate = true;
+        this.puffs.burst(f.to.x, f.to.z, f.to.y, 6, 0.3);
+        return false;
+      }
+      return true;
+    });
+  }
+}

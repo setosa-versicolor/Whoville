@@ -26,6 +26,10 @@
   #status { top: calc(12px + var(--st)); left: calc(12px + var(--sl)); font-size: 14px; line-height: 1.5; }
   #status b { color: var(--accent); font-size: 18px; }
   #where { opacity: 0.85; }
+  #balance { position: relative; height: 10px; width: 160px; margin: 4px 0 3px; border-radius: 5px; background: rgba(255,255,255,0.18); overflow: hidden; display: none; }
+  #balance.on { display: block; }
+  #balanceFill { height: 100%; width: 0%; background: linear-gradient(90deg, #8fd14f, #f2c14e 60%, #e2504f); transition: width 0.1s; }
+  #balance span { position: absolute; right: 4px; top: -2px; font-size: 9px; opacity: 0.8; }
   #help { bottom: 12px; left: 12px; font-size: 12px; line-height: 1.6; max-width: 320px; }
   #help kbd { background: rgba(255,255,255,0.18); border-radius: 4px; padding: 0 5px; font-family: inherit; }
   #prompt { left: 50%; bottom: 18%; transform: translateX(-50%); font-size: 16px; display: none; }
@@ -67,24 +71,25 @@
   "imports": {
     "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
-    "./src/character.js": "./src/character.js?v=a97c61236d",
-    "./src/grinch.js": "./src/grinch.js?v=a97c61236d",
-    "./src/houses.js": "./src/houses.js?v=a97c61236d",
-    "./src/impostors.js": "./src/impostors.js?v=a97c61236d",
-    "./src/layout.js": "./src/layout.js?v=a97c61236d",
-    "./src/main.js": "./src/main.js?v=a97c61236d",
-    "./src/smoke.js": "./src/smoke.js?v=a97c61236d",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=a97c61236d",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=a97c61236d",
-    "./src/snow/look.js": "./src/snow/look.js?v=a97c61236d",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=a97c61236d",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=a97c61236d",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=a97c61236d",
-    "./src/touch.js": "./src/touch.js?v=a97c61236d",
-    "./src/util3d.js": "./src/util3d.js?v=a97c61236d",
-    "./src/whimsy.js": "./src/whimsy.js?v=a97c61236d",
-    "./src/whohouse.js": "./src/whohouse.js?v=a97c61236d",
-    "./src/world.js": "./src/world.js?v=a97c61236d"
+    "./src/character.js": "./src/character.js?v=8da2a36bc0",
+    "./src/grinch.js": "./src/grinch.js?v=8da2a36bc0",
+    "./src/heist.js": "./src/heist.js?v=8da2a36bc0",
+    "./src/houses.js": "./src/houses.js?v=8da2a36bc0",
+    "./src/impostors.js": "./src/impostors.js?v=8da2a36bc0",
+    "./src/layout.js": "./src/layout.js?v=8da2a36bc0",
+    "./src/main.js": "./src/main.js?v=8da2a36bc0",
+    "./src/smoke.js": "./src/smoke.js?v=8da2a36bc0",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=8da2a36bc0",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=8da2a36bc0",
+    "./src/snow/look.js": "./src/snow/look.js?v=8da2a36bc0",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=8da2a36bc0",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=8da2a36bc0",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=8da2a36bc0",
+    "./src/touch.js": "./src/touch.js?v=8da2a36bc0",
+    "./src/util3d.js": "./src/util3d.js?v=8da2a36bc0",
+    "./src/whimsy.js": "./src/whimsy.js?v=8da2a36bc0",
+    "./src/whohouse.js": "./src/whohouse.js?v=8da2a36bc0",
+    "./src/world.js": "./src/world.js?v=8da2a36bc0"
   }
 }
 </script>
@@ -94,6 +99,8 @@
 <div id="loading">Building Whoville…</div>
 <div id="status" class="panel">
   Houses pilfered: <b id="count">0 / 223</b><br>
+  <span id="sacks">Sacks: 0 on your back · 0 safe in the sled</span><br>
+  <div id="balance"><div id="balanceFill"></div><span>balance</span></div>
   <span id="clock">10:00 PM</span><br>
   <span id="where"></span>
 </div>
@@ -117,6 +124,6 @@
     <button class="tbtn" data-act="travel">Travel</button>
   </div>
 </div>
-<script type="module" src="./src/main.js?v=a97c61236d"></script>
+<script type="module" src="./src/main.js?v=8da2a36bc0"></script>
 </body>
 </html>

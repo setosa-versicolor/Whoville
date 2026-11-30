@@ -10,6 +10,7 @@ import { SnowLayer } from './snow/layer.js';
 import { Flakes } from './snow/flakes.js';
 import { Particles } from './snow/particles.js';
 import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
+import { Heist } from './heist.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -151,12 +152,18 @@ function toast(text) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1600);
 }
 let spotIndex = +(params.get('spot') ?? 1) - 1;
-function travel(code) { player.spawn(...SPOTS[code]); toast(SPOT_NAMES[code]); }
+function travel(code) {
+  if (player.load > 0) { toast('No shortcuts with sacks on your back: walk them to the sled'); return; }
+  if (player.tumble) return;
+  player.spawn(...SPOTS[code]); toast(SPOT_NAMES[code]);
+}
 const actions = {
   jump: () => player.jump(),
   pilfer: () => {
-    if (!near) return;
+    if (!near || player.tumble) return;
+    if (player.load >= player.maxLoad) { toast('Too many sacks! Get them to the sled'); return; }
     near.stolen = true; stolen++;
+    player.addSack();
     houses.markStolen(L.houses.indexOf(near));
     $('count').textContent = `${stolen} / ${L.houses.length}`;
     if (near === L.cindyLou) toast("Cindy Lou's house!");
@@ -234,6 +241,10 @@ function drawMinimap() {
   }
   c.strokeStyle = '#d9534f'; c.lineWidth = Math.max(2, 5 * s);
   for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
+  // The sled and any dropped sacks.
+  { const [sx, sy] = P(heist.sled.x, heist.sled.y); c.fillStyle = '#e2504f'; c.fillRect(sx - 4, sy - 3, 8, 6); c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(sx - 4, sy - 3, 8, 6); }
+  c.fillStyle = '#f2994a';
+  for (const s of heist.sacks) { const [sx, sy] = P(s.p.x, -s.p.z); c.beginPath(); c.arc(sx, sy, 2.5, 0, 7); c.fill(); }
   c.fillStyle = '#e0a526';
   for (const st of L.stairPaths) { const p = st.pts[Math.floor(st.pts.length / 2)]; const [px, py] = P(p[0], p[1]); c.beginPath(); c.arc(px, py, 2.5, 0, 7); c.fill(); }
   c.fillStyle = '#2f7d46';
@@ -276,6 +287,10 @@ function frame() {
   player.update(dt);
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   houses.updateLOD(camera, t);
+  heist.update(dt);
+  $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
+  $('balance').classList.toggle('on', player.load > 0);
+  $('balanceFill').style.width = `${Math.min(100, player.balance * 100)}%`;
   houses.smoke.update(t, wind, mode === 'night');
   roofTimer -= dt;
   if (roofTimer <= 0) {
@@ -314,5 +329,18 @@ function frame() {
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops };
+// ---------- the heist: sacks, tumbles, the sled ----------
+const heist = new Heist({ scene, L, player, puffs, trail, colliders });
+heist.onDeliver = (n) => toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`);
+player.onTumble = (reason) => toast(reason === 'fall' ? 'Oof! Too far to fall.' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!');
+player.onTumbleImpact = (x, y, z, speed) => {
+  // A belly flop: a big crater and a burst of powder, and he ends up caked in snow.
+  trail.stamp(x + Math.cos(player.heading) * 0.8, -(y + Math.sin(player.heading) * 0.8), player.heading, 2.2, 1.1, 1, 1.2);
+  puffs.burst(x, -y, z + 0.3, 70, 1.4);
+};
+player.onTumbleSlide = (x, y, z, heading, speed) => {
+  trail.stamp(x + Math.cos(heading) * 0.8, -(y + Math.sin(heading) * 0.8), heading, 1.4, 0.95, 0.9, 0.8);
+  puffs.kick(x, -y, z + 0.2, heading, true, 6);
+};
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist };
 requestAnimationFrame(frame);
