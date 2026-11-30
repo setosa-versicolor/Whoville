@@ -1,0 +1,364 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
+import { canvasTexture } from './util3d.js';
+
+// Our own original character: a tall, lanky, hunched green grump with shaggy fur,
+// long floppy ears, heavy-lidded amber eyes and a knitted mustard-and-plum scarf.
+// Built from jointed parts so the walk has knees and elbows; fur is thousands of
+// individual strands that sway in the wind; the scarf tails are a cloth simulation.
+// Local space: feet at y = 0, facing +z, about 2.4 m tall.
+
+const SKIN = '#5d9a34', DARK = '#3f6e22';
+const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+
+function mat(color, extra = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...extra }); }
+function capsule(r, len, color) {
+  const g = new THREE.CapsuleGeometry(r, len, 6, 12);
+  g.translate(0, -len / 2 - r * 0.3, 0);       // hangs down from its joint
+  return new THREE.Mesh(g, color instanceof THREE.Material ? color : mat(color));
+}
+
+// ---------- fur ----------
+// One strand: a thin tapering blade with a slight curl, length 1 along +y.
+function strandGeometry() {
+  const segs = 4, pos = [], col = [], t = [], idx = [];
+  const root = new THREE.Color('#2f5a19'), tip = new THREE.Color('#a6d65a');
+  for (let i = 0; i <= segs; i++) {
+    const v = i / segs, w = 0.07 * (1 - v * 0.92), curl = 0.18 * v * v;
+    for (const s of [-1, 1]) {
+      pos.push(s * w, v, curl);
+      const c = root.clone().lerp(tip, Math.pow(v, 0.8));
+      col.push(c.r, c.g, c.b);
+      t.push(v);
+    }
+    if (i < segs) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function furMaterial(uniforms) {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust;\n' + sh.vertexShader.replace(
+      '#include <project_vertex>', /* glsl */ `
+  vec4 lp = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    lp = instanceMatrix * lp;
+    float hairLen = length(instanceMatrix[1].xyz);
+  #else
+    float hairLen = 0.12;
+  #endif
+  vec4 wp = modelMatrix * lp;
+  float tip = aT * aT;
+  float ph = dot(wp.xyz, vec3(13.1, 7.7, 5.3));
+  float ws = length(uWind);
+  vec3 wd = ws > 0.01 ? uWind / ws : vec3(0.0);
+  float strength = min(ws / 12.0, 1.0);
+  // Streams downwind, flutters faster in gusts, droops a little, and idles when calm.
+  vec3 sway = wd * strength * 0.55 * (0.75 + 0.25 * sin(uTime * (6.0 + 5.0 * uGust) + ph));
+  sway += vec3(sin(uTime * 2.1 + ph), 0.0, cos(uTime * 1.7 + ph * 1.3)) * 0.06;
+  sway.y -= 0.12 * strength;
+  wp.xyz += sway * tip * hairLen;
+  vec4 mvPosition = viewMatrix * wp;
+  gl_Position = projectionMatrix * mvPosition;`);
+  };
+  return m;
+}
+
+// Grow `count` strands over a part's surface (geometry already in the parent's space).
+function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand }) {
+  const sampler = new MeshSurfaceSampler(new THREE.Mesh(geom)).build();
+  const inst = new THREE.InstancedMesh(strand, material, count);
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3();
+  const q = new THREE.Quaternion(), tw = new THREE.Quaternion(), m = new THREE.Matrix4();
+  const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0);
+  let placed = 0, tries = 0;
+  while (placed < count && tries++ < count * 20) {
+    sampler.sample(p, n);
+    if (skip && skip(p, n)) continue;
+    // Fur lies down along the body rather than sticking straight out.
+    dir.copy(n).multiplyScalar(1 - lie).addScaledVector(down, lie);
+    dir.x += (rand() - 0.5) * 0.3; dir.z += (rand() - 0.5) * 0.3;
+    dir.normalize();
+    q.setFromUnitVectors(up, dir);
+    tw.setFromAxisAngle(dir, rand() * Math.PI * 2);
+    q.premultiply(tw);
+    const L = len[0] + rand() * (len[1] - len[0]);
+    m.compose(p.clone().addScaledVector(n, -0.005), q, new THREE.Vector3(L, L, L));
+    inst.setMatrixAt(placed, m);
+    const shade = 0.85 + rand() * 0.3;
+    inst.setColorAt(placed, new THREE.Color(shade, shade, shade * 0.95));
+    placed++;
+  }
+  inst.count = placed;
+  inst.frustumCulled = false;
+  parent.add(inst);
+  return inst;
+}
+
+// ---------- scarf ----------
+function knitTexture() {
+  return canvasTexture(64, 256, (g, w, h) => {
+    const stripe = 28, fringe = 26;
+    for (let y = 0; y < h - fringe; y += stripe) {
+      g.fillStyle = (y / stripe) % 2 ? '#7b2d5e' : '#e0a526';
+      g.fillRect(0, y, w, stripe);
+    }
+    // Knit stitches: little V's.
+    g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1.5;
+    for (let y = 2; y < h - fringe; y += 6) for (let x = 0; x < w; x += 8) {
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + 4, y + 4); g.lineTo(x + 8, y); g.stroke();
+    }
+    // Fringe: strands with gaps (cut out by alphaTest).
+    g.clearRect(0, h - fringe, w, fringe);
+    g.fillStyle = '#e0a526';
+    for (let x = 2; x < w; x += 7) g.fillRect(x, h - fringe, 3, fringe - 2 - (x % 3) * 3);
+  });
+}
+
+// A strip of cloth hanging from pinned anchor points, simulated with Verlet integration.
+class ClothStrip {
+  constructor(cols, rows, width, length, material) {
+    Object.assign(this, { cols, rows });
+    this.seg = length / (rows - 1); this.across = width / (cols - 1);
+    const n = cols * rows;
+    this.p = new Float32Array(n * 3); this.o = new Float32Array(n * 3);
+    const pos = new Float32Array(n * 3), uv = [], idx = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      uv.push(c / (cols - 1), 1 - r / (rows - 1));
+      if (r < rows - 1 && c < cols - 1) { const a = r * cols + c; idx.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
+    this.links = [];
+    const L = (a, b, d) => this.links.push([a, b, d]);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      if (c < cols - 1) L(i, i + 1, this.across);
+      if (r < rows - 1) L(i, i + cols, this.seg);
+      if (r < rows - 1 && c < cols - 1) { const d = Math.hypot(this.seg, this.across); L(i, i + cols + 1, d); L(i + 1, i + cols, d); }
+      if (r < rows - 2) L(i, i + 2 * cols, this.seg * 2);           // a little bending stiffness
+    }
+    this.ready = false; this.t = 0;
+  }
+
+  // anchors: world positions for the top row; wind: apparent wind (m/s, world); body: [{c, r}] spheres
+  update(dt, anchors, wind, body) {
+    const { cols, rows, p, o } = this;
+    if (!(dt > 0)) return;                 // first frame can have dt = 0
+    if (!this.ready) {
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const i = (r * cols + c) * 3, a = anchors[c];
+        p[i] = o[i] = a.x; p[i + 1] = o[i + 1] = a.y - r * this.seg; p[i + 2] = o[i + 2] = a.z + 0.02 * r;
+      }
+      this.ready = true;
+    }
+    const steps = 3, h = Math.min(dt, 1 / 30) / steps;
+    const ws = wind.length();
+    for (let s = 0; s < steps; s++) {
+      this.t += h;
+      for (let r = 1; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const k = r * cols + c, i = k * 3;
+        const vx = (p[i] - o[i]) / h, vy = (p[i + 1] - o[i + 1]) / h, vz = (p[i + 2] - o[i + 2]) / h;
+        // Air drag toward the wind, plus flutter that grows toward the free end.
+        const drag = 0.8, f = (r / rows) * ws * 0.45;
+        const ax = drag * (wind.x - vx) + Math.sin(this.t * 11 + k * 1.3) * f;
+        const ay = -9.8 + drag * (wind.y - vy) + Math.sin(this.t * 9 + k * 0.7) * f * 0.6;
+        const az = drag * (wind.z - vz) + Math.cos(this.t * 10 + k * 1.1) * f;
+        for (let d = 0; d < 3; d++) {
+          const a = d === 0 ? ax : d === 1 ? ay : az, cur = p[i + d];
+          p[i + d] = cur + (cur - o[i + d]) * 0.985 + a * h * h;
+          o[i + d] = cur;
+        }
+      }
+      for (let c = 0; c < cols; c++) { const i = c * 3; p[i] = o[i] = anchors[c].x; p[i + 1] = o[i + 1] = anchors[c].y; p[i + 2] = o[i + 2] = anchors[c].z; }
+      for (let it = 0; it < 6; it++) {
+        for (const [a, b, rest] of this.links) {
+          const ia = a * 3, ib = b * 3;
+          const dx = p[ib] - p[ia], dy = p[ib + 1] - p[ia + 1], dz = p[ib + 2] - p[ia + 2];
+          const d = Math.hypot(dx, dy, dz) || 1e-6, diff = (d - rest) / d;
+          const pa = a < cols ? 0 : 0.5, pb = b < cols ? 0 : 0.5, sum = pa + pb || 1;
+          p[ia] += dx * diff * (pa / sum); p[ia + 1] += dy * diff * (pa / sum); p[ia + 2] += dz * diff * (pa / sum);
+          p[ib] -= dx * diff * (pb / sum); p[ib + 1] -= dy * diff * (pb / sum); p[ib + 2] -= dz * diff * (pb / sum);
+        }
+        // Keep the scarf outside his body.
+        for (let k = cols; k < cols * rows; k++) {
+          const i = k * 3;
+          for (const s of body) {
+            const dx = p[i] - s.c.x, dy = p[i + 1] - s.c.y, dz = p[i + 2] - s.c.z, d = Math.hypot(dx, dy, dz);
+            if (d < s.r && d > 1e-6) { const m = s.r / d; p[i] = s.c.x + dx * m; p[i + 1] = s.c.y + dy * m; p[i + 2] = s.c.z + dz * m; }
+          }
+        }
+      }
+    }
+    const attr = this.mesh.geometry.attributes.position;
+    attr.array.set(p); attr.needsUpdate = true;
+    this.mesh.geometry.computeVertexNormals();
+  }
+}
+
+// ---------- the rig ----------
+export class CharacterRig {
+  constructor({ lite = false } = {}) {
+    const furScale = lite ? 0.45 : 1;
+    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 } };
+    const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
+    const skin = mat(SKIN), dark = mat(DARK);
+    this.skinMats = [skin, dark, furMat];
+    const furOpts = { material: furMat, strand };
+    const root = this.root = new THREE.Group();
+
+    // Hips and hunched torso.
+    const hips = this.hips = new THREE.Group(); hips.position.y = 0.96; root.add(hips);
+    const torso = this.torso = new THREE.Group(); torso.rotation.x = 0.16; hips.add(torso);
+    const prof = [[0.02, -0.14], [0.27, -0.12], [0.36, 0.02], [0.41, 0.22], [0.38, 0.42], [0.33, 0.6], [0.26, 0.74], [0.16, 0.85], [0.12, 0.95]]
+      .map(([r, y]) => new THREE.Vector2(r, y));
+    const torsoGeo = new THREE.LatheGeometry(prof, 28); torsoGeo.scale(1, 1, 0.84);
+    torso.add(new THREE.Mesh(torsoGeo, skin));
+    grow(torso, torsoGeo, Math.round(2200 * furScale), { ...furOpts, len: [0.04, 0.08], lie: 0.78 });
+
+    // Head: skull, muzzle, nose, scowl, heavy-lidded eyes, angled brows, floppy ears.
+    const head = this.head = new THREE.Group(); head.position.set(0, 0.93, 0.05); torso.add(head);
+    const skullGeo = new THREE.SphereGeometry(0.27, 24, 18); skullGeo.scale(1, 1.08, 1.02); skullGeo.translate(0, 0.22, 0);
+    head.add(new THREE.Mesh(skullGeo, skin));
+    const muzzleGeo = new THREE.SphereGeometry(0.17, 20, 14); muzzleGeo.scale(1.25, 0.72, 1); muzzleGeo.translate(0, 0.13, 0.19);
+    head.add(new THREE.Mesh(muzzleGeo, mat('#6fae42')));
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), dark); nose.scale.set(1.3, 0.9, 1); nose.position.set(0, 0.18, 0.35); head.add(nose);
+    const mouth = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.14, 0.05, 0.27), new THREE.Vector3(-0.06, 0.085, 0.33), new THREE.Vector3(0.06, 0.085, 0.33), new THREE.Vector3(0.14, 0.05, 0.27)]), 16, 0.012, 6), mat('#24381a'));
+    head.add(mouth);
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), mat('#f4f1c9', { roughness: 0.4 }));
+      eye.position.set(s * 0.105, 0.29, 0.22); head.add(eye);
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), new THREE.MeshBasicMaterial({ color: '#e8901a' }));
+      iris.position.set(s * 0.1, 0.285, 0.282); head.add(iris);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: '#111' }));
+      pupil.position.set(s * 0.099, 0.285, 0.31); head.add(pupil);
+      // Heavy upper lid, half closed: the grump look.
+      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), skin);
+      lid.position.copy(eye.position); lid.rotation.x = 0.55; head.add(lid);
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.12, 4, 8), dark);
+      brow.position.set(s * 0.1, 0.375, 0.24); brow.rotation.z = Math.PI / 2 + s * 0.38; head.add(brow);
+      const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
+      const ear = new THREE.Mesh(earGeo, skin);
+      ear.position.set(s * 0.22, 0.36, -0.02); ear.rotation.set(-0.35, 0, -s * 1.25); head.add(ear);
+      grow(ear, earGeo, Math.round(70 * furScale), { ...furOpts, len: [0.03, 0.05], lie: 0.5 });
+    }
+    // Fur on the head, but not over the face; a long shaggy mop on top.
+    const faceSkip = (p, n) => n.z > 0.35 && p.y < 0.42;
+    grow(head, skullGeo, Math.round(700 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.65, skip: faceSkip });
+    grow(head, skullGeo, Math.round(220 * furScale), { ...furOpts, len: [0.12, 0.22], lie: 0.35, skip: (p, n) => n.y < 0.7 || n.z > 0.3 });
+
+    // Scarf: a thick knitted ring around the neck, and two tails knotted at the front-left.
+    const knit = knitTexture(); knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
+    const ringTex = knit.clone(); ringTex.repeat.set(1, 0.6); ringTex.rotation = Math.PI / 2; ringTex.needsUpdate = true;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.075, 12, 28), new THREE.MeshStandardMaterial({ map: ringTex, roughness: 1 }));
+    ring.rotation.x = Math.PI / 2 - 0.15; ring.position.set(0, 0.84, 0.01); ring.scale.set(1.08, 1, 1.1);
+    torso.add(ring);
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), new THREE.MeshStandardMaterial({ color: '#e0a526', roughness: 1 }));
+    knot.position.set(-0.11, 0.8, 0.16); torso.add(knot);
+    const scarfMat = new THREE.MeshStandardMaterial({ map: knit, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 1 });
+    this.tails = [new ClothStrip(3, 14, 0.15, 0.78, scarfMat), new ClothStrip(3, 12, 0.14, 0.62, scarfMat)];
+    this.clothGroup = new THREE.Group();
+    for (const t of this.tails) this.clothGroup.add(t.mesh);
+    this.anchors = [[-0.19, -0.11, -0.03], [-0.07, 0.0, 0.05]].map(([x0, x1, dz]) =>
+      [0, 1, 2].map((c) => { const o = new THREE.Object3D(); o.position.set(x0 + (x1 - x0) * (c / 2), 0.78, 0.17 + dz); torso.add(o); return o; }));
+    const sphereAt = (x, y, z, r) => { const o = new THREE.Object3D(); o.position.set(x, y, z); return { o, r }; };
+    this.bodySpheres = [sphereAt(0, 0.3, 0, 0.47), sphereAt(0, 0.66, 0.02, 0.36)];
+    for (const s of this.bodySpheres) torso.add(s.o);
+
+    // Long arms with elbows and three-fingered hands.
+    this.arms = [-1, 1].map((s) => {
+      const shoulder = new THREE.Group(); shoulder.position.set(s * 0.34, 0.7, 0); torso.add(shoulder);
+      const upper = capsule(0.066, 0.4, skin); shoulder.add(upper);
+      const upperGeo = upper.geometry;
+      grow(shoulder, upperGeo, Math.round(330 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.75 });
+      const elbow = new THREE.Group(); elbow.position.y = -0.48; shoulder.add(elbow);
+      const fore = capsule(0.056, 0.38, skin); elbow.add(fore);
+      grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.75 });
+      const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
+      const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
+      for (let f = -1; f <= 1; f++) {
+        const finger = capsule(0.022, 0.15, dark);
+        finger.position.set(f * 0.035, -0.06, 0.01); finger.rotation.set(-0.35 + Math.abs(f) * 0.1, 0, f * 0.18); hand.add(finger);
+      }
+      shoulder.rotation.z = s * 0.12;
+      return { shoulder, elbow, hand, side: s };
+    });
+
+    // Bowed legs with knees and long flat feet.
+    this.legs = [-1, 1].map((s) => {
+      const hip = new THREE.Group(); hip.position.set(s * 0.17, 0, 0); hips.add(hip);
+      const thigh = capsule(0.085, 0.36, skin); hip.add(thigh);
+      grow(hip, thigh.geometry, Math.round(330 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.78 });
+      const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
+      const shin = capsule(0.065, 0.36, skin); knee.add(shin);
+      grow(knee, shin.geometry, Math.round(240 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.78 });
+      const ankle = new THREE.Group(); ankle.position.y = -0.45; knee.add(ankle);
+      const footGeo = new THREE.SphereGeometry(0.1, 14, 10); footGeo.scale(1.15, 0.6, 2.4); footGeo.translate(0, -0.02, 0.12);
+      ankle.add(new THREE.Mesh(footGeo, dark));
+      for (let t = -1; t <= 1; t++) {
+        const toe = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), dark);
+        toe.position.set(t * 0.055, -0.03, 0.34 - Math.abs(t) * 0.03); toe.scale.set(1, 0.8, 1.3); ankle.add(toe);
+      }
+      return { hip, knee, ankle, side: s };
+    });
+
+    root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    this.t = 0;
+    this.tmp = new THREE.Vector3();
+  }
+
+  setNight(on) { for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000'); }
+
+  // phase: stride phase; speed01: 0 idle .. 1 full run
+  animate(dt, { phase, moving, run, onGround }) {
+    this.t += dt;
+    const amp = moving ? (run ? 1 : 0.65) : 0;
+    const s = Math.sin(phase);
+    for (const leg of this.legs) {
+      const ph = phase + (leg.side > 0 ? Math.PI : 0), sw = Math.sin(ph) * amp;
+      leg.hip.rotation.x = -sw * 0.7;
+      leg.knee.rotation.x = Math.max(0, -Math.cos(ph)) * amp * (run ? 1.3 : 0.9);  // bend while the leg swings through
+      leg.ankle.rotation.x = -(leg.hip.rotation.x + leg.knee.rotation.x) * 0.8;
+      if (!onGround) { leg.hip.rotation.x = -0.5; leg.knee.rotation.x = 0.9; leg.ankle.rotation.x = -0.3; }
+    }
+    for (const arm of this.arms) {
+      const ph = phase + (arm.side > 0 ? 0 : Math.PI), sw = Math.sin(ph) * amp;
+      arm.shoulder.rotation.x = -sw * 0.6;
+      arm.elbow.rotation.x = -0.25 - amp * 0.4;
+      arm.shoulder.rotation.z = arm.side * (0.12 + (onGround ? 0 : 0.8));
+    }
+    // Hunch more when running; breathe when standing; bob with each step.
+    this.torso.rotation.x = 0.16 + (run && moving ? 0.22 : moving ? 0.06 : 0);
+    this.torso.rotation.z = moving ? s * 0.04 * amp : 0;
+    this.hips.position.y = 0.96 + (moving ? Math.abs(s) * 0.05 * amp - 0.02 * amp : Math.sin(this.t * 1.6) * 0.008);
+    this.head.rotation.x = moving ? -0.06 : Math.sin(this.t * 0.7) * 0.04;
+    this.head.rotation.y = moving ? 0 : Math.sin(this.t * 0.31) * 0.25;
+  }
+
+  // wind: world wind (three.js m/s); vel: his own velocity (three.js m/s)
+  updateWind(dt, wind, vel, gust) {
+    if (!(dt > 0)) return;
+    const apparent = this.tmp.copy(wind).sub(vel);
+    this.uniforms.uWind.value.copy(apparent);
+    this.uniforms.uTime.value += dt;
+    this.uniforms.uGust.value = gust;
+    this.root.updateMatrixWorld(true);
+    const body = this.bodySpheres.map((s) => ({ c: s.o.getWorldPosition(new THREE.Vector3()), r: s.r }));
+    this.tails.forEach((tail, i) => tail.update(dt, this.anchors[i].map((o) => o.getWorldPosition(new THREE.Vector3())), apparent, body));
+  }
+}

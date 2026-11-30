@@ -1,46 +1,15 @@
 import * as THREE from 'three';
 import { V } from './util3d.js';
-
-// An original, simple green grump: pear-shaped body, long limbs, striped scarf.
-export function makeGrinch() {
-  const fur = new THREE.MeshStandardMaterial({ color: '#7cc242', roughness: 1 });
-  const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), fur);
-  body.scale.set(1, 1.35, 0.9); body.position.y = 1.25; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.38, 16, 12), fur);
-  head.scale.set(1, 1.1, 1); head.position.y = 2.15; g.add(head);
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#ffe347' }), pupil = new THREE.MeshBasicMaterial({ color: '#c0392b' });
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), eyeMat);
-    eye.position.set(s * 0.14, 2.22, 0.33); g.add(eye);
-    const p = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), pupil);
-    p.position.set(s * 0.14, 2.22, 0.41); g.add(p);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.04), new THREE.MeshStandardMaterial({ color: '#3d6b1f' }));
-    brow.position.set(s * 0.14, 2.33, 0.36); brow.rotation.z = s * -0.35; g.add(brow);
-  }
-  // Tufts of fur on top.
-  for (let i = 0; i < 3; i++) {
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.25, 6), fur);
-    tuft.position.set((i - 1) * 0.08, 2.55, 0); tuft.rotation.z = (i - 1) * 0.5; g.add(tuft);
-  }
-  // Striped scarf.
-  for (let i = 0; i < 4; i++) {
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.07, 6, 16), new THREE.MeshStandardMaterial({ color: i % 2 ? '#ffffff' : '#d62828' }));
-    band.rotation.x = Math.PI / 2; band.position.y = 1.78 - i * 0.05; g.add(band);
-  }
-  const limb = (len, r) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 4, 8), fur); m.geometry.translate(0, -len / 2, 0); return m; };
-  const legs = [-1, 1].map((s) => { const l = limb(0.75, 0.09); l.position.set(s * 0.22, 0.85, 0); g.add(l); return l; });
-  const arms = [-1, 1].map((s) => { const a = limb(0.85, 0.07); a.position.set(s * 0.5, 1.65, 0); a.rotation.z = s * 0.25; g.add(a); return a; });
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  g.userData = { legs, arms, fur };
-  return g;
-}
+import { CharacterRig } from './character.js';
 
 // Third-person controller: walking on the layout's surfaces, collisions, camera.
 export class Player {
-  constructor(L, colliders, houses, camera, dom) {
+  constructor(L, colliders, houses, camera, dom, { lite = false } = {}) {
     Object.assign(this, { L, colliders, houses, camera, dom });
-    this.model = makeGrinch();
+    this.rig = new CharacterRig({ lite });
+    this.model = this.rig.root;
+    this.wind = null;               // set by main: drives fur and scarf
+    this.vel = new THREE.Vector3();  // three.js m/s, for the scarf's apparent wind
     this.pos = { x: 0, y: 0, z: 0 };
     this.vz = 0; this.onGround = true;
     this.heading = 0;         // world angle the Grinch faces
@@ -169,7 +138,7 @@ export class Player {
     // Footsteps: a foot plants each time the stride swings through zero.
     const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
     if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
-    const sinNow = Math.sin(this.phase + (moving ? dt * (run ? 14 : 9) : 0));
+    const sinNow = Math.sin(this.phase + (moving ? dt * (run ? 11 : 7.5) : 0));
     if (moving && this.onGround && Math.sign(sinNow) !== Math.sign(this.lastSin) && this.lastSin !== 0) {
       const side = sinNow > 0 ? 1 : -1;
       const lx = -Math.sin(this.heading) * 0.24 * side, ly = Math.cos(this.heading) * 0.24 * side;
@@ -181,12 +150,10 @@ export class Player {
     // His feet sink to the bottom of his own footprints.
     this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + depth * 0.15));
     this.model.rotation.y = this.heading + Math.PI / 2;
-    this.phase += moving ? dt * (run ? 14 : 9) : 0;
-    const sw = moving ? Math.sin(this.phase) * (run ? 0.9 : 0.6) : 0;
-    const { legs, arms } = this.model.userData;
-    legs[0].rotation.x = sw; legs[1].rotation.x = -sw;
-    arms[0].rotation.x = -sw * 0.8; arms[1].rotation.x = sw * 0.8;
-    this.model.position.y += moving ? Math.abs(Math.sin(this.phase)) * 0.08 : 0;
+    this.phase += moving ? dt * (run ? 11 : 7.5) : 0;
+    this.rig.animate(dt, { phase: this.phase, moving, run, onGround: this.onGround });
+    if (dt > 0) this.vel.set((this.pos.x - x0) / dt, this.vz, -(this.pos.y - y0) / dt);
+    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
 
     // Camera: behind and above, kept above the ground.
     const target = V(this.pos.x, this.pos.y, this.pos.z + 2.2);

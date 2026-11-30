@@ -53,7 +53,7 @@ function applyMode() {
   hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2];
   sun.color.set(m.sun[0]); sun.intensity = m.sun[1];
   renderer.toneMappingExposure = m.exposure;
-  player?.model.userData.fur.emissive.set(mode === 'night' ? '#1d3a12' : '#000000');
+  player?.rig.setNight(mode === 'night');
   houses?.setNight(mode === 'night');
 }
 applyMode();
@@ -86,8 +86,9 @@ const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
 // ---------- the Grinch ----------
-player = new Player(L, colliders, L.houses, camera, canvas);
-scene.add(player.model);
+player = new Player(L, colliders, L.houses, camera, canvas, { lite });
+player.wind = wind;
+scene.add(player.model, player.rig.clothGroup);
 
 // Footprints, the furrow he plows through deep powder, and snow kicked up as he goes.
 player.onStep = (x, y, z, heading, side, run) => {

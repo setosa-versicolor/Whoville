@@ -54,6 +54,23 @@ two in, and **G** summons one on demand.
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 
+## The character
+
+He's our own original creation (`src/character.js`), not a copy of any film design. He's a
+tall, lanky, hunched green grump with floppy ears, heavy-lidded amber eyes, a scowl, long
+three-fingered hands and a knitted mustard-and-plum scarf.
+
+- **A jointed rig:** hips, a hunched torso, a head that looks around when idle, and arms and
+  legs with elbows, knees and ankles, so the walk and run actually bend.
+- **Fur:** about 5,000 individual strands, around 2,200 on a phone. Each strand sways in the
+  wind his body feels, which includes his own speed, so it streams back when he runs. A
+  shaggy mop sits on his head.
+- **Scarf:** a knitted ring with two fringed tails simulated as cloth (Verlet integration).
+  The tails hang with gravity, flap in the wind, and don't pass through his body.
+
+![At night](docs/character-night.png)
+![In the wind](docs/character-wind.png)
+
 ## Layout
 
 - `docs/layout-spec.md`: the layout spec, with source facts, terraces, streets, landmarks and
