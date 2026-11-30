@@ -1,0 +1,38 @@
+// Cache-busting for GitHub Pages (which tells browsers to reuse files for 10 minutes).
+// Writes a version hash of all game code + data into index.html's import map, so every
+// module is fetched as `src/x.js?v=<hash>`: a reloaded page never mixes new and old files.
+//   node tools/stamp.mjs          update index.html
+//   node tools/stamp.mjs --check  exit 1 if index.html is out of date
+import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, relative } from 'node:path';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const walk = (dir) => readdirSync(dir).flatMap((f) => {
+  const p = join(dir, f);
+  return statSync(p).isDirectory() ? walk(p) : [p];
+});
+const files = walk(join(ROOT, 'src')).filter((f) => f.endsWith('.js')).sort();
+const hash = createHash('sha256');
+for (const f of [...files, join(ROOT, 'layout/town.json')]) hash.update(relative(ROOT, f)).update(readFileSync(f));
+const v = hash.digest('hex').slice(0, 10);
+
+const imports = {
+  three: 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+  'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/',
+};
+for (const f of files) { const rel = './' + relative(ROOT, f); imports[rel] = `${rel}?v=${v}`; }
+const map = `<script type="importmap">\n${JSON.stringify({ imports }, null, 2)}\n</script>`;
+
+const htmlPath = join(ROOT, 'index.html');
+const html = readFileSync(htmlPath, 'utf8');
+const next = html
+  .replace(/<script type="importmap">[\s\S]*?<\/script>/, map)
+  .replace(/<script type="module" src="[^"]*"><\/script>/, `<script type="module" src="./src/main.js?v=${v}"></script>`);
+if (process.argv.includes('--check')) {
+  if (next !== html) { console.error(`index.html is not stamped for the current code (v=${v}). Run: node tools/stamp.mjs`); process.exit(1); }
+  console.log(`stamp OK (v=${v})`);
+} else {
+  writeFileSync(htmlPath, next);
+  console.log(`stamped v=${v} for ${files.length} modules`);
+}

@@ -17,7 +17,8 @@ const touch = isTouchDevice();
 // Phones and tablets get a lighter version automatically; ?full forces the full one.
 const lite = params.has('lite') || (touch && !params.has('full'));
 
-const town = await (await fetch('layout/town.json')).json();
+// Same version tag as this module (set by tools/stamp.mjs), so the data is never stale either.
+const town = await (await fetch(`layout/town.json${new URL(import.meta.url).search}`)).json();
 const L = buildLayout(town);
 
 const canvas = document.getElementById('game');
@@ -163,7 +164,11 @@ addEventListener('keydown', (e) => {
   if (SPOTS[e.code]) { spotIndex = +e.code.slice(-1) - 1; travel(e.code); }
   if (e.code === 'KeyE') actions.pilfer();
 });
-if (touch) setupTouch(player, canvas, actions);
+// Backup: if detection missed a touch screen, switch the touch controls on at the first touch.
+let touchReady = false;
+const enableTouch = () => { if (!touchReady) { touchReady = true; setupTouch(player, canvas, actions); } };
+if (touch) enableTouch();
+else addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') enableTouch(); }, { capture: true });
 
 let near = null;
 function nearestHouse() {

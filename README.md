@@ -65,5 +65,8 @@ two in, and **G** summons one on demand.
 - `npm run check` (`node tools/check_layout.mjs`): checks for exactly 223 houses, no overlaps,
   none in the river, and that every ramp connects its levels
 - `python3 tools/render_plan.py`: redraws `docs/plan.svg` from `town.json`
+- `npm run stamp` (`node tools/stamp.mjs`): **run before every commit that changes code or
+  `town.json`.** It writes a version hash into `index.html`, so GitHub Pages visitors never get a
+  mix of new and cached files. `npm run check` fails if you forget.
 
 ![Plan](docs/plan.png)
