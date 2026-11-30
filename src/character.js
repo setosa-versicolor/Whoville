@@ -86,7 +86,7 @@ function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null
     if (skip && skip(p, n)) continue;
     // Fur lies down along the body rather than sticking straight out.
     dir.copy(n).multiplyScalar(1 - lie).addScaledVector(down, lie);
-    dir.x += (rand() - 0.5) * 0.3; dir.z += (rand() - 0.5) * 0.3;
+    dir.x += (rand() - 0.5) * 0.45; dir.z += (rand() - 0.5) * 0.45; dir.y += (rand() - 0.5) * 0.2;
     dir.normalize();
     q.setFromUnitVectors(up, dir);
     tw.setFromAxisAngle(dir, rand() * Math.PI * 2);
@@ -228,7 +228,7 @@ export class CharacterRig {
       .map(([r, y]) => new THREE.Vector2(r, y));
     const torsoGeo = new THREE.LatheGeometry(prof, 28); torsoGeo.scale(1, 1, 0.84);
     torso.add(new THREE.Mesh(torsoGeo, skin));
-    grow(torso, torsoGeo, Math.round(2200 * furScale), { ...furOpts, len: [0.04, 0.08], lie: 0.78 });
+    grow(torso, torsoGeo, Math.round(2100 * furScale), { ...furOpts, len: [0.06, 0.115], lie: 0.64 });
 
     // Head: skull, muzzle, nose, scowl, heavy-lidded eyes, angled brows, floppy ears.
     const head = this.head = new THREE.Group(); head.position.set(0, 0.93, 0.05); torso.add(head);
@@ -255,12 +255,12 @@ export class CharacterRig {
       const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
       const ear = new THREE.Mesh(earGeo, skin);
       ear.position.set(s * 0.22, 0.36, -0.02); ear.rotation.set(-0.35, 0, -s * 1.25); head.add(ear);
-      grow(ear, earGeo, Math.round(70 * furScale), { ...furOpts, len: [0.03, 0.05], lie: 0.5 });
+      grow(ear, earGeo, Math.round(70 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.35 });
     }
     // Fur on the head, but not over the face; a long shaggy mop on top.
     const faceSkip = (p, n) => n.z > 0.35 && p.y < 0.42;
-    grow(head, skullGeo, Math.round(700 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.65, skip: faceSkip });
-    grow(head, skullGeo, Math.round(220 * furScale), { ...furOpts, len: [0.12, 0.22], lie: 0.35, skip: (p, n) => n.y < 0.7 || n.z > 0.3 });
+    grow(head, skullGeo, Math.round(700 * furScale), { ...furOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip });
+    grow(head, skullGeo, Math.round(220 * furScale), { ...furOpts, len: [0.16, 0.29], lie: 0.25, skip: (p, n) => n.y < 0.62 || n.z > 0.35 });
 
     // Scarf: a thick knitted ring around the neck, and two tails knotted at the front-left.
     const knit = knitTexture(); knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
@@ -285,10 +285,10 @@ export class CharacterRig {
       const shoulder = new THREE.Group(); shoulder.position.set(s * 0.34, 0.7, 0); torso.add(shoulder);
       const upper = capsule(0.066, 0.4, skin); shoulder.add(upper);
       const upperGeo = upper.geometry;
-      grow(shoulder, upperGeo, Math.round(330 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.75 });
+      grow(shoulder, upperGeo, Math.round(330 * furScale), { ...furOpts, len: [0.055, 0.095], lie: 0.65 });
       const elbow = new THREE.Group(); elbow.position.y = -0.48; shoulder.add(elbow);
       const fore = capsule(0.056, 0.38, skin); elbow.add(fore);
-      grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.75 });
+      grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.65 });
       const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
       for (let f = -1; f <= 1; f++) {
@@ -303,10 +303,10 @@ export class CharacterRig {
     this.legs = [-1, 1].map((s) => {
       const hip = new THREE.Group(); hip.position.set(s * 0.17, 0, 0); hips.add(hip);
       const thigh = capsule(0.085, 0.36, skin); hip.add(thigh);
-      grow(hip, thigh.geometry, Math.round(330 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.78 });
+      grow(hip, thigh.geometry, Math.round(330 * furScale), { ...furOpts, len: [0.055, 0.095], lie: 0.69 });
       const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
       const shin = capsule(0.065, 0.36, skin); knee.add(shin);
-      grow(knee, shin.geometry, Math.round(240 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.78 });
+      grow(knee, shin.geometry, Math.round(240 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.69 });
       const ankle = new THREE.Group(); ankle.position.y = -0.45; knee.add(ankle);
       const footGeo = new THREE.SphereGeometry(0.1, 14, 10); footGeo.scale(1.15, 0.6, 2.4); footGeo.translate(0, -0.02, 0.12);
       ankle.add(new THREE.Mesh(footGeo, dark));
