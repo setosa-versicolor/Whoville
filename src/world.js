@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
 import { applySnowLook } from './snow/look.js';
+import { curlyLamp, topiary } from './whimsy.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles, so they blend into the deformable snow layer.
@@ -145,6 +146,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(giantTree(L, colliders, animated));
   world.add(whoFoods(L, colliders));
   world.add(mainStreetDressing(L, colliders));
+  world.add(whimsyDressing(L, colliders));
   const bk = L.landmarks.bricklebaum;
   world.add(singleHouse('bricklebaum', 8, bk.pos[0], bk.pos[1], 0, -Math.PI / 2 + 0.3, { color: '#3f8f7a', segments: 2 }));
   colliders.push({ x: bk.pos[0], y: bk.pos[1], r: 5, zMin: -1, zMax: 20 });
@@ -293,6 +295,62 @@ function mainStreetDressing(L, colliders) {
   const m = new THREE.Matrix4();
   bulbs.forEach((b, i) => { inst.setMatrixAt(i, m.makeTranslation(b.p.x, b.p.y - 0.25, b.p.z)); inst.setColorAt(i, new THREE.Color(b.c)); });
   g.add(inst);
+  return g;
+}
+
+// Curly lamp posts and spiral topiaries along Holly Lane, and arches over Main Street.
+function whimsyDressing(L, colliders) {
+  const r = rng('whimsy-dressing');
+  const body = [], glow = [];
+  const place = (geoms, x, y, z, facing, list) => {
+    const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), facing), new THREE.Vector3(1, 1, 1));
+    for (const g of geoms) list.push(g.clone().applyMatrix4(m));
+  };
+  const lamp = curlyLamp();
+  const clearOfHouses = (x, y, d) => L.houses.every((h) => Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
+  const holly = L.streets.holly.path;
+  let side = 1;
+  for (let i = 1; i < holly.length; i++) {
+    const [x0, y0] = holly[i - 1], [x1, y1] = holly[i], len = Math.hypot(x1 - x0, y1 - y0);
+    const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty, ny = tx;
+    for (let d = 10; d < len - 6; d += 16) {
+      const px = x0 + tx * d + nx * 5.8 * side, py = y0 + ty * d + ny * 5.8 * side;
+      if (clearOfHouses(px, py, 1)) {
+        // The lamp's arm curls out over the street.
+        place(lamp.body, px, py, 0, Math.atan2(-ny * side, -nx * side), body);
+        place(lamp.glow, px, py, 0, Math.atan2(-ny * side, -nx * side), glow);
+        colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 5 });
+      }
+      const qx = x0 + tx * (d + 8) - nx * 6.6 * side, qy = y0 + ty * (d + 8) - ny * 6.6 * side;
+      if (clearOfHouses(qx, qy, 1.5)) { place(topiary(r), qx, qy, 0, r() * 6, body); colliders.push({ x: qx, y: qy, r: 0.7, zMin: -1, zMax: 3.5 }); }
+      side = -side;
+    }
+  }
+  // Arches over Main Street, each with a hanging lantern.
+  const archColors = ['#7b2d5e', '#2d6b7b'];
+  [-285, -205].forEach((ax, k) => {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16, a = Math.PI * t;
+      pts.push(V(ax + Math.sin(a * 3) * 0.4, -5.6 * Math.cos(a), 7.6 * Math.sin(a) + 0.2 * Math.sin(a * 5)));
+    }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    body.push(clean(tint(new THREE.TubeGeometry(curve, 48, 0.38, 8), archColors[k])));
+    const snowPts = pts.map((p) => p.clone().add(new THREE.Vector3(0, 0.32, 0))).slice(3, 14);
+    glow.length; // keep glow list for the lantern below
+    const snowGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snowPts), 32, 0.26, 6);
+    body.push(clean(tint(snowGeo, '#ffffff')));
+    for (const s of [-1, 1]) colliders.push({ x: ax, y: s * 5.6, r: 0.5, zMin: -1, zMax: 8 });
+    const top = curve.getPoint(0.5);
+    const chain = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4); chain.translate(top.x, top.y - 0.9, top.z);
+    body.push(clean(tint(chain, '#2d2d2d')));
+    const lantern = new THREE.SphereGeometry(0.4, 10, 8); lantern.scale(1, 1.3, 1); lantern.translate(top.x, top.y - 1.9, top.z);
+    glow.push(clean(tint(lantern, '#ffd27a')));
+  });
+  const g = new THREE.Group();
+  const bodyMesh = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
+  g.add(bodyMesh, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   return g;
 }
 

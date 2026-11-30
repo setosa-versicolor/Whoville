@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
+import { whimsyHouse } from './whimsy.js';
+
+// Streets rebuilt with the whimsical house kit (see whimsy.js).
+export const WHIMSY_STREETS = new Set(['main', 'holly']);
 
 const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }));
 
@@ -97,12 +101,12 @@ export function buildHouses(L) {
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
   L.houses.forEach((h, i) => {
-    const parts = houseParts(h.id, h.size);
+    const parts = WHIMSY_STREETS.has(h.street) ? whimsyHouse(h.id, h.size, { shop: h.street === 'main' }) : houseParts(h.id, h.size);
     // House-local +x is the door; rotate it to face the street.
     const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
     for (const g of parts.body) bodies.push(g.applyMatrix4(place));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
-    for (const g of parts.snow) snows.push(g.applyMatrix4(place));
+    for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
     h.height = parts.height;
     // Roof snow centre in three.js coords, for wind-blown plumes.
     const c = new THREE.Vector3(parts.cap.lx, 0, parts.cap.lz).applyMatrix4(place);

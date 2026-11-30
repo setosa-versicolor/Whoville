@@ -222,7 +222,9 @@ function placeHouses(L) {
         if (Math.abs(hx - L.bridge.x) < 14 && hy > L.bridge.y0 - 16 && hy < L.bridge.y1 + 16) continue; // keep the bridge ends clear
         cands.push({ x: hx, y: hy, facing: Math.atan2(-ny, -nx) });
       }
-      for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, 8.5);
+      // The whimsical streets get bigger lots: their houses sprawl, with turrets and stairs.
+      const lot = s.id === 'main' || s.id === 'holly' ? 10.5 : 8.5;
+      for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, lot);
     }
   }
   return houses;

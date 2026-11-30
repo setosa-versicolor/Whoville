@@ -54,6 +54,27 @@ two in, and **G** summons one on demand.
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 
+## Whimsical streets
+
+Main Street and Holly Lane are built with a procedural house kit (`src/whimsy.js`). It draws
+on the general style of early concept sketches for the town, without copying any one drawing:
+
+- **Bodies:** tall towers with bulging, wobbly, leaning walls, stacked in floors that each
+  have their own little overhang.
+- **Roofs:** mushroom caps with drooping brims, cones that curl over at the tip, onion domes,
+  and floppy brims that sag on one side, each with shingle bands and its own snow.
+- **Details:** bendy chimney pipes, round and arched windows in fat frames, shutters, arched
+  doors with round steps, outdoor spiral staircases, balconies, side turrets, curly finials
+  and pennants.
+- **Shops on Main Street:** striped awnings and glowing signs on curly brackets.
+- **Street dressing:** curly lamp posts and spiral topiaries on Holly Lane, and lantern-hung
+  arches over Main Street.
+
+To roll the kit out to another street, add it to `WHIMSY_STREETS` in `src/houses.js`.
+
+![Holly Lane](docs/holly-lane.png)
+![Main Street at night](docs/main-street-night.png)
+
 ## The character
 
 He's our own original creation (`src/character.js`), not a copy of any film design. He's a
