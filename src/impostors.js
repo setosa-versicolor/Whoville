@@ -56,6 +56,7 @@ void main() {
 const FS = /* glsl */ `
 uniform sampler2D uAtlas;
 uniform vec3 uLight;
+uniform float uLift;
 uniform float uBias, uHaze;
 uniform vec3 uHazeColor;
 varying vec2 vUv;
@@ -70,7 +71,7 @@ void main() {
   float lit = smoothstep(0.68, 0.9, c.a);          // lit windows
   float white = smoothstep(0.75, 0.95, min(c.r, min(c.g, c.b)));
   vec3 base = c.rgb * mix(vTint, vec3(1.0), white);
-  vec3 col = mix(base * uLight, c.rgb * 1.6, lit);
+  vec3 col = mix(base * uLight + base * uLift, c.rgb * 1.6, lit);
   col = mix(col, uHazeColor, uHaze);              // a touch of distance haze
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -184,7 +185,7 @@ export function impostorMesh(atlas, capacity) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uAtlas: { value: atlas.texture }, uViews: { value: atlas.views }, uCols: { value: atlas.cols }, uRows: { value: atlas.rows },
     uTile: { value: new THREE.Vector2(atlas.TW / atlas.size, atlas.TH / atlas.size) },
-    uLight: { value: new THREE.Color(1, 1, 1) }, uBias: { value: 0.6 }, uHaze: { value: 0.05 }, uHazeColor: { value: new THREE.Color('#cfe0f0') },
+    uLight: { value: new THREE.Color(1, 1, 1) }, uLift: { value: 0 }, uBias: { value: 0.6 }, uHaze: { value: 0.05 }, uHazeColor: { value: new THREE.Color('#cfe0f0') },
   }]);
   uniforms.uAtlas.value = atlas.texture;
   const mat = new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: FS, fog: true, side: THREE.DoubleSide });

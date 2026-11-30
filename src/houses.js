@@ -108,7 +108,7 @@ function dithered(base) {
     sh.vertexShader = 'attribute float aFade;\nvarying float vFade;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vFade = aFade;');
     sh.fragmentShader = 'varying float vFade;\n' + DITHER_GLSL + sh.fragmentShader.replace('void main() {', 'void main() {\n  if (vFade < 0.999 && vFade <= bayer4(gl_FragCoord.xy)) discard;');
   };
-  m.customProgramCacheKey = () => 'dither-' + base.type + (prev ? '-snow' : '');
+  m.customProgramCacheKey = () => 'dither-' + base.type + '-' + base.customProgramCacheKey();
   return m;
 }
 
@@ -123,6 +123,15 @@ const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h 
 export function buildHouses(L, { lite = false, renderer } = {}) {
   const VARIANTS = lite ? 2 : 4;
   const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  // At night, lift each building by its own colour (a red house stays red, a teal one teal),
+  // instead of adding one flat glow that pushes every colour toward the same brown.
+  const nightLift = { value: 0 };
+  bodyMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uNightLift = nightLift;
+    sh.fragmentShader = 'uniform float uNightLift;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uNightLift;');
+  };
+  bodyMat.customProgramCacheKey = () => 'house-body';
   const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
@@ -278,9 +287,9 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     atlas,
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards.geometry.instanceCount, total: all.length }),
     setNight(on) {
-      bodyMat.emissive.set(on ? '#3a1a0c' : '#000000');
-      lotBody.emissive.set(on ? '#3a1a0c' : '#000000');
-      cards.material.uniforms.uLight.value.set(on ? '#5a6a9a' : '#ffffff');
+      nightLift.value = on ? 0.3 : 0;
+      cards.material.uniforms.uLight.value.set(on ? '#7d8299' : '#ffffff');
+      cards.material.uniforms.uLift.value = on ? 0.3 : 0;
       cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
     },
     markStolen(i) { lights.setColorAt(i, new THREE.Color('#62d84e')); lights.instanceColor.needsUpdate = true; },
