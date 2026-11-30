@@ -1,352 +1,462 @@
 {
-  "version": "0.2",
-  "spec": "docs/layout-spec.md",
-  "units": "meters",
-  "origin": "base of giant tree; +x east, +y north, z up",
-  "total_houses": 223,
-  "heist": {
-    "darkness_hours": 7,
-    "real_minutes": 21,
-    "final_house": "cindy_lou"
+ "version": "0.3",
+ "spec": "docs/layout-spec.md",
+ "units": "meters",
+ "origin": "center of the hill's base; +x east, +y north, z up (river level = 0)",
+ "total_houses": 223,
+ "heist": {
+  "darkness_hours": 7,
+  "real_minutes": 21,
+  "final_house": "cindy_lou"
+ },
+ "street_style": {
+  "buildings_never_straight": true,
+  "palette": "warm, saturated, bright; red/pink/orange walls, snow caps"
+ },
+ "streets": [
+  {
+   "id": "base",
+   "name": "Base Ring",
+   "type": "terrace",
+   "radius": 240,
+   "z": 0,
+   "houses": 40,
+   "sides": "both",
+   "wobble": {
+    "amp": 8,
+    "freq": 5
+   },
+   "downhill_edge": "retaining wall",
+   "notes": "Open to the river on the north and east; joins Lower Town on the west"
   },
-  "streets": [
-    {
-      "id": "oak",
-      "name": "Oak Street",
-      "type": "cul-de-sac",
-      "path": [
-        [
-          0,
-          380
-        ],
-        [
-          60,
-          420
-        ],
-        [
-          90,
-          460
-        ]
-      ],
-      "houses": 6,
-      "sides": "both",
-      "canon": true,
-      "notes": "Max's first scouting tally (F3)"
-    },
-    {
-      "id": "north",
-      "name": "North Road",
-      "type": "spoke",
-      "bearing_deg_from_east": 90,
-      "path": [
-        [
-          0,
-          90
-        ],
-        [
-          0,
-          470
-        ]
-      ],
-      "houses": 5,
-      "sides": "both",
-      "notes": "Bricklebaum's house is the last before the trailhead"
-    },
-    {
-      "id": "maple",
-      "name": "Maple Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": 0,
-      "path": [
-        [
-          90,
-          0
-        ],
-        [
-          400,
-          0
-        ]
-      ],
-      "houses": 7,
-      "sides": "both"
-    },
-    {
-      "id": "spruce",
-      "name": "Spruce Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": 45,
-      "path": [
-        [
-          64,
-          64
-        ],
-        [
-          283,
-          283
-        ]
-      ],
-      "houses": 8,
-      "sides": "both"
-    },
-    {
-      "id": "holly",
-      "name": "Holly Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": 135,
-      "path": [
-        [
-          -64,
-          64
-        ],
-        [
-          -283,
-          283
-        ]
-      ],
-      "houses": 7,
-      "sides": "both",
-      "notes": "Leads on to Lookout Hill"
-    },
-    {
-      "id": "elm",
-      "name": "Elm Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": 180,
-      "path": [
-        [
-          -90,
-          0
-        ],
-        [
-          -400,
-          0
-        ]
-      ],
-      "houses": 7,
-      "sides": "both"
-    },
-    {
-      "id": "fir",
-      "name": "Fir Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": -135,
-      "path": [
-        [
-          -64,
-          -64
-        ],
-        [
-          -283,
-          -283
-        ]
-      ],
-      "houses": 8,
-      "sides": "both"
-    },
-    {
-      "id": "pine",
-      "name": "Pine Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": -90,
-      "path": [
-        [
-          0,
-          -90
-        ],
-        [
-          0,
-          -400
-        ]
-      ],
-      "houses": 7,
-      "sides": "both"
-    },
-    {
-      "id": "birch",
-      "name": "Birch Lane",
-      "type": "spoke",
-      "bearing_deg_from_east": -45,
-      "path": [
-        [
-          64,
-          -64
-        ],
-        [
-          283,
-          -283
-        ]
-      ],
-      "houses": 8,
-      "sides": "both",
-      "notes": "Leads on to Reindeer Field"
-    },
-    {
-      "id": "inner",
-      "name": "Inner Loop",
-      "type": "ring",
-      "radius": 150,
-      "wobble": {
-        "amp": 12,
-        "freq": 5
-      },
-      "houses": 32,
-      "sides": "both"
-    },
-    {
-      "id": "middle",
-      "name": "Middle Loop",
-      "type": "ring",
-      "radius": 280,
-      "wobble": {
-        "amp": 18,
-        "freq": 6
-      },
-      "houses": 56,
-      "sides": "both"
-    },
-    {
-      "id": "outer",
-      "name": "Outer Loop",
-      "type": "ring",
-      "radius": 400,
-      "wobble": {
-        "amp": 25,
-        "freq": 7
-      },
-      "houses": 72,
-      "sides": "outer"
-    }
-  ],
-  "landmarks": [
-    {
-      "id": "tree",
-      "name": "Giant Christmas tree",
-      "pos": [
-        0,
-        0,
-        0
-      ],
-      "height": 30,
-      "canon": true
-    },
-    {
-      "id": "square",
-      "name": "Town Square",
-      "pos": [
-        0,
-        0,
-        0
-      ],
-      "radius": 90,
-      "canon": true
-    },
-    {
-      "id": "grocery",
-      "name": "Who Foods Market",
-      "pos": [
-        -55,
-        60,
-        0
-      ],
-      "canon": true
-    },
-    {
-      "id": "town_hall",
-      "name": "Town Hall / Mayor's office",
-      "pos": [
-        0,
-        -70,
-        0
-      ]
-    },
-    {
-      "id": "post_office",
-      "name": "Post office",
-      "pos": [
-        60,
-        55,
-        0
-      ],
-      "canon": false
-    },
-    {
-      "id": "cindy_lou",
-      "name": "Cindy Lou's house",
-      "pos": [
-        25,
-        -150,
-        0
-      ],
-      "street": "inner",
-      "canon": true,
-      "heist_order": "last"
-    },
-    {
-      "id": "bricklebaum",
-      "name": "Bricklebaum's house",
-      "pos": [
-        0,
-        440,
-        4
-      ],
-      "street": "north",
-      "canon": true,
-      "notes": "at the bottom of Mount Crumpit (CGW)"
-    },
-    {
-      "id": "trailhead",
-      "name": "Crumpit Trailhead",
-      "pos": [
-        0,
-        470,
-        6
-      ]
-    },
-    {
-      "id": "city_entrance",
-      "name": "City entrance",
-      "pos": [
-        0,
-        -470,
-        0
-      ],
-      "canon": true,
-      "notes": "canon that it exists; position is our guess"
-    },
-    {
-      "id": "crumpit_cave",
-      "name": "Grinch's cave, Mount Crumpit",
-      "pos": [
-        0,
-        1400,
-        320
-      ],
-      "canon": true,
-      "trail_length_m": 1200
-    },
-    {
-      "id": "lookout_hill",
-      "name": "Lookout Hill",
-      "pos": [
-        -450,
-        450,
-        60
-      ]
-    },
-    {
-      "id": "reindeer_field",
-      "name": "Reindeer field",
-      "pos": [
-        520,
-        -380,
-        2
-      ],
-      "canon": true
-    }
-  ],
-  "street_style": {
-    "straight_segments_max_m": 40,
-    "buildings_never_straight": true,
-    "palette": "warm, saturated, bright"
+  {
+   "id": "t1",
+   "name": "First Terrace",
+   "type": "terrace",
+   "radius": 200,
+   "z": 15,
+   "houses": 44,
+   "sides": "both",
+   "wobble": {
+    "amp": 7,
+    "freq": 5
+   },
+   "downhill_edge": "retaining wall"
+  },
+  {
+   "id": "t2",
+   "name": "Second Terrace",
+   "type": "terrace",
+   "radius": 160,
+   "z": 30,
+   "houses": 36,
+   "sides": "both",
+   "wobble": {
+    "amp": 6,
+    "freq": 5
+   },
+   "downhill_edge": "retaining wall"
+  },
+  {
+   "id": "t3",
+   "name": "Third Terrace",
+   "type": "terrace",
+   "radius": 120,
+   "z": 45,
+   "houses": 28,
+   "sides": "both",
+   "wobble": {
+    "amp": 4,
+    "freq": 5
+   },
+   "downhill_edge": "retaining wall"
+  },
+  {
+   "id": "t4",
+   "name": "Fourth Terrace",
+   "type": "terrace",
+   "radius": 80,
+   "z": 60,
+   "houses": 18,
+   "sides": "both",
+   "wobble": {
+    "amp": 3,
+    "freq": 5
+   },
+   "downhill_edge": "retaining wall"
+  },
+  {
+   "id": "summit",
+   "name": "Summit Plaza",
+   "type": "plaza",
+   "radius": 40,
+   "z": 75,
+   "houses": 6,
+   "notes": "Clock tower and colonnade"
+  },
+  {
+   "id": "ramp",
+   "name": "The Zig-Zag",
+   "type": "ramp",
+   "legs": [
+    [
+     [
+      -120,
+      208,
+      0
+     ],
+     [
+      100,
+      173,
+      15
+     ]
+    ],
+    [
+     [
+      100,
+      173,
+      15
+     ],
+     [
+      -80,
+      139,
+      30
+     ]
+    ],
+    [
+     [
+      -80,
+      139,
+      30
+     ],
+     [
+      60,
+      104,
+      45
+     ]
+    ],
+    [
+     [
+      60,
+      104,
+      45
+     ],
+     [
+      -40,
+      69,
+      60
+     ]
+    ],
+    [
+     [
+      -40,
+      69,
+      60
+     ],
+     [
+      20,
+      35,
+      75
+     ]
+    ]
+   ],
+   "houses": 0,
+   "notes": "Main road up the north face, built on arched viaducts; switchbacks alternate direction"
+  },
+  {
+   "id": "stairs",
+   "name": "Terrace stairs",
+   "type": "stairs",
+   "houses": 0,
+   "bearings_deg": [
+    0,
+    90,
+    180,
+    270
+   ],
+   "notes": "A stair between each pair of terraces at each bearing (street still)"
+  },
+  {
+   "id": "oak",
+   "name": "Oak Street",
+   "type": "cul-de-sac",
+   "path": [
+    [
+     60,
+     232,
+     0
+    ],
+    [
+     110,
+     262,
+     0
+    ],
+    [
+     150,
+     250,
+     0
+    ]
+   ],
+   "houses": 6,
+   "sides": "both",
+   "canon": true,
+   "notes": "Max's first tally (F3); first street over the bridge, nearest Crumpit"
+  },
+  {
+   "id": "main",
+   "name": "Main Street",
+   "type": "street",
+   "path": [
+    [
+     -360,
+     0,
+     0
+    ],
+    [
+     -300,
+     8,
+     3
+    ],
+    [
+     -240,
+     0,
+     6
+    ]
+   ],
+   "houses": 9,
+   "sides": "both",
+   "notes": "Shops at street level, homes above; garlands across the street (street still)",
+   "label_dy": -10,
+   "label_at": 1
+  },
+  {
+   "id": "holly",
+   "name": "Holly Lane",
+   "type": "street",
+   "path": [
+    [
+     -420,
+     60,
+     0
+    ],
+    [
+     -470,
+     150,
+     0
+    ],
+    [
+     -380,
+     210,
+     0
+    ],
+    [
+     -250,
+     170,
+     0
+    ]
+   ],
+   "houses": 18,
+   "sides": "both"
+  },
+  {
+   "id": "fir",
+   "name": "Fir Lane",
+   "type": "street",
+   "path": [
+    [
+     -420,
+     -60,
+     0
+    ],
+    [
+     -470,
+     -150,
+     0
+    ],
+    [
+     -380,
+     -210,
+     0
+    ],
+    [
+     -250,
+     -170,
+     0
+    ]
+   ],
+   "houses": 18,
+   "sides": "both"
   }
+ ],
+ "landmarks": [
+  {
+   "id": "hill",
+   "name": "Who Hill (town hill)",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "radius": 250,
+   "height": 75,
+   "canon": true
+  },
+  {
+   "id": "clock_tower",
+   "name": "Clock tower",
+   "pos": [
+    0,
+    0,
+    75
+   ],
+   "height": 45,
+   "canon": true,
+   "notes": "Crowns the summit; whether it's Town Hall is our guess"
+  },
+  {
+   "id": "square",
+   "name": "Town Square",
+   "pos": [
+    -420,
+    0,
+    0
+   ],
+   "radius": 60,
+   "canon": true,
+   "notes": "Square is canon; placing it in Lower Town is our guess"
+  },
+  {
+   "id": "tree",
+   "name": "Giant Christmas tree",
+   "pos": [
+    -420,
+    0,
+    0
+   ],
+   "height": 30,
+   "canon": true
+  },
+  {
+   "id": "who_foods",
+   "name": "Who Foods Market",
+   "pos": [
+    -330,
+    -14,
+    2
+   ],
+   "street": "main",
+   "canon": true
+  },
+  {
+   "id": "cindy_lou",
+   "name": "Cindy Lou's house",
+   "pos": [
+    0,
+    -200,
+    15
+   ],
+   "street": "t1",
+   "heist_order": "last",
+   "notes": "Last house is canon; location is our guess"
+  },
+  {
+   "id": "bridge",
+   "name": "North Bridge (city entrance)",
+   "pos": [
+    0,
+    265,
+    0
+   ],
+   "span": [
+    [
+     0,
+     300,
+     0
+    ],
+    [
+     0,
+     245,
+     0
+    ]
+   ],
+   "canon": true,
+   "notes": "White arched bridge in the aerial still; treating it as the city entrance is our guess"
+  },
+  {
+   "id": "bricklebaum",
+   "name": "Bricklebaum's house",
+   "pos": [
+    35,
+    236,
+    0
+   ],
+   "street": "base",
+   "canon": true,
+   "notes": "Bottom of the mountain (CGW)"
+  },
+  {
+   "id": "river",
+   "name": "River",
+   "type": "arc",
+   "center": [
+    0,
+    0
+   ],
+   "radius": 290,
+   "width": 30,
+   "from_deg": -60,
+   "to_deg": 115,
+   "canon": true,
+   "notes": "Curves around the east and north base; partly frozen"
+  },
+  {
+   "id": "overlook",
+   "name": "Crumpit Overlook",
+   "pos": [
+    -80,
+    560,
+    40
+   ],
+   "canon": true,
+   "notes": "Snowy rise where the aerial still is taken from"
+  },
+  {
+   "id": "crumpit_cave",
+   "name": "Grinch's cave, Mount Crumpit",
+   "pos": [
+    0,
+    1600,
+    400
+   ],
+   "canon": true,
+   "trail": [
+    [
+     0,
+     1600,
+     400
+    ],
+    [
+     -80,
+     560,
+     40
+    ],
+    [
+     0,
+     300,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "reindeer_field",
+   "name": "Reindeer field",
+   "pos": [
+    520,
+    -120,
+    5
+   ],
+   "canon": true,
+   "notes": "Location is our guess: a forest clearing past the river"
+  }
+ ]
 }
