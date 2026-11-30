@@ -375,8 +375,11 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   chimney(out, r, { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) });
 
   // A stone foundation reaching underground, so the building sits on sloping streets.
-  const fnd = new THREE.BoxGeometry(d * 0.86, 2.8, w * 0.88); fnd.translate(0, -1.35, 0);
-  out.body.push(clean(tint(fnd, '#7f8189')));
+  for (let k = 0; k < 9; k++) {
+    const c = col('#8a8278').multiplyScalar(0.78 + ((k * 7) % 5) * 0.06);
+    const course = new THREE.BoxGeometry(d * (0.88 - k * 0.004), 0.56, w * (0.9 - k * 0.004)); course.translate(0, 0.02 - 0.28 - k * 0.56, 0);
+    out.body.push(clean(tint(course, c.getStyle())));
+  }
   const cap = { lx: mainRoof.tx, lz: mainRoof.tz, base: main.topY, top: mainRoof.top, r: mainRoof.across + 0.3 };
   return { ...out, cap, height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
 }

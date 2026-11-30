@@ -172,7 +172,11 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     lights.setMatrixAt(i, m.makeTranslation(door.x, door.y, door.z));
     lights.setColorAt(i, new THREE.Color('#ffcf6b'));
   });
-  for (const f of L.fillers ?? []) addLot(f, 'shop');
+  for (const f of L.fillers ?? []) {
+    if (!f.unique) { addLot(f, 'shop'); continue; }
+    const parts = buildLot(f.id, f, 'shop');
+    addDetached(f, parts);
+  }
 
   const group = new THREE.Group();
   const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), bodyMat);
@@ -211,26 +215,29 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   // behind and to the sides (those buildings are off-screen or at the edge anyway).
   const AHEAD = lite ? 110 : 170, AROUND = lite ? 28 : 38, HYST = 10, FADE_S = 0.45;
   const A = cards.geometry.attributes;
-  const fwd = new THREE.Vector3(), to = new THREE.Vector3();
+  const fwd = new THREE.Vector3(), to = new THREE.Vector3(), lastCam = new THREE.Vector3(1e9, 0, 0);
   for (const it of all) it.fade = 0;
   let lastT = null;
   function updateLOD(camera, time) {
     const dt = lastT === null ? 1 : Math.max(0, Math.min(0.1, time - lastT)); lastT = time;
     const camPos = camera.position;
-    camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
-    // Half the horizontal field of view, plus a margin so turning a little is already covered.
-    const halfH = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect) + 0.35;
-    const cosView = Math.cos(Math.min(Math.PI, halfH));
+    // A big jump (travel, respawn) switches instantly instead of dissolving.
+    const snap = camPos.distanceTo(lastCam) > 25; lastCam.copy(camPos);
+    camera.getWorldDirection(fwd);
+    // Half the diagonal field of view, plus a margin so turning a little is already covered.
+    const tv = Math.tan((camera.fov * Math.PI) / 360), halfD = Math.atan(tv * Math.hypot(1, camera.aspect)) + 0.3;
+    const cosView = Math.cos(Math.min(Math.PI, halfD));
     for (const p of protos.values()) p.k = 0;
     let far = 0;
     for (const it of all) {
-      to.subVectors(it.center, camPos); to.y = 0;
-      const d = to.length(), c = d > 1e-3 ? to.dot(fwd) / d : 1;
+      to.subVectors(it.center, camPos); to.y += 4;                // aim at the middle of the building
+      const d3 = to.length(), c = d3 > 1e-3 ? to.dot(fwd) / d3 : 1;
+      to.y = 0; const d = to.length();
       // Smoothly widen the detail radius toward the centre of the view.
       const t = Math.max(0, Math.min(1, (c - cosView) / (1 - cosView) * 2.2));
       const R = AROUND + (AHEAD - AROUND) * t;
       it.near = it.near ? d < R + HYST : d < R;
-      it.fade += (it.near ? 1 : -1) * (dt / FADE_S);
+      it.fade = snap ? (it.near ? 1 : 0) : it.fade + (it.near ? 1 : -1) * (dt / FADE_S);
       it.fade = Math.max(0, Math.min(1, it.fade));
       if (it.fade > 0) {
         const p = it.p, k = p.k++;

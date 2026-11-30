@@ -256,7 +256,8 @@
     ]
    ],
    "houses": 18,
-   "sides": "both"
+   "sides": "both",
+   "row": true
   }
  ],
  "landmarks": [
@@ -312,7 +313,7 @@
    "name": "Who Foods Market",
    "pos": [
     -262,
-    -15,
+    -10.5,
     0
    ],
    "street": "main",

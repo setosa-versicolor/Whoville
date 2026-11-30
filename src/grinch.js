@@ -35,6 +35,7 @@ export class Player {
     this.heading = (facingDeg * Math.PI) / 180;
     this.yaw = this.heading;
     this.snapCamera = true;
+    for (const t of this.rig.tails) t.ready = false;   // re-hang the scarf, don't drag it across town
   }
 
   bindInput() {

@@ -159,6 +159,7 @@ class ClothStrip {
   update(dt, anchors, wind, body) {
     const { cols, rows, p, o } = this;
     if (!(dt > 0)) return;                 // first frame can have dt = 0
+    if (this.ready && Math.hypot(anchors[0].x - this.p[0], anchors[0].y - this.p[1], anchors[0].z - this.p[2]) > 3) this.ready = false;
     if (!this.ready) {
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
         const i = (r * cols + c) * 3, a = anchors[c];

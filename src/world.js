@@ -3,15 +3,32 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
 import { applySnowLook } from './snow/look.js';
-import { curlyLamp, topiary, sweep, curlPoints } from './whimsy.js';
-import { inLot } from './layout.js';
+import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
+import { inLot, angDist } from './layout.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles, so they blend into the deformable snow layer.
 const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9 });
 
+// Street-lamp positions, collected by the dressing functions; warm light pools go under them.
+const LAMP_POOLS = [];
+function lampPools(L) {
+  const tex = canvasTexture(128, 128, (c, w) => {
+    const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
+    g.addColorStop(0, 'rgba(255, 214, 140, 0.85)'); g.addColorStop(0.45, 'rgba(255, 190, 110, 0.35)'); g.addColorStop(1, 'rgba(255, 170, 90, 0)');
+    c.fillStyle = g; c.fillRect(0, 0, w, w);
+  });
+  const geo = new THREE.PlaneGeometry(9, 9); geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), LAMP_POOLS.length);
+  const m = new THREE.Matrix4();
+  LAMP_POOLS.forEach(([x, y], i) => mesh.setMatrixAt(i, m.makeTranslation(x, Math.max(0, L.topSurface(x, y)) + 0.45, -y)));
+  mesh.renderOrder = 2;
+  return mesh;
+}
+
 // Everything except the 223 houses and the Grinch.
 export function buildWorld(L, { lite = false } = {}) {
+  LAMP_POOLS.length = 0;
   const world = new THREE.Group();
   const colliders = []; // {x, y, r, zMin, zMax}
   const animated = [];
@@ -86,6 +103,7 @@ export function buildWorld(L, { lite = false } = {}) {
     const gapAt = (t) => { const a = t * Math.PI * 2; return lv.zAt(a) - lo.zAt(a); };
     world.add(new THREE.Mesh(sweep(lip, (t) => 0.5 * Math.min(1, Math.max(0, gapAt(t) - 0.3) / 1.5) + 0.01, '#ffffff', { radial: 6, tubular: 240 }), SNOW));
   }
+  world.add(wallFences(L));
 
   // Zig-zag ramps: a deck on brick arches, climbing along each wall.
   const deckParts = [], wallParts = [], parapetParts = [];
@@ -163,7 +181,10 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(forest(L, rand, lite ? 2800 : 6500));
   world.add(mountains(rand));
 
-  return { world, colliders, animated };
+  // Night-only: warm pools of lamplight on the snow.
+  const nightLights = lampPools(L);
+  world.add(nightLights);
+  return { world, colliders, animated, nightLights };
 }
 
 // Quad strip from pairs of points.
@@ -240,7 +261,11 @@ function giantTree(L, colliders, animated) {
   const orn = new THREE.InstancedMesh(new THREE.SphereGeometry(0.38, 10, 8), new THREE.MeshBasicMaterial(), 160);
   const r = rng('ornaments'), m = new THREE.Matrix4();
   for (let i = 0; i < 160; i++) {
-    const t = r(), h = 5 + t * 27, rad = 11 * (1 - t * 0.85) * (0.8 + r() * 0.2), a = r() * Math.PI * 2;
+    // Sit each ornament on the surface of whichever tier is widest at its height.
+    const h = 4.5 + r() * 27.5, a = r() * Math.PI * 2;
+    let rad = 0;
+    for (const [tr, th, tb] of tiers) if (h >= tb && h <= tb + th) rad = Math.max(rad, tr * (1 - (h - tb) / th));
+    rad *= 0.93;
     orn.setMatrixAt(i, m.makeTranslation(x + Math.cos(a) * rad, h, -(y + Math.sin(a) * rad)));
     orn.setColorAt(i, new THREE.Color(colors[i % colors.length]));
   }
@@ -254,16 +279,24 @@ function giantTree(L, colliders, animated) {
 
 function whoFoods(L, colliders) {
   const [x, y] = L.landmarks.who_foods.pos;
-  const g = singleHouse('who-foods', 18, x, y, 0, Math.PI / 2, { color: '#f2994a', segments: 2 });
+  const g = new THREE.Group();
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.fillStyle = '#7a2d2a'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff3c4'; c.font = 'bold 76px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText('WHO FOODS', w / 2, h / 2 + 4);
   });
-  const s = new THREE.Mesh(new THREE.PlaneGeometry(10, 2.5), new THREE.MeshBasicMaterial({ map: sign }));
-  s.position.copy(V(x, y + 9.6, 6.5)); s.rotation.y = Math.PI;
+  // A big painted board on two posts in front of the shop, facing the street.
+  const s = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: sign, side: THREE.DoubleSide }));
+  s.position.copy(V(x, y + 4.75, 4.6)); s.rotation.y = Math.PI;
   g.add(s);
-  colliders.push({ x, y, r: 9, zMin: -1, zMax: 30 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(7.4, 2.1, 0.15), new THREE.MeshStandardMaterial({ color: '#4a2a1a' }));
+  back.position.copy(V(x, y + 4.68, 4.6)); g.add(back);
+  for (const dx of [-3.2, 3.2]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 3.6, 6), new THREE.MeshStandardMaterial({ color: '#4a2a1a' }));
+    p.position.copy(V(x + dx, y + 4.7, 1.8)); g.add(p);
+    colliders.push({ x: x + dx, y: y + 4.7, r: 0.3, zMin: -1, zMax: 6 });
+  }
+  const snowTop = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.25, 0.5), SNOW); snowTop.position.copy(V(x, y + 4.68, 5.75)); g.add(snowTop);
   return g;
 }
 
@@ -281,6 +314,7 @@ function mainStreetDressing(L, colliders) {
       const px = x, py = y + side * 5.2;
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5, 8), new THREE.MeshStandardMaterial({ color: '#2d3a2e' }));
       post.position.copy(V(px, py, 2.5)); g.add(post);
+      LAMP_POOLS.push([px, py]);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: '#fff1b8' }));
       lamp.position.copy(V(px, py, 5.2)); g.add(lamp);
       const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 6, 14), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
@@ -289,7 +323,7 @@ function mainStreetDressing(L, colliders) {
     }
     // Garland across the street with a sag.
     const pts = [];
-    for (let k = 0; k <= 16; k++) { const s = k / 16; pts.push(V(x, y - 5.2 + 10.4 * s, 6.2 - 1.4 * Math.sin(Math.PI * s))); }
+    for (let k = 0; k <= 16; k++) { const s = k / 16; pts.push(V(x, y - 5.2 + 10.4 * s, 4.9 - 1.0 * Math.sin(Math.PI * s))); }
     const curve = new THREE.CatmullRomCurve3(pts);
     const garland = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
     g.add(garland);
@@ -315,28 +349,36 @@ function whimsyDressing(L, colliders) {
   const lamp = curlyLamp();
   const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
   const clearOfHouses = (x, y, d) => lots.every((h) => !inLot(h, x, y, d)) && L.houses.every((h) => h.w || Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
-  const holly = L.streets.holly.path;
-  let side = 1;
-  for (let i = 1; i < holly.length; i++) {
-    const [x0, y0] = holly[i - 1], [x1, y1] = holly[i], len = Math.hypot(x1 - x0, y1 - y0);
-    const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty, ny = tx;
-    for (let d = 10; d < len - 6; d += 16) {
-      const px = x0 + tx * d + nx * 5.3 * side, py = y0 + ty * d + ny * 5.3 * side;
-      if (clearOfHouses(px, py, 1)) {
-        // The lamp's arm curls out over the street.
-        place(lamp.body, px, py, 0, Math.atan2(-ny * side, -nx * side), body);
-        place(lamp.glow, px, py, 0, Math.atan2(-ny * side, -nx * side), glow);
-        colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 5 });
+  const lampSpots = [];
+  for (const sid of ['holly', 'fir']) {
+    const path = L.streets[sid].path;
+    let side = 1;
+    for (let i = 1; i < path.length; i++) {
+      const [x0, y0] = path[i - 1], [x1, y1] = path[i], len = Math.hypot(x1 - x0, y1 - y0);
+      const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty, ny = tx;
+      for (let d = 10; d < len - 6; d += 16) {
+        // Lamps stand on the pavement between the street and the shop fronts (6 m out).
+        const px = x0 + tx * d + nx * 4.6 * side, py = y0 + ty * d + ny * 4.6 * side;
+        if (clearOfHouses(px, py, 0.3)) {
+          // The lamp's arm curls out over the street.
+          place(lamp.body, px, py, 0, Math.atan2(-ny * side, -nx * side), body);
+          place(lamp.glow, px, py, 0, Math.atan2(-ny * side, -nx * side), glow);
+          colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 5 });
+          lampSpots.push([px - nx * side * 1.5, py - ny * side * 1.5]);
+        }
+        // Holly Lane has potted spiral topiaries; Fir Lane has giant candy canes.
+        const qx = x0 + tx * (d + 8) - nx * 4.8 * side, qy = y0 + ty * (d + 8) - ny * 4.8 * side;
+        if (clearOfHouses(qx, qy, 0.4)) {
+          place(sid === 'holly' ? topiary(r) : candyCane(r), qx, qy, 0, sid === 'holly' ? r() * 6 : Math.atan2(ny * side, nx * side), body);
+          colliders.push({ x: qx, y: qy, r: 0.6, zMin: -1, zMax: 3.5 });
+        }
+        side = -side;
       }
-      // Potted topiaries on the pavement between lamps.
-      const qx = x0 + tx * (d + 8) - nx * 5.2 * side, qy = y0 + ty * (d + 8) - ny * 5.2 * side;
-      if (clearOfHouses(qx, qy, 0.6)) { place(topiary(r), qx, qy, 0, r() * 6, body); colliders.push({ x: qx, y: qy, r: 0.7, zMin: -1, zMax: 3.5 }); }
-      side = -side;
     }
   }
   // Arches over Main Street, each with a hanging lantern.
   const archColors = ['#7b2d5e', '#2d6b7b'];
-  [-285, -205].forEach((ax, k) => {
+  [-291, -207].forEach((ax, k) => {
     const pts = [];
     for (let i = 0; i <= 16; i++) {
       const t = i / 16, a = Math.PI * t;
@@ -359,6 +401,7 @@ function whimsyDressing(L, colliders) {
   const bodyMesh = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   g.add(bodyMesh, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  LAMP_POOLS.push(...lampSpots);
   return g;
 }
 
@@ -393,6 +436,7 @@ function buildStairs(L, colliders) {
       }
       // Railings on both edges.
       for (const side of [0, 1]) {
+        if (st.kind === 'swoop' && j === 1) continue;   // no rail across the top landing
         const s = side ? 1 : -1, nx = -Math.sin(heading) * s * (hw - 0.1), ny = Math.cos(heading) * s * (hw - 0.1);
         if (st.kind === 'spiral' && side === 0 && j > 1 && j < P.length - 2) continue;   // inner edge hugs the column
         rails[side].push(V(mx + nx, my + ny, zTread + 1.0));
@@ -430,7 +474,7 @@ function buildStairs(L, colliders) {
       // Lanterns at the top and bottom of a swoop stair.
       const t = P[0], b = P.at(-1);
       putLamp(t[0] - Math.sin(Math.atan2(t[1], t[0])) * 1.6, t[1] + Math.cos(Math.atan2(t[1], t[0])) * 1.6, t[2], Math.atan2(t[1], t[0]) + Math.PI);
-      putLamp(b[0] + Math.cos(Math.atan2(b[1], b[0])) * 1.4, b[1] + Math.sin(Math.atan2(b[1], b[0])) * 1.4, b[2], Math.atan2(b[1], b[0]));
+      putLamp(b[0] + Math.cos(Math.atan2(b[1], b[0])) * 2.7, b[1] + Math.sin(Math.atan2(b[1], b[0])) * 2.7, b[2], Math.atan2(b[1], b[0]));
     }
   }
   const g = new THREE.Group();
@@ -440,6 +484,48 @@ function buildStairs(L, colliders) {
   return g;
 }
 const pick = (r, a) => a[Math.floor(r() * a.length)];
+
+// A low iron fence along the top of each retaining wall where the drop is real, open at
+// stair tops and Zig-Zag arrivals, with a lantern on every eighth post.
+function wallFences(L) {
+  const body = [], glow = [];
+  const IRON = '#2d2d2d';
+  const gaps = [];   // [level id, angle, half-width in metres] where the fence must stay open
+  for (const st of L.stairPaths) {
+    const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0];
+    gaps.push([st.hi, Math.atan2(top[1], top[0]), 4.5]);
+  }
+  for (const rp of L.ramps) gaps.push([rp.hi.id, rp.a1, 9]);
+  for (let i = 1; i < L.levels.length; i++) {
+    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer - 0.35;
+    const step = 2.4 / rb;
+    let prev = null, n = 0;
+    for (let a = -Math.PI; a < Math.PI; a += step) {
+      const open = lv.zAt(a) - lo.zAt(a) < 1.4 || gaps.some(([id, ga, hw]) => id === lv.id && angDist(a, ga) < hw / rb);
+      if (open) { prev = null; continue; }
+      const z = lv.zAt(a), x = rb * Math.cos(a), y = rb * Math.sin(a);
+      const post = new THREE.CylinderGeometry(0.06, 0.08, 1.0, 5); post.translate(x, z + 0.5, -y);
+      body.push(clean(tint(post, IRON)));
+      if (prev) {
+        for (const h of [0.45, 0.95]) {
+          const rail = sweep([V(prev[0], prev[1], prev[2] + h), V(x, y, z + h)], 0.035, IRON, { radial: 4, tubular: 1 });
+          body.push(rail);
+        }
+      }
+      if (n++ % 8 === 0) {
+        const lan = new THREE.SphereGeometry(0.17, 8, 6); lan.scale(1, 1.3, 1); lan.translate(x, z + 1.22, -y);
+        glow.push(clean(tint(lan, '#ffd27a')));
+        const cap = new THREE.ConeGeometry(0.2, 0.22, 6); cap.translate(x, z + 1.5, -y);
+        body.push(clean(tint(cap, IRON)));
+      }
+      prev = [x, y, z];
+    }
+  }
+  const g = new THREE.Group();
+  if (body.length) g.add(new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })));
+  if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  return g;
+}
 
 function caveMouth(L) {
   const [x, y, z] = L.cave.pos;

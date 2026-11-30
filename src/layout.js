@@ -283,10 +283,13 @@ function placeHouses(L) {
   const blocked = (hx, hy, s, pad = 0) =>
     avoid.some((l) => Math.hypot(hx - l.pos[0], hy - l.pos[1]) < 14 + pad) ||
     Math.hypot(hx - L.square.pos[0], hy - L.square.pos[1]) < L.square.radius + 6 + pad ||
-    (Math.hypot(hx, hy) < L.hillRadius + 4 + pad && s.id !== 'main') ||
+    Math.hypot(hx, hy) < L.hillRadius + 4 + pad ||
     L.inRiver(hx, hy) ||
     (Math.abs(hx - L.bridge.x) < 14 && hy > L.bridge.y0 - 16 && hy < L.bridge.y1 + 16);
   L.fillers = [];
+  // Who Foods: one wide, unique shop building facing Main Street (not a prototype instance).
+  const wf = L.landmarks.who_foods;
+  if (wf) L.fillers.push({ id: 'who-foods', street: 'main', kind: 'shop', unique: true, sign: 'WHO FOODS', x: wf.pos[0], y: wf.pos[1], z: 0, facing: Math.PI / 2, w: 14, d: 9, size: 14 });
   for (const s of L.town.streets.filter((s) => s.type === 'street' || s.type === 'cul-de-sac')) {
     const poly = s.path.map((p) => [p[0], p[1]]);
     const total = polyLength(poly);
@@ -394,7 +397,9 @@ function swoopStair(lo, hi, rb, a, rnd, ok, preferDir) {
 // A corkscrew of steps round a stone column, with a little bridge back to the upper street.
 function spiralStair(lo, hi, rb, a, rnd) {
   const cr = rb + 3.4, cx = cr * Math.cos(a), cy = cr * Math.sin(a);
-  const zBot = lo.zAt(a), zTop = hi.zAt(a), rise = zTop - zBot, pitch = 4.2, turns = rise / pitch;
+  const zBot = lo.zAt(a), zTop = hi.zAt(a), rise = zTop - zBot;
+  // Exit faces the hill (a + pi); a half-integer number of turns puts the entry on the street side (a).
+  const turns = Math.max(0.5, Math.floor(rise / 3.8 - 0.5) + 0.5);
   const dir = rnd() < 0.5 ? 1 : -1, R = 1.7;
   const phiEnd = a + Math.PI, phi0 = phiEnd - dir * turns * Math.PI * 2;
   const n = Math.ceil((turns * Math.PI * 2 * R) / 0.35), pts = [];

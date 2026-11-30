@@ -55,11 +55,14 @@ function applyMode() {
   renderer.toneMappingExposure = m.exposure;
   player?.rig.setNight(mode === 'night');
   houses?.setNight(mode === 'night');
+  if (window.__nightLights) window.__nightLights.visible = mode === 'night';
 }
 applyMode();
 
 // ---------- world ----------
-const { world, colliders, animated } = buildWorld(L, { lite });
+const { world, colliders, animated, nightLights } = buildWorld(L, { lite });
+nightLights.visible = mode === 'night';
+window.__nightLights = nightLights;
 houses = buildHouses(L, { lite, renderer });
 scene.add(world, houses.group);
 

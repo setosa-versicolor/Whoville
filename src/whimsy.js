@@ -77,3 +77,21 @@ export function topiary(r) {
   out.push(sweep(pts, (t) => 0.32 * (1 - t) + 0.08, '#2f7d46', { radial: 8, tubular: 80 }));
   return out;
 }
+
+// A giant striped candy cane (Fir Lane): a J-shaped tube in alternating red and white bands.
+export function candyCane(r) {
+  const out = [];
+  const pts = [];
+  for (let i = 0; i <= 10; i++) pts.push(new THREE.Vector3(0, i * 0.3, 0));
+  for (let i = 1; i <= 10; i++) { const a = (i / 10) * Math.PI; pts.push(new THREE.Vector3(0.45 - Math.cos(a) * 0.45, 3 + Math.sin(a) * 0.45, 0)); }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const bands = 18;
+  for (let k = 0; k < bands; k++) {
+    const seg = [];
+    for (let j = 0; j <= 4; j++) seg.push(curve.getPoint(Math.min(1, (k + j / 4) / bands)));
+    out.push(sweep(seg, 0.13, k % 2 ? '#fff6ea' : '#d62828', { radial: 8, tubular: 4 }));
+  }
+  const snow = new THREE.SphereGeometry(0.2, 8, 6); snow.scale(1.4, 0.6, 1.2); snow.translate(0.2, 3.5, 0);
+  out.push(clean(tint(snow, '#ffffff')));
+  return out;
+}
