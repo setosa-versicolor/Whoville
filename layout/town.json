@@ -433,9 +433,9 @@
    "id": "cable_car",
    "name": "Cable car",
    "from": [
-    50,
-    0,
-    64
+    11,
+    -3,
+    92
    ],
    "to": [
     820,
@@ -443,7 +443,7 @@
     140
    ],
    "canon": true,
-   "notes": "Far end is our guess"
+   "notes": "Station on the clock tower's roof (drum top, z = summit 80 + 12); far end is our guess"
   }
  ],
  "terraces": {

@@ -1,6 +1,6 @@
 // Sanity checks for the layout: node tools/check_layout.mjs
 import { readFileSync } from 'node:fs';
-import { buildLayout, lotsOverlap } from '../src/layout.js';
+import { buildLayout, lotsOverlap, inLot } from '../src/layout.js';
 
 const town = JSON.parse(readFileSync(new URL('../layout/town.json', import.meta.url)));
 const L = buildLayout(town);
@@ -52,6 +52,16 @@ for (let i = 0; i < L.stairPaths.length; i++) for (let j = i + 1; j < L.stairPat
   const A = L.stairPaths[i], B = L.stairPaths[j];
   const near = A.pts.some((p) => B.pts.some((q) => Math.abs(p[2] - q[2]) < 5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 5));
   check(!near, `stairs collide: ${A.kind} ${A.lo}-${A.hi} and ${B.kind} ${B.lo}-${B.hi}`);
+}
+// No building may stand on a staircase or the Zig-Zag (walkways must stay open).
+{
+  const allLots = [...L.houses.filter((h) => h.w), ...L.fillers];
+  const blocks = (x, y, z, pad) => allLots.find((b) => Math.abs(b.x - x) < 12 && Math.abs(b.y - y) < 12 && z > b.z - 3 && z < b.z + 14 && inLot(b, x, y, pad));
+  for (const st of L.stairPaths) for (const p of st.pts) { const b = blocks(p[0], p[1], p[2], st.w / 2); if (b) { check(false, `${b.id} blocks the ${st.kind} stair ${st.lo}-${st.hi}`); break; } }
+  for (const rp of L.ramps) for (let t = 0; t <= 1; t += 0.01) {
+    const a = rp.a0 + (rp.a1 - rp.a0) * t, b = blocks(rp.r * Math.cos(a), rp.r * Math.sin(a), rp.z0 + (rp.z1 - rp.z0) * t, rp.width / 2);
+    if (b) { check(false, `${b.id} blocks the Zig-Zag ${rp.lo.id}-${rp.hi.id}`); break; }
+  }
 }
 console.log(`stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral), merges: ${L.merges.length}`);
 // Row streets: no two lots (homes or shops) may overlap.

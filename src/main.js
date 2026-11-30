@@ -120,6 +120,8 @@ const SPOTS = {
   Digit3: [L.square.pos[0] + 30, L.square.pos[1] - 30, 135],
   Digit4: [0, -26, 90],
 };
+// Test-only free camera: &cam=x,y,z&look=x,y,z in world coords (x east, y north, z up).
+const freeCam = params.has('cam') ? [params.get('cam'), params.get('look') ?? '0,0,0'].map((v) => { const [x, y, z] = v.split(',').map(Number); return V(x, y, z); }) : null;
 const start = SPOTS['Digit' + (params.get('spot') ?? '1')] ?? SPOTS.Digit1;
 player.spawn(...start);
 applyMode();
@@ -262,6 +264,7 @@ function frame() {
   t += dt; clock += dt;
   wind.update(dt);
   player.update(dt);
+  if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   houses.updateLOD(camera, t);
   roofTimer -= dt;
   if (roofTimer <= 0) {

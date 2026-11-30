@@ -343,7 +343,8 @@ function placeHouses(L) {
           const ok = (() => {
             if (lv.mergeAt(mid) > 0.3) return false;
             if (L.nearStair(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
-            if (side < 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(mid, rp.a0 - 8 / rc, rp.a1 + 8 / rc))) return false;
+            // Keep the whole Zig-Zag leg clear, plus a margin at both ends (legs run either way round).
+            if (side < 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(mid, Math.min(rp.a0, rp.a1) - (w / 2 + 8) / rc, Math.max(rp.a0, rp.a1) + (w / 2 + 8) / rc))) return false;
             if (side > 0 && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(mid, rp.a1) < 10 / rc)) return false;
             if (lv.id === 'base' && side > 0 && (angDist(mid, Math.PI / 2) < 14 / rc || angDist(mid, Math.PI) < 12 / rc)) return false;
             if (L.inRiver(lot.x, lot.y)) return false;

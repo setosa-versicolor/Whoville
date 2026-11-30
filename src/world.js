@@ -457,9 +457,18 @@ function cableCar(L, animated) {
   const g = new THREE.Group();
   const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2, cc.to[2], 8), new THREE.MeshStandardMaterial({ color: '#7a2d2a' }));
   tower.position.set(b.x, b.y - cc.to[2] / 2, b.z); g.add(tower);
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.2, 14, 8), new THREE.MeshStandardMaterial({ color: '#7a2d2a' }));
-  post.position.set(a.x, a.y + 7, a.z); g.add(post);
-  const a2 = a.clone().add(new THREE.Vector3(0, 14, 0));
+  // Rooftop station on the clock tower: a little wheelhouse with a snowy cap and a pulley.
+  const red = new THREE.MeshStandardMaterial({ color: '#7a2d2a' });
+  const house = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 3.2, 10), new THREE.MeshStandardMaterial({ color: '#d9a441' }));
+  house.position.set(a.x, a.y + 1.6, a.z); house.castShadow = true; g.add(house);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(2.9, 2.2, 10), red); cap.position.set(a.x, a.y + 4.3, a.z); g.add(cap);
+  const capSnow = new THREE.Mesh(new THREE.SphereGeometry(2.4, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.5), SNOW);
+  capSnow.scale.set(1, 0.45, 1); capSnow.position.set(a.x, a.y + 3.4, a.z); g.add(capSnow);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 4.5, 8), red);
+  post.position.set(a.x + 1.5, a.y + 5.2, a.z); g.add(post);
+  const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.14, 6, 16), new THREE.MeshStandardMaterial({ color: '#2d2d2d' }));
+  wheel.position.set(a.x + 1.5, a.y + 7.4, a.z); wheel.rotation.y = Math.atan2(-(b.z - a.z), b.x - a.x); g.add(wheel);
+  const a2 = a.clone().add(new THREE.Vector3(1.5, 7.4, 0));
   const sag = a2.clone().lerp(b, 0.5).add(new THREE.Vector3(0, -18, 0));
   const curve = new THREE.QuadraticBezierCurve3(a2, sag, b);
   g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 0.12, 4), new THREE.MeshBasicMaterial({ color: '#333' })));
