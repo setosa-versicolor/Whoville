@@ -97,8 +97,16 @@ export function buildLayout(town) {
     return Math.hypot(x - riverSpec.r * Math.cos(a), y - riverSpec.r * Math.sin(a));
   };
   L.inRiver = (x, y) => L.riverDist(x, y) < riverSpec.half;
+  // The river is frozen: its ice is walkable (and slippery) at ICE_Z.
+  L.ICE_Z = -0.7;
+  L.onIce = (x, y) => L.inRiver(x, y) && !L.onBridge(x, y);
   // Smooth banks: 0 on dry land, sloping down to -2.5 m at the water's edge.
-  L.bankZ = (d) => { const t = Math.max(0, Math.min(1, (riverSpec.half + 5 - d) / 6)); return -2.5 * t * t * (3 - 2 * t); };
+  // The banks slope down to meet the ice flush at the river's edge (riverbed under the ice).
+  L.bankZ = (d) => {
+    if (d < riverSpec.half) return -2.5;
+    const t = Math.max(0, Math.min(1, (riverSpec.half + 5 - d) / 5));
+    return -0.7 * t * t * (3 - 2 * t);
+  };
   L.onBridge = (x, y) => Math.abs(x - bridgeSpec.x) < bridgeSpec.half && y > bridgeSpec.y0 && y < bridgeSpec.y1;
 
   // Smooth land outside the hill: the Overlook mound and Mount Crumpit.
@@ -138,6 +146,7 @@ export function buildLayout(town) {
     }
     stairHeights(x, y, (z) => out.push(z));
     if (L.onBalcony(x, y)) out.push(balc.z);
+    if (L.onIce(x, y)) out.push(L.ICE_Z);
     if (L.onBridge(x, y)) out.push(0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
     return out;
   };
@@ -216,6 +225,7 @@ export function buildLayout(town) {
       if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
     }
     if (L.onBridge(x, y)) best = Math.max(best, 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
+    else if (L.onIce(x, y)) best = Math.max(best, L.ICE_Z);
     return best;
   };
 

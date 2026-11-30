@@ -393,7 +393,7 @@ export class CharacterRig {
   setNight(on) { for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000'); }
 
   // phase: stride phase; speed01: 0 idle .. 1 full run
-  animate(dt, { phase, moving, run, onGround }) {
+  animate(dt, { phase, moving, run, onGround, slide = 0 }) {
     this.t += dt;
     this.uniforms.uSnow.value = this.snow;
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
@@ -418,6 +418,26 @@ export class CharacterRig {
     this.hips.position.y = 0.96 + (moving ? Math.abs(s) * 0.05 * amp - 0.02 * amp : Math.sin(this.t * 1.6) * 0.008);
     this.head.rotation.x = moving ? -0.06 : Math.sin(this.t * 0.7) * 0.04;
     this.head.rotation.y = moving ? 0 : Math.sin(this.t * 0.31) * 0.25;
+    // Sliding: lean back, arms out for balance, one foot braced forward, wobbling.
+    this.slideAmt = (this.slideAmt ?? 0) + (slide - (this.slideAmt ?? 0)) * Math.min(1, dt * 10);
+    const sa = this.slideAmt;
+    if (sa > 0.01) {
+      const wob = Math.sin(this.t * 9) * 0.12 * sa;
+      this.torso.rotation.x = this.torso.rotation.x * (1 - sa) + (-0.28 + wob) * sa;
+      this.torso.rotation.z = this.torso.rotation.z * (1 - sa) + Math.sin(this.t * 6.5) * 0.1 * sa;
+      for (const arm of this.arms) {
+        arm.shoulder.rotation.z = arm.shoulder.rotation.z * (1 - sa) + arm.side * (1.25 + Math.sin(this.t * 8 + arm.side) * 0.25) * sa;
+        arm.shoulder.rotation.x = arm.shoulder.rotation.x * (1 - sa) + -0.3 * sa;
+        arm.elbow.rotation.x = arm.elbow.rotation.x * (1 - sa) + -0.2 * sa;
+      }
+      for (const leg of this.legs) {
+        const fwd = leg.side > 0 ? -0.55 : 0.25;
+        leg.hip.rotation.x = leg.hip.rotation.x * (1 - sa) + fwd * sa;
+        leg.knee.rotation.x = leg.knee.rotation.x * (1 - sa) + (leg.side > 0 ? 0.15 : 0.45) * sa;
+        leg.ankle.rotation.x = leg.ankle.rotation.x * (1 - sa) + (-(fwd + (leg.side > 0 ? 0.15 : 0.45)) * 0.8) * sa;
+      }
+      this.hips.position.y -= 0.08 * sa;
+    }
     // A dog-like shake to throw off the snow.
     if (this.shakeT > 0) {
       const k = this.shakeT / 0.7, w = Math.sin(this.t * 38) * k;

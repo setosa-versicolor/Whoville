@@ -40,6 +40,10 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   his face and slides through the snow (leaving a body-shaped furrow) with floppy,
   spring-driven limbs, lies there a moment, then gets up caked in snow. Every sack on his back
   goes flying and lands somewhere in the snow; walk over them to pick them up.
+- **Momentum:** he keeps his speed through the air, skids on landing (a spray and skid marks
+  in snow, a short furrow in deep powder), and the frozen river is walkable, slippery ice: slow
+  to get going, slow to stop, and a running jump onto it sends him a long way. Sliding wobbles
+  a pile of sacks, and tumbles keep their momentum.
 - **The sled:** it waits at the bottom of the Crumpit trail by the bridge. Walk up to it and
   the sacks on your back fly in and are safe for good; the heap of presents in the sled grows.
   Travel is off while you carry sacks. The minimap shows the sled (red) and dropped sacks

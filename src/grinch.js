@@ -23,6 +23,7 @@ export class Player {
     this.onMove = null;   // (x, y, z, heading, dist) every frame he moves
     this.lastSin = 0;
     this.load = 0; this.maxLoad = 20; this.balance = 0; this.tumble = null;
+    this.hv = { x: 0, y: 0 }; this.skidT = 0; this.sliding = false;
     this.stick = { x: 0, y: 0 };   // analog input from the touch thumbstick (y = forward)
     this.touchMode = false;          // camera swings behind him as he walks
     this.lastLook = 0; this.jumpQueued = false;
@@ -32,7 +33,7 @@ export class Player {
   spawn(x, y, facingDeg) {
     const s = this.L.surfaces(x, y);
     this.pos = { x, y, z: Math.max(...s) };
-    this.vz = 0;
+    this.vz = 0; if (this.hv) { this.hv.x = this.hv.y = 0; }
     this.heading = (facingDeg * Math.PI) / 180;
     this.yaw = this.heading;
     this.snapCamera = true;
@@ -71,7 +72,6 @@ export class Player {
   // Can the Grinch stand at (x, y) when his feet are at height z?
   groundAt(x, y, z) {
     const L = this.L;
-    if (L.inRiver(x, y) && !L.onBridge(x, y)) return null;
     const ok = L.surfaces(x, y).filter((h) => h <= z + 1.1);
     if (!ok.length) return null;          // a wall in the way
     const g = Math.max(...ok);
@@ -112,20 +112,45 @@ export class Player {
     const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.1) / 0.24))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
-    let moving = false;
+    // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
+    // that depends on the surface. Snow grips well, ice barely; in the air there's only a
+    // little control, and for a moment after landing the grip is weak, so he skids.
+    const onIce = this.onGround && this.L.onIce(this.pos.x, this.pos.y);
+    let tx = 0, ty = 0;
     if (fwd || strafe) {
-      // Camera yaw: the direction the camera looks, in world angle.
       const dir = Math.atan2(fwd * Math.sin(this.yaw) - strafe * Math.cos(this.yaw), fwd * Math.cos(this.yaw) + strafe * Math.sin(this.yaw));
-      const step = speed * dt;
-      const nx = this.pos.x + Math.cos(dir) * step, ny = this.pos.y + Math.sin(dir) * step;
-      // Try the full move, then slide along each axis.
-      for (const [tx, ty] of [[nx, ny], [nx, this.pos.y], [this.pos.x, ny]]) {
-        const gNext = this.groundAt(tx, ty, this.pos.z);
-        // Ledge guard: walking won't take you off a big drop; jumping will.
-        if (gNext !== null && !(this.onGround && gNext < this.pos.z - 2.5)) { this.pos.x = tx; this.pos.y = ty; moving = true; break; }
-      }
+      tx = Math.cos(dir) * speed; ty = Math.sin(dir) * speed;
       let d = dir - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.heading += d * Math.min(1, dt * 12);
+      this.heading += d * Math.min(1, dt * (onIce ? 5 : 12));
+    }
+    this.skidT = Math.max(0, (this.skidT ?? 0) - dt);
+    let grip = !this.onGround ? 0.8 : onIce ? 1.3 : 12 - Math.min(5, depth * 14);
+    if (this.onGround && this.skidT > 0) grip *= onIce ? 0.35 : 0.16;
+    const kGrip = 1 - Math.exp(-grip * dt);
+    this.hv.x += (tx - this.hv.x) * kGrip;
+    this.hv.y += (ty - this.hv.y) * kGrip;
+    let moving = false;
+    const hsp = Math.hypot(this.hv.x, this.hv.y);
+    if (hsp > 0.02) {
+      const nx = this.pos.x + this.hv.x * dt, ny = this.pos.y + this.hv.y * dt;
+      // Try the full move, then slide along each axis (dropping the blocked component).
+      let done = false;
+      for (const [mx, my, kx, ky] of [[nx, ny, 1, 1], [nx, this.pos.y, 1, 0], [this.pos.x, ny, 0, 1]]) {
+        const gNext = this.groundAt(mx, my, this.pos.z);
+        // Ledge guard: walking won't take you off a big drop; jumping will.
+        if (gNext !== null && !(this.onGround && gNext < this.pos.z - 2.5)) {
+          this.pos.x = mx; this.pos.y = my; this.hv.x *= kx; this.hv.y *= ky; done = true; break;
+        }
+      }
+      if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; }
+      moving = done && (fwd !== 0 || strafe !== 0);
+    }
+    // Sliding: carried along faster than his feet are going (after a landing, or on ice).
+    const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
+    this.sliding = sliding;
+    if (sliding) {
+      this.slideDist = (this.slideDist ?? 0) + hsp * dt;
+      if (this.slideDist > 0.3) { this.slideDist = 0; this.onSlide?.(this.pos.x, this.pos.y, this.pos.z, Math.atan2(this.hv.y, this.hv.x), hsp, onIce); }
     }
     // Vertical: gravity toward the highest surface underfoot.
     const g = Math.max(-5, ...this.L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
@@ -142,6 +167,7 @@ export class Player {
     if (this.pos.z <= g) {
       this.pos.z = g; this.vz = 0; this.onGround = true;
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
+      if (!wasOnGround) { const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y); this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035); }
       // Falling too fast always knocks him over; with sacks on, even a modest drop does.
       if (!wasOnGround && (vzBefore < -11 || (this.load > 0 && vzBefore < -8.5))) hardLanding = true;
     }
@@ -152,7 +178,7 @@ export class Player {
     const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
     if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
     const sinNow = Math.sin(this.phase + (moving ? dt * (run ? 11 : 7.5) : 0));
-    if (moving && this.onGround && Math.sign(sinNow) !== Math.sign(this.lastSin) && this.lastSin !== 0) {
+    if (moving && !this.sliding && this.onGround && Math.sign(sinNow) !== Math.sign(this.lastSin) && this.lastSin !== 0) {
       const side = sinNow > 0 ? 1 : -1;
       const lx = -Math.sin(this.heading) * 0.24 * side, ly = Math.cos(this.heading) * 0.24 * side;
       this.onStep?.(this.pos.x + lx + Math.cos(this.heading) * 0.2, this.pos.y + ly + Math.sin(this.heading) * 0.2, this.pos.z, this.heading, side, run);
@@ -164,7 +190,7 @@ export class Player {
     // His feet sink to the bottom of his own footprints.
     this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + depth * 0.15));
     this.model.rotation.y = this.heading + Math.PI / 2;
-    this.phase += moving ? dt * (run ? 11 : 7.5) : 0;
+    this.phase += moving && !this.sliding ? dt * (run ? 11 : 7.5) * Math.min(1.2, Math.max(0.3, hsp / (run ? 14 : 6))) : 0;
     // Snow settles on him while he stands still; when he sets off, he shakes it off.
     const snowfall = this.wind?.snowfall ?? 0.5;
     if (!moving) this.rig.snow = Math.min(1, this.rig.snow + dt * (0.01 + 0.05 * snowfall));
@@ -173,8 +199,8 @@ export class Player {
     else if (moving) this.rig.snow = Math.max(0, this.rig.snow - dt * 0.05);
     this.breathT = (this.breathT ?? 1) - dt;
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
-    this.rig.animate(dt, { phase: this.phase, moving, run, onGround: this.onGround });
-    if (dt > 0) this.vel.set((this.pos.x - x0) / dt, this.vz, -(this.pos.y - y0) / dt);
+    this.rig.animate(dt, { phase: this.phase, moving: moving && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0 });
+    this.vel.set(this.hv.x, this.vz, -this.hv.y);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
 
     // Balance: carrying sacks makes him wobbly. Running, sharp turns, deep snow and rushing
@@ -186,6 +212,8 @@ export class Player {
     if (this.load > 0) {
       let gain = (moving && run ? 0.55 : moving ? 0.1 : 0) + Math.min(4, turnRate) * 0.07;
       if (moving && depth > 0.25) gain += 0.12;
+      if (onIce && hsp > 1) gain += 0.3;
+      if (this.sliding) gain += 0.35;
       if (moving && this.L.onStair(this.pos.x, this.pos.y)) gain += run ? 0.4 : 0.15;
       gain *= 0.25 + 0.11 * this.load;
       const recover = !moving ? 0.5 : run ? 0 : 0.2;
@@ -203,9 +231,9 @@ export class Player {
 
   stumble(reason) {
     if (this.tumble) return;
-    const sp = Math.hypot(this.vel.x, this.vel.z);
-    const v = Math.max(3.5, sp * 0.85);
-    this.tumble = { phase: 'slide', t: 0, vx: Math.cos(this.heading) * v, vy: Math.sin(this.heading) * v, pitch: 0, pitchV: 6 + sp * 0.35, roll: 0, rollV: (Math.random() - 0.5) * 7, landed: false, furrow: 0, reason };
+    const sp = Math.hypot(this.hv.x, this.hv.y);
+    const v = Math.max(3.5, sp * 0.9), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
+    this.tumble = { phase: 'slide', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v, pitch: 0, pitchV: 6 + sp * 0.35, roll: 0, rollV: (Math.random() - 0.5) * 7, landed: false, furrow: 0, reason };
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
     this.load = 0; this.rig.setSacks(0); this.balance = 0;
     this.rig.flop(0, 'limp');
@@ -218,7 +246,7 @@ export class Player {
     if (T.phase === 'slide') {
       // Slide on his front, slowed by the snow (deep powder grabs harder).
       const depth = L.snowDepthAt(this.pos.x, this.pos.y);
-      const f = Math.exp(-dt * (1.8 + depth * 6));
+      const f = Math.exp(-dt * (L.onIce(this.pos.x, this.pos.y) ? 0.45 : 1.8 + depth * 6));
       T.vx *= f; T.vy *= f;
       const nx = this.pos.x + T.vx * dt, ny = this.pos.y + T.vy * dt;
       const g = this.groundAt(nx, ny, this.pos.z);
@@ -243,7 +271,7 @@ export class Player {
       const u = Math.min(1, T.t / 0.9), e = u * u * (3 - 2 * u);
       T.pitch = T.pitch0 * (1 - e); T.roll *= 1 - Math.min(1, dt * 6);
       this.rig.flop(dt, 'stand');
-      if (u >= 1) { this.tumble = null; this.rig.endFlop(); this.rig.shakeT = 0; this.vz = 0; this.onGetUp?.(); }
+      if (u >= 1) { this.hv.x = this.hv.y = 0; this.tumble = null; this.rig.endFlop(); this.rig.shakeT = 0; this.vz = 0; this.onGetUp?.(); }
     }
     const g = Math.max(-5, ...L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
     this.pos.z = g; this.vz = 0; this.onGround = true;

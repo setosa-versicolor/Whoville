@@ -120,6 +120,14 @@ player.onLand = (x, y, z, impact) => {
   puffs.burst(x, -y, z + d * 0.6, Math.round(20 + 40 * s), 0.6 + s);
 };
 let nearRoofs = [], nearTrees = [], nearWalls = [], roofTimer = 0;
+// Skidding: a spray of snow (or ice crystals) and skid marks behind his feet.
+player.onSlide = (x, y, z, dir, speed, ice) => {
+  if (!ice) {
+    const d = L.snowDepthAt(x, y);
+    if (d > 0) trail.stamp(x, -y, dir, 0.9, 0.55, 0.75, 0.45 + d);
+    puffs.kick(x, -y, z + d * 0.5, dir, true, Math.round(4 + speed * 0.8));
+  } else if (Math.random() < 0.5) puffs.kick(x, -y, z + 0.05, dir, false, 3);
+};
 player.onShake = (x, y, z, amount) => puffs.shakeOff(x, -y, z, amount);
 player.onBreath = (mouth, heading) => puffs.breath(mouth, heading, mode === 'night');
 const SPOTS = {
@@ -204,6 +212,7 @@ function whereAmI() {
   const r = Math.hypot(x, y);
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
   if (L.onBalcony(x, y)) return 'Summit balcony';
+  if (L.onIce(x, y)) return player.sliding ? 'Frozen river · wheee!' : 'Frozen river';
   if (L.onBridge(x, y)) return 'North Bridge';
   const lv = L.levelAt(r);
   if (lv) {
