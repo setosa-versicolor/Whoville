@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
+import { buildAtlas, impostorMesh } from './impostors.js';
 
 // Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
 
@@ -95,47 +96,139 @@ function houseParts(seed, size, extra = {}) {
 }
 
 // All 223 houses as two merged meshes (bodies + glowing windows) plus porch lights.
-export function buildHouses(L) {
+// Lot buildings (on row streets and terraces) are drawn as instances of a library of
+// prototypes: distinct designs from the building-block kit, in a range of lot sizes. Each lot
+// uses the closest-sized prototype, stretched a little to fit and given a slight colour shift.
+// Hundreds of buildings then cost about as much memory as the prototypes themselves.
+const W_CLASSES = [6, 7, 8, 9], D_CLASSES = [5.6, 6.4, 7.4, 8.6];
+const nearest = (arr, v) => arr.reduce((p, c) => (Math.abs(c - v) < Math.abs(p - v) ? c : p));
+const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
+
+export function buildHouses(L, { lite = false, renderer } = {}) {
+  const VARIANTS = lite ? 2 : 4;
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
-  // Homes (pilferable) and shops (fillers on row streets) share the same pipeline.
-  const add = (h, parts) => {
-    // Building-local +x is the front; rotate it to face the street.
-    const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
+  const placeOf = (h) => new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
+  const setCap = (h, cap, mtx, sc = 1) => {
+    // Roof snow centre in three.js coords, for wind-blown plumes.
+    const c = new THREE.Vector3(cap.lx, 0, cap.lz).applyMatrix4(mtx);
+    h.cap = { x: c.x, z: c.z, base: h.z + cap.base, top: h.z + cap.top, r: cap.r * sc };
+  };
+
+  // Detached houses (the summit and Oak Street): unique, merged into shared meshes.
+  const addDetached = (h, parts) => {
+    const place = placeOf(h);
     for (const g of parts.body) bodies.push(g.applyMatrix4(place));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
     for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
     h.height = parts.height;
-    // Roof snow centre in three.js coords, for wind-blown plumes.
-    const c = new THREE.Vector3(parts.cap.lx, 0, parts.cap.lz).applyMatrix4(place);
-    h.cap = { x: c.x, z: c.z, base: h.z + parts.cap.base, top: h.z + parts.cap.top, r: parts.cap.r };
+    setCap(h, parts.cap, place);
   };
+
+  // Lot buildings: pick a prototype and record an instance.
+  const protos = new Map();
+  const addLot = (b, kind) => {
+    const wc = nearest(W_CLASSES, b.w), dc = nearest(D_CLASSES, b.d), v = hashStr(b.id) % VARIANTS;
+    const key = `${kind}-${wc}-${dc}-${v}`;
+    if (!protos.has(key)) protos.set(key, { parts: buildLot(`proto-${key}`, { w: wc, d: dc }, kind), list: [] });
+    const p = protos.get(key);
+    const sx = b.d / dc, sz = b.w / wc;
+    const mtx = placeOf(b).multiply(new THREE.Matrix4().makeScale(sx, 1, sz));
+    const r = rng('tint-' + b.id);
+    p.list.push({ b, mtx, sx, sz, tint: new THREE.Color().setHSL(r(), 0.35, 0.86 + r() * 0.1), near: false });
+    b.height = p.parts.height;
+    setCap(b, p.parts.cap, mtx, Math.max(sx, sz));
+  };
+
   L.houses.forEach((h, i) => {
-    const parts = h.w ? buildLot(h.id, h, 'home') : houseParts(h.id, h.size);
-    if (!h.w) {
-      // Terraces undulate: a stone plinth keeps hill houses grounded on the slope.
+    if (h.w) addLot(h, 'home');
+    else {
+      const parts = houseParts(h.id, h.size);
       const plinth = new THREE.CylinderGeometry(h.size * 0.42, h.size * 0.47, 2.6, 12); plinth.translate(0, -1.2, 0);
       parts.body.push(clean(tint(plinth, '#8d8f98')));
+      addDetached(h, parts);
     }
-    add(h, parts);
     const front = h.w ? h.d / 2 : h.size / 2;
     const door = V(h.x + Math.cos(h.facing) * (front + 0.3), h.y + Math.sin(h.facing) * (front + 0.3), h.z + 2.3);
     h.door = { x: h.x + Math.cos(h.facing) * (front + 1.5), y: h.y + Math.sin(h.facing) * (front + 1.5) };
     lights.setMatrixAt(i, m.makeTranslation(door.x, door.y, door.z));
     lights.setColorAt(i, new THREE.Color('#ffcf6b'));
   });
-  for (const f of L.fillers ?? []) add(f, buildLot(f.id, f, 'shop'));
-  const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  for (const f of L.fillers ?? []) addLot(f, 'shop');
+
+  const group = new THREE.Group();
+  const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), bodyMat);
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
-  const glowMesh = new THREE.Mesh(mergeGeometries(glows), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const snowMesh = new THREE.Mesh(mergeGeometries(snows), ROOF_SNOW);
   snowMesh.castShadow = true; snowMesh.receiveShadow = true;
-  const group = new THREE.Group();
-  group.add(bodyMesh, glowMesh, snowMesh, lights);
+  group.add(bodyMesh, new THREE.Mesh(mergeGeometries(glows), glowMat), snowMesh, lights);
+  // Full-detail instances (only the ones near the camera are drawn; see updateLOD).
+  for (const p of protos.values()) {
+    const n = p.list.length;
+    const mk = (geoms, mat) => { const im = new THREE.InstancedMesh(mergeGeometries(geoms), mat, n); im.count = 0; im.frustumCulled = false; return im; };
+    for (const g of p.parts.snow) if (g.attributes.color) g.deleteAttribute('color');
+    p.meshes = { body: mk(p.parts.body, bodyMat), glow: mk(p.parts.glow, glowMat), snow: mk(p.parts.snow, ROOF_SNOW) };
+    p.meshes.body.castShadow = p.meshes.body.receiveShadow = true;
+    p.meshes.snow.castShadow = true;
+    group.add(p.meshes.body, p.meshes.glow, p.meshes.snow);
+  }
+
+  // Impostors for everything further away: snapshots of each prototype, drawn as cards.
+  const atlas = buildAtlas(renderer, new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), { body: bodyMat, glow: glowMat, snow: ROOF_SNOW }, { lite });
+  const all = [...protos.entries()].flatMap(([k, p]) => p.list.map((it) => ({ ...it, key: k, p })));
+  const cards = impostorMesh(atlas, all.length);
+  group.add(cards);
+  for (const it of all) {
+    const inf = atlas.info.get(it.key);
+    it.center = new THREE.Vector3(inf.cx, 0, inf.cz).applyMatrix4(it.mtx);
+    it.card = [inf.width * (it.sx + it.sz) / 2, inf.height, inf.bottom, inf.tile];
+  }
+  const NEAR = lite ? 45 : 75, HYST = 8;
+  const A = cards.geometry.attributes;
+  let lastPos = new THREE.Vector3(1e9, 0, 0), lastTime = -1;
+  // Swap buildings between full detail and cards as the camera moves.
+  function updateLOD(camPos, time) {
+    if (camPos.distanceTo(lastPos) < 2 && time - lastTime < 0.5) return;
+    lastPos.copy(camPos); lastTime = time;
+    for (const p of protos.values()) p.k = 0;
+    let far = 0;
+    for (const it of all) {
+      const d = it.center.distanceTo(camPos);
+      it.near = it.near ? d < NEAR + HYST : d < NEAR;
+      if (it.near) {
+        const p = it.p, k = p.k++;
+        p.meshes.body.setMatrixAt(k, it.mtx); p.meshes.body.setColorAt(k, it.tint);
+        p.meshes.glow.setMatrixAt(k, it.mtx); p.meshes.snow.setMatrixAt(k, it.mtx);
+      } else {
+        A.aPos.setXYZ(far, it.center.x, it.center.y, it.center.z);
+        A.aInfo.setXYZW(far, it.b.facing, it.card[0], it.card[1], it.card[2]);
+        A.aTile.setX(far, it.card[3]);
+        A.aTint.setXYZ(far, it.tint.r, it.tint.g, it.tint.b);
+        far++;
+      }
+    }
+    for (const p of protos.values()) for (const m of Object.values(p.meshes)) {
+      m.count = p.k;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+    cards.geometry.instanceCount = far;
+    for (const k of ['aPos', 'aInfo', 'aTile', 'aTint']) A[k].needsUpdate = true;
+  }
+  group.userData.prototypes = protos.size;
   return {
     group,
-    setNight(on) { bodyMesh.material.emissive.set(on ? '#3a1a0c' : '#000000'); },
+    updateLOD,
+    atlas,
+    stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.near).length, far: cards.geometry.instanceCount }),
+    setNight(on) {
+      bodyMat.emissive.set(on ? '#3a1a0c' : '#000000');
+      cards.material.uniforms.uLight.value.set(on ? '#5a6a9a' : '#ffffff');
+      cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
+    },
     markStolen(i) { lights.setColorAt(i, new THREE.Color('#62d84e')); lights.instanceColor.needsUpdate = true; },
   };
 }

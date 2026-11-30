@@ -107,6 +107,24 @@ To make another street a row street, set `"row": true` on it in `layout/town.jso
 ![Holly Lane](docs/holly-lane.png)
 ![Main Street at night](docs/main-street-night.png)
 
+## Distant buildings (impostors)
+
+The terraces are row streets too, so the town has about 600 lot buildings. To keep full detail
+without melting phones:
+
+- **Prototypes:** lot buildings are instances of about 110 prototype designs. Each lot uses
+  the closest-sized prototype, stretched slightly to fit and given a slight colour shift.
+- **Snapshots:** at startup each prototype is photographed from 8 directions (6 on phones)
+  into a texture atlas (`src/impostors.js`).
+- **Far away:** a building is one card that turns to face you and shows the snapshot nearest
+  your viewing angle. It's sampled slightly blurred and hazed, like distance. Windows still
+  glow at night.
+- **Close up:** within about 75 m (45 m on phones), the card swaps for the full 3D building,
+  with hysteresis so nothing flickers at the boundary.
+
+![The town from the Overlook](docs/overlook-night.png)
+![A terrace street up close](docs/terrace-street.png)
+
 ## The character
 
 He's our own original creation (`src/character.js`), not a copy of any film design. He's a

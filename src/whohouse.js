@@ -374,6 +374,9 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   if (!mainRoof.alongZ) window(out, r, { x: mainRoof.gableX + 0.02, y: main.topY + 0.85, z: mainRoof.tz, w: 0.7, h: 0.7, kind: r() < 0.6 ? 'porthole' : s.window, trim: s.trim });
   chimney(out, r, { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe']) });
 
+  // A stone foundation reaching underground, so the building sits on sloping streets.
+  const fnd = new THREE.BoxGeometry(d * 0.86, 2.8, w * 0.88); fnd.translate(0, -1.35, 0);
+  out.body.push(clean(tint(fnd, '#7f8189')));
   const cap = { lx: mainRoof.tx, lz: mainRoof.tz, base: main.topY, top: mainRoof.top, r: mainRoof.across + 0.3 };
   return { ...out, cap, height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
 }

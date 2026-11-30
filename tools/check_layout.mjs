@@ -56,8 +56,11 @@ for (let i = 0; i < L.stairPaths.length; i++) for (let j = i + 1; j < L.stairPat
 console.log(`stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral), merges: ${L.merges.length}`);
 // Row streets: no two lots (homes or shops) may overlap.
 const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
-for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++)
+for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) {
+  if (Math.abs(lots[i].x - lots[j].x) > 16 || Math.abs(lots[i].y - lots[j].y) > 16 || Math.abs(lots[i].z - lots[j].z) > 12) continue;
   check(!lotsOverlap(lots[i], lots[j]), `lots overlap: ${lots[i].id} and ${lots[j].id}`);
+}
+for (const f of L.fillers) check(Math.abs(L.terrainHeight(f.x, f.y) - f.z) < 0.01, `${f.id} floats/sinks`);
 for (const f of L.fillers) check(!L.inRiver(f.x, f.y), `${f.id} is in the river`);
 console.log(`houses: ${L.houses.length}, row lots: ${lots.length} (${L.fillers.length} shops), min gap between detached houses: ${minGap.toFixed(1)} m`);
 if (fail.length) { console.error('FAIL\n- ' + fail.join('\n- ')); process.exit(1); }

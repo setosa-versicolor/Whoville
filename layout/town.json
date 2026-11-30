@@ -449,7 +449,8 @@
  "terraces": {
   "band_half_width": 12.5,
   "street_width": 8,
-  "wall": "brick above z=0"
+  "wall": "brick above z=0",
+  "row": true
  },
  "terrace_shape": {
   "undulation_m": 3,

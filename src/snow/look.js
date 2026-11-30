@@ -16,7 +16,7 @@ export function applySnowLook(mat) {
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = 'varying vec3 vSnowWorld;\n' + sh.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n  vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      '#include <project_vertex>\n  #ifdef USE_INSTANCING\n    vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n  #else\n    vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  #endif');
     sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + SNOW_GLSL + sh.fragmentShader.replace(
       '#include <emissivemap_fragment>',
       '#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, 1.0);');

@@ -60,7 +60,7 @@ applyMode();
 
 // ---------- world ----------
 const { world, colliders, animated } = buildWorld(L, { lite });
-houses = buildHouses(L);
+houses = buildHouses(L, { lite, renderer });
 scene.add(world, houses.group);
 
 // Moon and stars for the night sky.
@@ -262,6 +262,7 @@ function frame() {
   t += dt; clock += dt;
   wind.update(dt);
   player.update(dt);
+  houses.updateLOD(camera.position, t);
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;
@@ -293,5 +294,5 @@ function frame() {
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer };
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer };
 requestAnimationFrame(frame);

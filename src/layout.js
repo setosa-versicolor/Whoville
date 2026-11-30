@@ -249,6 +249,7 @@ function placeHouses(L) {
       for (const a of spread(valid, n, r)) add('summit', r * Math.cos(a), r * Math.sin(a), lv.z, a, 7.5);
       continue;
     }
+    if (L.town.terraces?.row) continue;     // terraces are row streets: placed below with lots
     const sides = [
       { r: lv.R - (lv.outer - lv.R) * 0.66, n: Math.floor(lv.houses / 2), face: 0 },          // inner side, backs on the upper wall
       { r: lv.R + (lv.outer - lv.R) * 0.66, n: Math.ceil(lv.houses / 2), face: Math.PI },     // outer side, front faces inward
@@ -321,6 +322,44 @@ function placeHouses(L) {
         cands.push({ x: hx, y: hy, facing: Math.atan2(-ny, -nx) });
       }
       for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, 8.5);
+    }
+  }
+
+  // Terraces as row streets: lots packed round both sides of each terrace street, kept clear
+  // of meeting points, staircases, the Zig-Zag, the bridge landing and the Main Street entrance.
+  if (L.town.terraces?.row) {
+    const placed = [...houses.filter((h) => h.w), ...L.fillers];
+    const hits = (lot) => placed.some((o) => Math.abs(o.x - lot.x) < 16 && Math.abs(o.y - lot.y) < 16 && lotsOverlap(o, lot, 0.3));
+    for (const lv of L.levels) {
+      if (lv.id === 'summit') continue;
+      const rnd = seeded('ring-' + lv.id), lots = [];
+      for (const side of [-1, 1]) {                       // -1: inner side (backs on the wall), +1: outer side
+        let a = -Math.PI + rnd() * 0.05;
+        while (a < Math.PI) {
+          const w = 5.5 + rnd() * 4, d = 5.2 + rnd() * 1.8, gap = 0.5 + rnd() * 0.9;
+          const rc = lv.R + side * (5 + d / 2);
+          const mid = a + (w / 2) / rc;
+          const lot = { x: rc * Math.cos(mid), y: rc * Math.sin(mid), facing: side < 0 ? mid : mid + Math.PI, w, d, a: mid, side };
+          const ok = (() => {
+            if (lv.mergeAt(mid) > 0.3) return false;
+            if (L.nearStair(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
+            if (side < 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(mid, rp.a0 - 8 / rc, rp.a1 + 8 / rc))) return false;
+            if (side > 0 && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(mid, rp.a1) < 10 / rc)) return false;
+            if (lv.id === 'base' && side > 0 && (angDist(mid, Math.PI / 2) < 14 / rc || angDist(mid, Math.PI) < 12 / rc)) return false;
+            if (L.inRiver(lot.x, lot.y)) return false;
+            return !lots.some((o) => lotsOverlap(o, lot, 0.3)) && !hits(lot);
+          })();
+          if (ok) { lots.push(lot); a += (w + gap) / rc; } else a += 1.5 / rc;
+        }
+      }
+      if (lots.length < lv.houses) throw new Error(`${lv.id}: only ${lots.length} lots for ${lv.houses} houses`);
+      lots.sort((p, q) => p.a - q.a);
+      const homes = new Set(pickEven(lots.map((_, i) => i), lv.houses));
+      lots.forEach((lot, i) => {
+        const z = lv.zAt(lot.a), { a, side, ...rest } = lot;
+        if (homes.has(i)) { add(lv.id, lot.x, lot.y, z, lot.facing, Math.max(lot.w, lot.d)); Object.assign(houses.at(-1), { w: lot.w, d: lot.d }); }
+        else L.fillers.push({ id: `${lv.id}-shop-${String(L.fillers.length + 1).padStart(3, '0')}`, street: lv.id, z, kind: 'shop', ...rest, size: Math.max(lot.w, lot.d) });
+      });
     }
   }
   return houses;
