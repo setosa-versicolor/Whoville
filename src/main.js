@@ -25,7 +25,10 @@ const town = await (await fetch(`layout/town.json${new URL(import.meta.url).sear
 const L = buildLayout(town);
 
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+// ?gpu=1: the WebGPU renderer (being brought up; see gpu.js). Otherwise WebGL, as before.
+const GPU = params.has('gpu') && params.get('gpu') !== '0';
+const gpuMod = GPU ? await import('./gpu.js') : null;
+const renderer = GPU ? await gpuMod.makeGpuRenderer(canvas, { lite }) : new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, lite ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -70,7 +73,7 @@ applyMode();
 const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
-houses = buildHouses(L, { lite, renderer });
+houses = buildHouses(L, { lite, renderer, impostors: !GPU });
 scene.add(world, houses.group);
 
 // Moon and stars for the night sky.
@@ -89,6 +92,7 @@ scene.add(moon, stars);
 // ---------- snow ----------
 const wind = new Wind();
 if (params.has('wind')) wind.override = +params.get('wind');
+let frameNo = 0;
 const trail = new TrailMap(64, lite ? 512 : 1024);
 const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
 const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500, near: 200 } : {});
@@ -343,7 +347,8 @@ function drawMinimap() {
   c.fillStyle = '#fff'; c.font = '11px system-ui'; c.fillText('N ↑', 8, 16);
 }
 
-post = makePost(renderer, scene, camera, { lite, params });
+post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
+if (GPU) { snowLayer.group.visible = false; gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -398,7 +403,8 @@ function frame() {
   puffs.walls(nearWalls, dt);
   puffs.whirls(dt, { x: player.pos.x, z: -player.pos.y });
   puffs.update(dt);
-  trail.update(renderer, dt);
+  if (!GPU) trail.update(renderer, dt);
+  else if ((frameNo = (frameNo + 1) % 90) === 0) gpuMod.hideUnported(scene);
   snowLayer.update(player.pos.x, -player.pos.y);
   flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');
   puffs.setScale(camera, renderer, mode === 'night');

@@ -125,6 +125,17 @@ two in, and **G** summons one on demand.
   Phones get half-resolution bloom and the grade, without AO. `&post=0` turns it all off,
   and `&ao=0` turns off just the AO.
 
+- **WebGPU renderer (in progress):** `?gpu=1` runs the game on three.js's WebGPU renderer
+  (`src/gpu.js`), falling back to WebGL 2 where WebGPU isn't available. It has its own node-based
+  post-processing graph: GTAO, bloom, tone mapping and the storybook grade. The custom shaders
+  are being ported to the node system one at a time:
+  - not yet ported: walls, glass, snow shading, the light map, snow layer and footprints,
+    distant-building impostors, flakes, smoke, fur and the lamp glow;
+  - until a part is ported, it's drawn with plain materials, or hidden, and all buildings are
+    drawn in full detail.
+
+  The default renderer is unchanged until the WebGPU path matches or beats it.
+
 ![The town at night, with bloom](docs/night-bloom.png)
 ![Crossroads Square market at night](docs/market-bloom.png)
 ![Main Street by lamplight](docs/main-street-lamplight.png)

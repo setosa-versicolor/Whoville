@@ -122,7 +122,7 @@ const W_CLASSES = [6, 7, 8, 9], D_CLASSES = [5.6, 6.4, 7.4, 8.6];
 const nearest = (arr, v) => arr.reduce((p, c) => (Math.abs(c - v) < Math.abs(p - v) ? c : p));
 const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
-export function buildHouses(L, { lite = false, renderer } = {}) {
+export function buildHouses(L, { lite = false, renderer, impostors = true } = {}) {
   const VARIANTS = lite ? 2 : 4;
   // Patterned walls and glass windows (see buildmat.js).
   const mats = makeBuildingMaterials({ relief: !lite });
@@ -213,19 +213,21 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   }
 
   // Impostors for everything further away: snapshots of each prototype, drawn as cards.
-  const atlas = buildAtlas(renderer, new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), { body: bodyMat, glow: glowMat, snow: ROOF_SNOW }, { lite });
+  // (Without impostors, on the WebGPU path until they're ported, every building is full detail.)
+  const atlas = impostors ? buildAtlas(renderer, new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), { body: bodyMat, glow: glowMat, snow: ROOF_SNOW }, { lite }) : null;
   const all = [...protos.entries()].flatMap(([k, p]) => p.list.map((it) => ({ ...it, key: k, p })));
-  const cards = impostorMesh(atlas, all.length);
-  group.add(cards);
+  const cards = atlas ? impostorMesh(atlas, all.length) : null;
+  if (cards) group.add(cards);
   for (const it of all) {
+    if (!atlas) { it.center = new THREE.Vector3().setFromMatrixPosition(it.mtx); it.card = null; continue; }
     const inf = atlas.info.get(it.key);
     it.center = new THREE.Vector3(inf.cx, 0, inf.cz).applyMatrix4(it.mtx);
     it.card = [inf.width * (it.sx + it.sz) / 2, inf.height, inf.bottom, inf.tile];
   }
   // Detail distance depends on where you're looking: far in front of the camera, short
   // behind and to the sides (those buildings are off-screen or at the edge anyway).
-  const AHEAD = lite ? 110 : 170, AROUND = lite ? 28 : 38, HYST = 10, FADE_S = 0.45;
-  const A = cards.geometry.attributes;
+  const AHEAD = !atlas ? 1e9 : lite ? 110 : 170, AROUND = !atlas ? 1e9 : lite ? 28 : 38, HYST = 10, FADE_S = 0.45;
+  const A = cards?.geometry.attributes;
   const fwd = new THREE.Vector3(), to = new THREE.Vector3(), lastCam = new THREE.Vector3(1e9, 0, 0);
   for (const it of all) it.fade = 0;
   let lastT = null;
@@ -257,7 +259,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
         p.meshes.glow.setMatrixAt(k, it.mtx); p.meshes.snow.setMatrixAt(k, it.mtx);
         p.fade.setX(k, it.fade);
       }
-      if (it.fade < 1) {
+      if (it.fade < 1 && cards) {
         A.aPos.setXYZ(far, it.center.x, it.center.y, it.center.z);
         A.aInfo.setXYZW(far, it.b.facing, it.card[0], it.card[1], it.card[2]);
         A.aTile.setX(far, it.card[3]);
@@ -274,8 +276,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
       }
       p.fade.needsUpdate = true;
     }
-    cards.geometry.instanceCount = far;
-    for (const k of ['aPos', 'aInfo', 'aTile', 'aTint', 'aFade']) A[k].needsUpdate = true;
+    if (cards) { cards.geometry.instanceCount = far; for (const k of ['aPos', 'aInfo', 'aTile', 'aTint', 'aFade']) A[k].needsUpdate = true; }
   }
   const smoke = chimneySmoke(smokeTops, { perChimney: lite ? 2 : 3 });
   group.add(smoke.mesh);
@@ -285,12 +286,14 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     updateLOD,
     smoke,
     atlas,
-    stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards.geometry.instanceCount, total: all.length }),
+    stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards?.geometry.instanceCount ?? 0, total: all.length }),
     setNight(on) {
       mats.setNight(on);
-      cards.material.uniforms.uLight.value.set(on ? '#7d8299' : '#ffffff');
-      cards.material.uniforms.uLift.value = on ? 0.3 : 0;
-      cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
+      if (cards) {
+        cards.material.uniforms.uLight.value.set(on ? '#7d8299' : '#ffffff');
+        cards.material.uniforms.uLift.value = on ? 0.3 : 0;
+        cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
+      }
     },
     markStolen(i) { lights.setColorAt(i, new THREE.Color('#62d84e')); lights.instanceColor.needsUpdate = true; },
   };
