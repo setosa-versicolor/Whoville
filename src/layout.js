@@ -350,12 +350,23 @@ export function buildLayout(town) {
     for (let i = 0; i <= n; i++) { const t = i / n; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, lo.z + rise * t]); }
     // Keep well apart from other stairs: no shared landings, and never crossing one on the way.
     if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 25)))) return null;
-    if (stairs.some((o) => o.pts.some((e, k) => k % 2 === 0 && pts.some((q, j) => j % 2 === 0 && Math.abs(q[0] - e[0]) < 6 && Math.abs(q[1] - e[1]) < 6 && Math.hypot(q[0] - e[0], q[1] - e[1]) < 6)))) return null;
+    // Crossing another stair is allowed (and fun) only as a clean leap over it: a real angle,
+    // well clear of both stairs' ends, with headroom of 3.4 m or more where they cross.
+    for (const o of stairs) {
+      let best = null;
+      o.pts.forEach((e, k) => { if (Math.abs(e[0] - pts[0][0]) > 200) return; pts.forEach((q, j) => { const d = Math.hypot(q[0] - e[0], q[1] - e[1]); if (d < 6 && (!best || d < best.d)) best = { d, j, k, dz: Math.abs(q[2] - e[2]) }; }); });
+      if (!best) continue;
+      if (o.kind !== 'straight') return null;
+      const m = o.pts.length - 1, ang = Math.abs(Math.cos(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - Math.atan2(o.pts[m][1] - o.pts[0][1], o.pts[m][0] - o.pts[0][0])));
+      if (best.dz < 3.4 || ang > 0.8 || best.j < 12 || best.j > n - 12 || best.k < 12 || best.k > m - 12) return null;
+    }
     // Never cut across another street, square or court on the way.
     const mid = pts.filter((_, i) => i > 16 && i < n - 16);
     if (streets.some((o) => o.pts.some(([x, y]) => mid.some((q) => Math.abs(q[0] - x) < o.halfW + 3 && Math.abs(q[1] - y) < o.halfW + 3 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 3)))) return null;
     if (plazas.some((pl) => mid.some((q) => Math.hypot(q[0] - pl.x, q[1] - pl.y) < pl.r + 4))) return null;
     const st = { kind: 'straight', pts: pts.reverse(), w: 2.8, name, hiName: hi.s.name, loName: lo.s.name, zTop: hi.z, zBot: lo.z };
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    st.box0 = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     stairs.push(st); return st;
   };
   // The loop of Corkscrew Way just outward (downhill) of a point, along its bearing.
@@ -370,6 +381,21 @@ export function buildLayout(town) {
     return best;
   };
   // Between loops of Corkscrew Way, at a few bearings away from the lanes and the Zig-Zag.
+  // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
+  const lastAt = [];
+  for (let bd = 150; bd < 150 + 360; bd += 4) {
+    const b = bd * DEG, radii = spiralRadiiAt(b);
+    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
+    for (let k = 0; k < radii.length - 1; k++) {
+      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
+      // Straight up the slope where it's gentle enough, else slanting across it.
+      const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
+      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
+        const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
+        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
+      }
+    }
+  }
   // Each hill lane: a stair (or a spiral tower, for ledge lanes) from its start down to the loop below.
   for (const s of streets.filter((t) => t.hillLane)) {
     const a = s.pts[0], top = { x: a[0], y: a[1], z: s.z[0], s };
@@ -390,21 +416,6 @@ export function buildLayout(town) {
     }
   }
 
-  // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
-  const lastAt = [];
-  for (let bd = 150; bd < 150 + 360; bd += 4) {
-    const b = bd * DEG, radii = spiralRadiiAt(b);
-    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
-    for (let k = 0; k < radii.length - 1; k++) {
-      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
-      // Straight up the slope where it's gentle enough, else slanting across it.
-      const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
-      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
-        const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
-        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
-      }
-    }
-  }
   // ---------- terrain: carve shelves, plazas and stairs into the ground ----------
   // A 1 m grid over the whole town. Each cell takes the level of the nearest street (or plaza,
   // or stair) out to that street's shelf width, then blends back to the natural ground over a
@@ -463,8 +474,17 @@ export function buildLayout(town) {
       for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2; offer(p.x + rr * Math.cos(a), p.y + rr * Math.sin(a), 8 + BANK, 10000 + pi, (d) => d - 4, p.z, 7); }
     }
   });
-  stairs.filter((st) => st.kind === 'straight').forEach((st, ti) => {
-    for (let i = 0; i < st.pts.length; i++) offer(st.pts[i][0], st.pts[i][1], st.w / 2 + 0.8, 20000 + ti, (d) => d - 50, st.pts[i][2], 0);
+  // Where one stair leaps over another, its steps there fly (a deck on a little stone arch)
+  // instead of being carved into the ground.
+  const straights = stairs.filter((st) => st.kind === 'straight');
+  for (const st of straights) {
+    st.fly = st.pts.map(([x, y, z]) => straights.some((o) => o !== st && x > o.box0[0] - 6 && x < o.box0[2] + 6 && y > o.box0[1] - 6 && y < o.box0[3] + 6 &&
+      o.pts.some((e) => e[2] < z - 2.5 && Math.hypot(e[0] - x, e[1] - y) < o.w / 2 + st.w / 2 + 2.2)));
+    // Pad the flying stretch by a step either side.
+    st.fly = st.fly.map((f, i) => f || st.fly[i - 1] || st.fly[i + 1] || st.fly[i - 2] || st.fly[i + 2]);
+  }
+  straights.forEach((st, ti) => {
+    for (let i = 0; i < st.pts.length; i++) if (!st.fly[i]) offer(st.pts[i][0], st.pts[i][1], st.w / 2 + 0.8, 20000 + ti, (d) => d - 50, st.pts[i][2], 0);
   });
   for (let k = 0; k < N; k++) {
     const b = base[k];
@@ -530,6 +550,12 @@ export function buildLayout(town) {
     st.box = [Math.min(...xs) - st.w, Math.min(...ys) - st.w, Math.max(...xs) + st.w, Math.max(...ys) + st.w];
   }
   const towers = stairs.filter((s) => s.kind === 'spiral');
+  for (const st of stairs) {
+    if (!st.fly?.some(Boolean)) continue;
+    const i0 = st.fly.indexOf(true), i1 = st.fly.lastIndexOf(true), P = st.pts.slice(Math.max(0, i0 - 1), i1 + 2);
+    const xs = P.map((q) => q[0]), ys = P.map((q) => q[1]);
+    towers.push({ pts: P, w: st.w, box: [Math.min(...xs) - st.w, Math.min(...ys) - st.w, Math.max(...xs) + st.w, Math.max(...ys) + st.w], deck: true });
+  }
   function towerHeights(x, y, cb) {
     for (const st of towers) {
       const [x0, y0, x1, y1] = st.box;

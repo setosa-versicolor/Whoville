@@ -448,6 +448,11 @@ function buildStairs(L, colliders) {
   for (const st of L.stairPaths) {
     const P = st.pts, hw = st.w / 2;
     const rails = [[], []];
+    if (st.fly?.some(Boolean)) {
+      // The crown of the arch: the flying step with the most air beneath it.
+      let best = -1;
+      P.forEach(([x, y, z], k) => { if (st.fly[k] && z - L.terrainHeight(x, y) > best) { best = z - L.terrainHeight(x, y); st.flyMid = [x, y]; } });
+    }
     let lastZ = -1e9;
     for (let j = 1; j < P.length; j++) {
       const [ax, ay, az] = P[j - 1], [bx, by, bz] = P[j];
@@ -458,6 +463,28 @@ function buildStairs(L, colliders) {
       const tread = new THREE.BoxGeometry(len + 0.06, 0.32, st.w);
       tread.rotateY(heading); tread.translate(mx, zTread - 0.14, -my);
       body.push(clean(tint(tread, STONE[j % 3])));
+      // Where a stair leaps over another, its steps ride on a stone arch: thin over the stair
+      // below, deepening into solid masonry down to the ground either side.
+      if (st.fly?.[j] || st.fly?.[j - 1]) {
+        const gap = zTread - L.terrainHeight(mx, my);
+        if (gap > 0.35) {
+          const d = Math.hypot(mx - st.flyMid[0], my - st.flyMid[1]);
+          let depth = Math.min(gap + 0.3, 0.55 + 0.22 * d * d);
+          // Never down into the stair passing underneath: keep 2.7 m of headroom over it.
+          const ca = Math.cos(heading), sa = Math.sin(heading);
+          for (const o of L.stairPaths) {
+            if (o === st || o.kind !== 'straight') continue;
+            for (const u of [-0.5, 0, 0.5]) for (const v of [-0.6, 0, 0.6]) {
+              const qx = mx + ca * u * len - sa * v * st.w, qy = my + sa * u * len + ca * v * st.w;
+              for (const e of o.pts) if (Math.abs(e[0] - qx) < 3 && Math.abs(e[1] - qy) < 3 && Math.hypot(e[0] - qx, e[1] - qy) < o.w / 2 + 0.6) depth = Math.min(depth, zTread - 0.28 - (e[2] + 2.7));
+            }
+          }
+          depth = Math.max(0.4, depth);
+          const under = new THREE.BoxGeometry(len + 0.06, depth, st.w + 0.3);
+          under.rotateY(heading); under.translate(mx, zTread - 0.28 - depth / 2, -my);
+          body.push(clean(tint(under, '#9c938c')));
+        }
+      }
       if (Math.abs(zTread - lastZ) > 0.05) {
         const sn = new THREE.BoxGeometry(len * 0.8, 0.06, st.w * 0.9); sn.rotateY(heading); sn.translate(mx, zTread + 0.04, -my);
         snow.push(clean(sn)); lastZ = zTread;
@@ -471,7 +498,7 @@ function buildStairs(L, colliders) {
         if (j % 4 === 0) { const post = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 4); post.translate(mx + nx, zTread + 0.5, -(my + ny)); body.push(clean(tint(post, IRON))); }
       }
       // Swoop stairs stand on stone piers.
-      if (st.kind !== 'spiral' && j % 16 === 8) {
+      if (st.kind !== 'spiral' && j % 16 === 8 && !(st.fly?.[j] || st.fly?.[j - 1])) {
         const ground = L.terrainHeight(mx, my);
         const h = zTread - ground;
         if (h > 0.8) { const pier = new THREE.CylinderGeometry(0.28, 0.4, h, 8); pier.translate(mx, ground + h / 2 - 0.2, -my); body.push(clean(tint(pier, '#8d8f98'))); }

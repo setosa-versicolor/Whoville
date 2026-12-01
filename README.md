@@ -114,7 +114,8 @@ The plan is generated in `src/layout.js`:
   **Hem Lane** follows the river side of the hill foot from the Hill Gate to the bridge.
 - **Stairs** climb between the loops, straight up where the slope allows and slanting across
   it where it doesn't, with railings, lanterns and signposts at both ends. **Spiral stair
-  towers** drop from ledge lanes to the loop below.
+  towers** drop from ledge lanes to the loop below. Where two stairs cross, the higher one leaps over the
+  lower on a little stone arch, and you can walk either.
 - **Houses climb the hillside.** Each street cuts a narrow ledge into the hill. In places
   there's a deeper shelf on the uphill side for a row of houses at street level, and elsewhere
   the houses perch on the bank above. Behind the street front, more houses step up and down
