@@ -29,7 +29,8 @@ export function tint(geom, color) {
 // Keep only the attributes every merged part shares.
 export function clean(geom) {
   const g = geom.index ? geom : geom;
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+  // Keep the building-material attributes (wall surface, window seed and pane coordinates).
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aSurf', 'aWin', 'aWinUV'].includes(k)) g.deleteAttribute(k);
   return g.index ? g.toNonIndexed() : g;
 }
 

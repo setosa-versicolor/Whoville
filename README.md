@@ -183,6 +183,33 @@ Every building is assembled from **reusable, randomised building blocks** in
 ![A lower-town street](docs/holly-lane.png)
 ![Main Street at night](docs/main-street-night.png)
 
+## Building materials
+
+Walls and windows are drawn procedurally by two shaders in `src/buildmat.js`, so hundreds of
+buildings need no textures:
+
+- **Walls:** every wall carries a surface. Painted surfaces are clapboard, board-and-batten and
+  fish-scale shingles. Natural ones are wood planks with knots, and logs. Brick comes in red,
+  brown, orange, cream or painted, with the odd over-fired brick. Stucco is chipped here and
+  there to show the brick behind it. Half-timbering has oak posts and braces, and rough stone
+  covers foundations and the bands at the foot of walls. Each kind of building draws its
+  surfaces from a set that suits it. Towers are painted wood, shingle, stucco or brick, and
+  cottages are logs, wood, half-timber or stucco. Stacked houses put brick, stone or stucco
+  below and wood above, and shops are mostly brick and stucco.
+- **Windows:** glass with painted muntins and a reflection of the sky by day. At night only
+  some are lit, like real homes: each house is home or away, each room's light comes on and
+  goes off at its own pace, rooms glow amber to gold with curtains at the sides, and some
+  flicker with a fire.
+- **Details:** Christmas lights round the windows, snowy window boxes with a few flowers
+  poking through, wreaths, door lanterns and garlands. There's gingerbread icing under the
+  gables, and chimneys include crooked stacks and chimney pots.
+- **Design studio:** `studio.html` lays out randomly generated buildings side by side, by day
+  or night, for checking the generation rules (`?seed=`, `?n=`, `?kind=home|shop|marquee`,
+  `?night`).
+
+![The design studio by day](docs/studio-day.png)
+![Windows at night](docs/studio-night.png)
+
 ## Marquee buildings
 
 Twelve hand-designed showpieces (`src/marquee.js`) stand at the key places, so the town has

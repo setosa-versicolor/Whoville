@@ -4,6 +4,7 @@ import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
 import { buildMarquee } from './marquee.js';
+import { makeBuildingMaterials, prepParts } from './buildmat.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 import { chimneySmoke } from './smoke.js';
 
@@ -123,17 +124,9 @@ const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h 
 
 export function buildHouses(L, { lite = false, renderer } = {}) {
   const VARIANTS = lite ? 2 : 4;
-  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
-  // At night, lift each building by its own colour (a red house stays red, a teal one teal),
-  // instead of adding one flat glow that pushes every colour toward the same brown.
-  const nightLift = { value: 0 };
-  bodyMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uNightLift = nightLift;
-    sh.fragmentShader = 'uniform float uNightLift;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
-      '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uNightLift;');
-  };
-  bodyMat.customProgramCacheKey = () => 'house-body';
-  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  // Patterned walls and glass windows (see buildmat.js).
+  const mats = makeBuildingMaterials();
+  const bodyMat = mats.body, glowMat = mats.glass;
   const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
@@ -160,7 +153,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   const addLot = (b, kind) => {
     const wc = nearest(W_CLASSES, b.w), dc = nearest(D_CLASSES, b.d), v = hashStr(b.id) % VARIANTS;
     const key = `${kind}-${wc}-${dc}-${v}`;
-    if (!protos.has(key)) protos.set(key, { parts: buildLot(`proto-${key}`, { w: wc, d: dc }, kind), list: [] });
+    if (!protos.has(key)) protos.set(key, { parts: prepParts(buildLot(`proto-${key}`, { w: wc, d: dc }, kind)), list: [] });
     const p = protos.get(key);
     const sx = b.d / dc, sz = b.w / wc;
     const mtx = placeOf(b).multiply(new THREE.Matrix4().makeScale(sx, 1, sz));
@@ -172,7 +165,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   };
 
   // Marquee buildings: hand-designed, always in full detail.
-  const addMarquee = (b) => { const parts = buildMarquee(b.marquee, b.id); addDetached(b, parts); b.height = parts.height; };
+  const addMarquee = (b) => { const parts = prepParts(buildMarquee(b.marquee, b.id)); addDetached(b, parts); b.height = parts.height; };
   L.houses.forEach((h, i) => {
     if (h.marquee) addMarquee(h);
     else if (h.w) addLot(h, 'home');
@@ -180,6 +173,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
       const parts = houseParts(h.id, h.size);
       const plinth = new THREE.CylinderGeometry(h.size * 0.42, h.size * 0.47, 2.6, 12); plinth.translate(0, -1.2, 0);
       parts.body.push(clean(tint(plinth, '#8d8f98')));
+      prepParts(parts);
       addDetached(h, parts);
     }
     const front = h.w ? h.d / 2 : h.size / 2;
@@ -191,7 +185,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   for (const f of L.fillers ?? []) {
     if (f.marquee) { addMarquee(f); continue; }
     if (!f.unique) { addLot(f, 'shop'); continue; }
-    const parts = buildLot(f.id, f, f.kind === 'home' ? 'home' : 'shop');
+    const parts = prepParts(buildLot(f.id, f, f.kind === 'home' ? 'home' : 'shop'));
     addDetached(f, parts);
   }
 
@@ -236,6 +230,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
   for (const it of all) it.fade = 0;
   let lastT = null;
   function updateLOD(camera, time) {
+    mats.setTime(time);
     const dt = lastT === null ? 1 : Math.max(0, Math.min(0.1, time - lastT)); lastT = time;
     const camPos = camera.position;
     // A big jump (travel, respawn) switches instantly instead of dissolving.
@@ -292,7 +287,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     atlas,
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards.geometry.instanceCount, total: all.length }),
     setNight(on) {
-      nightLift.value = on ? 0.3 : 0;
+      mats.setNight(on);
       cards.material.uniforms.uLight.value.set(on ? '#7d8299' : '#ffffff');
       cards.material.uniforms.uLift.value = on ? 0.3 : 0;
       cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');

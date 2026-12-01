@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whoville Design Studio</title>
+<style>
+  :root { --bg: #dfe9f3; --ink: #1d2433; --panel: rgba(255,255,255,0.85); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0e1a3a; --ink: #eef2ff; --panel: rgba(20,28,54,0.85); } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 12px; left: 12px; background: var(--panel); padding: 10px 12px; border-radius: 10px; max-width: calc(100vw - 48px); }
+  #ui b { font-size: 15px; }
+  #ui button, #ui input { font: inherit; margin: 4px 4px 0 0; }
+  .label { position: fixed; transform: translate(-50%, 0); font-size: 12px; background: var(--panel); padding: 1px 6px; border-radius: 6px; pointer-events: none; white-space: nowrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+  <b>Design studio</b> — randomly generated buildings, as built in the game.<br>
+  <button id="night">Night</button><button id="prev">◀ Prev</button><button id="next">Next ▶</button>
+  <label>Kind <select id="kind"><option>mixed</option><option>home</option><option>shop</option><option>marquee</option></select></label><br>
+  <span id="info"></span> · drag to orbit, scroll to zoom
+</div>
+<script type="module">
+// Lay out a grid of buildings from the game's own building kit and materials, so generation
+// rules can be checked side by side. URL: ?seed=0&n=12&kind=mixed|home|shop&night&cam=x,y,z&look=x,y,z
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildLot } from './src/whohouse.js';
+import { buildMarquee, MARQUEE_DESIGNS } from './src/marquee.js';
+import { makeBuildingMaterials, prepParts } from './src/buildmat.js';
+import { applySnowLook } from './src/snow/look.js';
+
+const P = new URLSearchParams(location.search);
+let seed = +(P.get('seed') ?? 0), night = P.has('night');
+const N = +(P.get('n') ?? 12), kindSel = document.getElementById('kind');
+kindSel.value = P.get('kind') ?? 'mixed';
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.5, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4), sun = new THREE.DirectionalLight('#fff1dc', 2.4);
+sun.position.set(40, 60, 30); scene.add(hemi, sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 })));
+ground.rotateX(-Math.PI / 2); scene.add(ground);
+const mats = makeBuildingMaterials(), snowMat = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }), { lights: false });
+const group = new THREE.Group(); scene.add(group);
+const labels = [];
+const SIZES = [[6, 5.6], [7, 6.4], [8, 7.4], [9, 8.6]];
+
+function build() {
+  group.clear(); labels.forEach((l) => l.remove()); labels.length = 0;
+  const cols = Math.ceil(Math.sqrt(N)), gap = 16;
+  for (let i = 0; i < N; i++) {
+    const s = seed * N + i, kind = kindSel.value === 'mixed' ? (s % 3 === 2 ? 'shop' : 'home') : kindSel.value;
+    let parts, name;
+    if (kindSel.value === 'marquee') { const d = MARQUEE_DESIGNS[i % MARQUEE_DESIGNS.length]; parts = buildMarquee(d.id); name = d.id; }
+    else { const [w, d] = SIZES[s % 4]; parts = buildLot(`studio-${s}`, { w, d }, kind); name = `#${s} ${kind} ${w}×${d}`; }
+    prepParts(parts);
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(mergeGeometries(parts.body), mats.body), new THREE.Mesh(mergeGeometries(parts.glow), mats.glass));
+    for (const sg of parts.snow) if (sg.attributes.color) sg.deleteAttribute('color');
+    g.add(new THREE.Mesh(mergeGeometries(parts.snow), snowMat));
+    const cx = (i % cols - (cols - 1) / 2) * gap, cz = (Math.floor(i / cols) - (Math.ceil(N / cols) - 1) / 2) * gap;
+    g.position.set(cx, 0, cz); g.rotation.y = -Math.PI / 2 + 0.5;    // fronts toward the camera
+    group.add(g);
+    const el = document.createElement('div'); el.className = 'label'; el.textContent = name; document.body.appendChild(el);
+    labels.push(Object.assign(el, { at: new THREE.Vector3(cx, -0.5, cz) }));
+  }
+  document.getElementById('info').textContent = `page ${seed} · ${N} buildings`;
+}
+function setNight(on) {
+  night = on; mats.setNight(on);
+  scene.background = new THREE.Color(on ? '#0e1a3a' : '#bcdcf5');
+  hemi.color.set(on ? '#5a73a8' : '#d8ecff'); hemi.intensity = on ? 0.9 : 1.4; sun.intensity = on ? 0.6 : 2.4;
+  renderer.toneMappingExposure = on ? 1.35 : 1.05;
+}
+const cam = (P.get('cam') ?? '0,38,70').split(',').map(Number), look = (P.get('look') ?? '0,4,0').split(',').map(Number);
+camera.position.set(...cam); controls.target.set(...look); controls.update();
+document.getElementById('night').onclick = () => setNight(!night);
+document.getElementById('prev').onclick = () => { seed = Math.max(0, seed - 1); build(); };
+document.getElementById('next').onclick = () => { seed++; build(); };
+kindSel.onchange = build;
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+build(); setNight(night);
+const clock = new THREE.Clock(), v = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  mats.setTime(clock.getElapsedTime() + 600);
+  controls.update(); renderer.render(scene, camera);
+  for (const l of labels) { v.copy(l.at).project(camera); l.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; l.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`; l.style.display = v.z < 1 ? '' : 'none'; }
+});
+window.__studioReady = true;
+</script>
+</body>
+</html>
