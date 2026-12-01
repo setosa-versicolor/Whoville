@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wall Material Board</title>
+<style>
+  :root { --bg: #dfe9f3; --ink: #1d2433; --panel: rgba(255,255,255,0.88); --pick: #2f7d4f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0e1a3a; --ink: #eef2ff; --panel: rgba(20,28,54,0.88); --pick: #7fd6a0; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 12px; left: 12px; right: 12px; max-width: 520px; background: var(--panel); padding: 10px 12px; border-radius: 10px; }
+  #ui b { font-size: 15px; }
+  #ui button { font: inherit; margin: 4px 4px 0 0; }
+  #rows button.on { outline: 2px solid var(--pick); }
+  #note { margin-top: 6px; font-size: 13px; opacity: 0.9; }
+  .label { position: fixed; transform: translate(-50%, 0); font-size: 12px; background: var(--panel); padding: 2px 7px; border-radius: 6px; pointer-events: none; white-space: nowrap; text-align: center; }
+  .label.pick { outline: 2px solid var(--pick); }
+  .label small { opacity: 0.75; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "./src/buildmat.js": "./src/buildmat.js?v=c3521bbf64",
+    "./src/character.js": "./src/character.js?v=c3521bbf64",
+    "./src/gpu.js": "./src/gpu.js?v=c3521bbf64",
+    "./src/gpufx.js": "./src/gpufx.js?v=c3521bbf64",
+    "./src/gpumats.js": "./src/gpumats.js?v=c3521bbf64",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=c3521bbf64",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=c3521bbf64",
+    "./src/grinch.js": "./src/grinch.js?v=c3521bbf64",
+    "./src/heist.js": "./src/heist.js?v=c3521bbf64",
+    "./src/houses.js": "./src/houses.js?v=c3521bbf64",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=c3521bbf64",
+    "./src/impostors.js": "./src/impostors.js?v=c3521bbf64",
+    "./src/layout.js": "./src/layout.js?v=c3521bbf64",
+    "./src/main.js": "./src/main.js?v=c3521bbf64",
+    "./src/marquee.js": "./src/marquee.js?v=c3521bbf64",
+    "./src/post.js": "./src/post.js?v=c3521bbf64",
+    "./src/smoke.js": "./src/smoke.js?v=c3521bbf64",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=c3521bbf64",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=c3521bbf64",
+    "./src/snow/look.js": "./src/snow/look.js?v=c3521bbf64",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=c3521bbf64",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=c3521bbf64",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=c3521bbf64",
+    "./src/touch.js": "./src/touch.js?v=c3521bbf64",
+    "./src/util3d.js": "./src/util3d.js?v=c3521bbf64",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=c3521bbf64",
+    "./src/whimsy.js": "./src/whimsy.js?v=c3521bbf64",
+    "./src/whohouse.js": "./src/whohouse.js?v=c3521bbf64",
+    "./src/world.js": "./src/world.js?v=c3521bbf64"
+  }
+}
+</script>
+</head>
+<body>
+<div id="ui">
+  <b>Wall material board</b> — every variant of each wall surface, side by side (WebGPU).
+  The outlined one is what the town uses now.<br>
+  <button id="night">Night</button><a href="studio.html?gpu=1">Buildings in the studio</a>
+  <div id="rows"></div>
+  <div id="note">Tap a row to fly to it. Drag to orbit, pinch or scroll to zoom.</div>
+</div>
+<script type="module">
+// One row per wall surface, one panel per variant (gpuwalls.js), each a stretch of wall with a
+// stone foot, a snowy coping and snow banked at its base, lit like the town by day or by night.
+// URL: ?row=timber&night&walls=timber:cross (preview other picks as the outlined ones)
+import * as THREE from 'three/webgpu';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { WALL_VARIANTS, wallPicks } from './src/wallvariants.js';
+import { wallNodeMaterial } from './src/gpuwalls.js';
+import { SURF, BUILDING_U } from './src/buildmat.js';
+
+const P = new URLSearchParams(location.search);
+const picks = wallPicks();
+const COLORS = {
+  timber: '#e6d6b8', stucco: '#ead9bc', brick: '#9c4a33', stone: '#9a958e', clapboard: '#3e6b55', wood: '#a8794c', shingles: '#8c4a5a',
+};
+const renderer = new THREE.WebGPURenderer({ antialias: true });
+await renderer.init();
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.3, 600);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4), sun = new THREE.DirectionalLight('#fff1dc', 2.4);
+sun.position.set(-18, 30, 26); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -30, right: 150, top: 30, bottom: -30, far: 160 }); sun.position.set(42, 30, 26); sun.target.position.set(60, 0, 0);
+scene.add(hemi, sun, sun.target);
+const snowMat = new THREE.MeshStandardNodeMaterial({ color: '#f4f8ff', roughness: 0.9 });
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), snowMat);
+ground.rotateX(-Math.PI / 2); ground.receiveShadow = true; scene.add(ground);
+
+// A stretch of wall: W wide, H tall, given a surface and a colour.
+const W = 3.4, H = 3.6, FOOT = 0.84, GAP = 4.4, ROW = 22;   // rows stand side by side, a street apart
+function wallPiece(w, h, y0, color) {
+  const g = new THREE.BoxGeometry(w, h, 0.35, Math.ceil(w * 4), Math.ceil(h * 4), 1);
+  g.translate(0, y0 + h / 2, 0);
+  const c = new THREE.Color(color), n = g.attributes.position.count, cols = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  return g;
+}
+const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const labels = [], rowsEl = document.getElementById('rows'), rowZ = {};
+const fams = Object.entries(WALL_VARIANTS);
+fams.forEach(([fam, F], ri) => {
+  const z = 0, rx = ri * ROW, vs = Object.entries(F.variants);
+  rowZ[fam] = rx;
+  vs.forEach(([vk, V], ci) => {
+    const x = rx + (ci - (vs.length - 1) / 2) * GAP;
+    const p = { ...picks, [fam]: vk };
+    const g = new THREE.Group(); g.position.set(x, 0, z);
+    const surf = SURF[fam], isStone = fam === 'stone';
+    const upper = new THREE.Mesh(wallPiece(W, isStone ? H : H - FOOT, isStone ? 0 : FOOT, COLORS[fam]), wallNodeMaterial(base, { picks: p, force: { surf } }));
+    upper.castShadow = upper.receiveShadow = true; g.add(upper);
+    if (!isStone) {
+      const foot = new THREE.Mesh(wallPiece(W + 0.06, FOOT, 0, '#8a857e'), wallNodeMaterial(base, { picks: p, force: { surf: SURF.stone, band: true } }));
+      foot.castShadow = foot.receiveShadow = true; g.add(foot);
+    }
+    // Snow on the coping and banked against the foot.
+    const cap = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, W - 0.1, 4, 12), snowMat); cap.rotation.z = Math.PI / 2; cap.scale.set(1, 1, 1.1); cap.position.set(0, H + 0.08, 0); cap.castShadow = true; g.add(cap);
+    const bank = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), snowMat); bank.scale.set(W / 2 + 0.3, 0.32, 0.55); bank.position.set(0, 0, 0.18); g.add(bank);
+    scene.add(g);
+    const el = document.createElement('div');
+    el.className = 'label' + (picks[fam] === vk ? ' pick' : '');
+    el.innerHTML = `<b>${V.label}</b><br><small>${fam}:${vk}</small>`;
+    el.title = V.note;
+    document.body.appendChild(el);
+    labels.push(Object.assign(el, { at: new THREE.Vector3(x, -0.15, z + 0.6), fam }));
+  });
+  const b = document.createElement('button'); b.textContent = F.label; b.dataset.fam = fam;
+  b.onclick = () => focus(fam); rowsEl.appendChild(b);
+});
+
+// Warm lamps, one per row, for the night view (the town's walls are warmed by its lamps too).
+const lamps = fams.map(([, ], ri) => { const l = new THREE.PointLight('#ffc77a', 0, 14, 1.6); l.position.set(ri * ROW, 3.2, 2.6); scene.add(l); return l; });
+
+let night = P.has('night');
+function setNight(on) {
+  night = on;
+  BUILDING_U.nightLift.value = on ? 0.13 : 0;
+  scene.background = new THREE.Color(on ? '#0e1a3a' : '#bcdcf5');
+  hemi.color.set(on ? '#5a73a8' : '#d8ecff'); hemi.groundColor.set(on ? '#2a3550' : '#f2ecff'); hemi.intensity = on ? 0.7 : 1.4;
+  sun.color.set(on ? '#9fb6ff' : '#fff1dc'); sun.intensity = on ? 0.5 : 2.4;
+  for (const l of lamps) l.intensity = on ? 26 : 0;
+  renderer.toneMappingExposure = on ? 1.3 : 1.0;
+  document.getElementById('night').textContent = on ? 'Day' : 'Night';
+}
+const target = new THREE.Vector3(), camGoal = new THREE.Vector3();
+let current = null;
+function focus(fam, instant = false) {
+  current = fam;
+  const x = rowZ[fam] ?? 0, narrow = innerWidth < innerHeight;
+  target.set(x, 1.8, 0); camGoal.set(x + (narrow ? 2 : 1.5), 2.6, narrow ? 17 : 10.5);
+  if (instant) { controls.target.copy(target); camera.position.copy(camGoal); }
+  for (const b of rowsEl.children) b.classList.toggle('on', b.dataset.fam === fam);
+}
+let flying = 0;
+for (const b of rowsEl.children) b.addEventListener('click', () => { flying = 1; });
+controls.addEventListener('start', () => { flying = 0; });
+document.getElementById('night').onclick = () => setNight(!night);
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
+setNight(night);
+focus(P.get('row') ?? 'timber', true);
+const v = new THREE.Vector3();
+renderer.setAnimationLoop(() => {
+  if (flying) { controls.target.lerp(target, 0.12); camera.position.lerp(camGoal, 0.12); if (camera.position.distanceTo(camGoal) < 0.02) flying = 0; }
+  controls.update(); renderer.render(scene, camera);
+  for (const l of labels) {
+    v.copy(l.at).project(camera);
+    const vis = l.fam === current && v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
+    l.style.display = vis ? '' : 'none';
+    if (vis) { l.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; l.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`; }
+  }
+});
+window.__boardReady = true;
+</script>
+</body>
+</html>
