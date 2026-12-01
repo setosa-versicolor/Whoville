@@ -348,7 +348,7 @@ function drawMinimap() {
 }
 
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
-if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene)); console.log('effects ported:', (await import('./gpufx.js')).portFx(scene)); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite })); console.log('effects ported:', (await import('./gpufx.js')).portFx(scene)); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;

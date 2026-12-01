@@ -24,35 +24,35 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/buildmat.js": "./src/buildmat.js?v=c3521bbf64",
-    "./src/character.js": "./src/character.js?v=c3521bbf64",
-    "./src/gpu.js": "./src/gpu.js?v=c3521bbf64",
-    "./src/gpufx.js": "./src/gpufx.js?v=c3521bbf64",
-    "./src/gpumats.js": "./src/gpumats.js?v=c3521bbf64",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=c3521bbf64",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=c3521bbf64",
-    "./src/grinch.js": "./src/grinch.js?v=c3521bbf64",
-    "./src/heist.js": "./src/heist.js?v=c3521bbf64",
-    "./src/houses.js": "./src/houses.js?v=c3521bbf64",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=c3521bbf64",
-    "./src/impostors.js": "./src/impostors.js?v=c3521bbf64",
-    "./src/layout.js": "./src/layout.js?v=c3521bbf64",
-    "./src/main.js": "./src/main.js?v=c3521bbf64",
-    "./src/marquee.js": "./src/marquee.js?v=c3521bbf64",
-    "./src/post.js": "./src/post.js?v=c3521bbf64",
-    "./src/smoke.js": "./src/smoke.js?v=c3521bbf64",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=c3521bbf64",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=c3521bbf64",
-    "./src/snow/look.js": "./src/snow/look.js?v=c3521bbf64",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=c3521bbf64",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=c3521bbf64",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=c3521bbf64",
-    "./src/touch.js": "./src/touch.js?v=c3521bbf64",
-    "./src/util3d.js": "./src/util3d.js?v=c3521bbf64",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=c3521bbf64",
-    "./src/whimsy.js": "./src/whimsy.js?v=c3521bbf64",
-    "./src/whohouse.js": "./src/whohouse.js?v=c3521bbf64",
-    "./src/world.js": "./src/world.js?v=c3521bbf64"
+    "./src/buildmat.js": "./src/buildmat.js?v=97ecac0040",
+    "./src/character.js": "./src/character.js?v=97ecac0040",
+    "./src/gpu.js": "./src/gpu.js?v=97ecac0040",
+    "./src/gpufx.js": "./src/gpufx.js?v=97ecac0040",
+    "./src/gpumats.js": "./src/gpumats.js?v=97ecac0040",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=97ecac0040",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=97ecac0040",
+    "./src/grinch.js": "./src/grinch.js?v=97ecac0040",
+    "./src/heist.js": "./src/heist.js?v=97ecac0040",
+    "./src/houses.js": "./src/houses.js?v=97ecac0040",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=97ecac0040",
+    "./src/impostors.js": "./src/impostors.js?v=97ecac0040",
+    "./src/layout.js": "./src/layout.js?v=97ecac0040",
+    "./src/main.js": "./src/main.js?v=97ecac0040",
+    "./src/marquee.js": "./src/marquee.js?v=97ecac0040",
+    "./src/post.js": "./src/post.js?v=97ecac0040",
+    "./src/smoke.js": "./src/smoke.js?v=97ecac0040",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=97ecac0040",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=97ecac0040",
+    "./src/snow/look.js": "./src/snow/look.js?v=97ecac0040",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=97ecac0040",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=97ecac0040",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=97ecac0040",
+    "./src/touch.js": "./src/touch.js?v=97ecac0040",
+    "./src/util3d.js": "./src/util3d.js?v=97ecac0040",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=97ecac0040",
+    "./src/whimsy.js": "./src/whimsy.js?v=97ecac0040",
+    "./src/whohouse.js": "./src/whohouse.js?v=97ecac0040",
+    "./src/world.js": "./src/world.js?v=97ecac0040"
   }
 }
 </script>
@@ -72,7 +72,7 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { WALL_VARIANTS, wallPicks } from './src/wallvariants.js';
-import { wallNodeMaterial } from './src/gpuwalls.js';
+import { wallNodeMaterial, bakeWalls, allPairs } from './src/gpuwalls.js';
 import { SURF, BUILDING_U } from './src/buildmat.js';
 
 const P = new URLSearchParams(location.search);
@@ -109,6 +109,7 @@ function wallPiece(w, h, y0, color) {
   return g;
 }
 const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const baked = await bakeWalls(renderer, allPairs(), { res: matchMedia('(pointer: coarse)').matches ? 256 : 512 });
 const labels = [], rowsEl = document.getElementById('rows'), rowZ = {};
 const fams = Object.entries(WALL_VARIANTS);
 fams.forEach(([fam, F], ri) => {
@@ -119,10 +120,10 @@ fams.forEach(([fam, F], ri) => {
     const p = { ...picks, [fam]: vk };
     const g = new THREE.Group(); g.position.set(x, 0, z);
     const surf = SURF[fam], isStone = fam === 'stone';
-    const upper = new THREE.Mesh(wallPiece(W, isStone ? H : H - FOOT, isStone ? 0 : FOOT, COLORS[fam]), wallNodeMaterial(base, { picks: p, force: { surf } }));
+    const upper = new THREE.Mesh(wallPiece(W, isStone ? H : H - FOOT, isStone ? 0 : FOOT, COLORS[fam]), wallNodeMaterial(base, { baked, picks: p, force: { surf } }));
     upper.castShadow = upper.receiveShadow = true; g.add(upper);
     if (!isStone) {
-      const foot = new THREE.Mesh(wallPiece(W + 0.06, FOOT, 0, '#8a857e'), wallNodeMaterial(base, { picks: p, force: { surf: SURF.stone, band: true } }));
+      const foot = new THREE.Mesh(wallPiece(W + 0.06, FOOT, 0, '#8a857e'), wallNodeMaterial(base, { baked, picks: p, force: { surf: SURF.stone, band: true } }));
       foot.castShadow = foot.receiveShadow = true; g.add(foot);
     }
     // Snow on the coping and banked against the foot.
@@ -181,6 +182,7 @@ renderer.setAnimationLoop(() => {
     if (vis) { l.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`; l.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`; }
   }
 });
+window.__board = { baked, renderer, camera, controls, rowZ };
 window.__boardReady = true;
 </script>
 </body>

@@ -74,9 +74,11 @@ export function hideUnported(scene) {
 }
 
 // Swap the game's custom materials for their node versions (gpumats.js), once per material.
-export async function convertMaterials(scene) {
+export async function convertMaterials(scene, renderer, { lite = false } = {}) {
   const M = await import('./gpumats.js');
-  const W = await import('./gpuwalls.js');
+  const W = await import('./gpuwalls.js'), { wallPicks } = await import('./wallvariants.js');
+  // The wall materials are baked into textures once, by the GPU (gpuwalls.js).
+  const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: lite ? 256 : 512 });
   const cache = new Map();
   const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
@@ -85,7 +87,7 @@ export async function convertMaterials(scene) {
     mat.__instanced = inst;
     let out = mat;
     if (mat.userData?.snowLook) out = M.snowNodeMaterial(mat);
-    else if (mat.userData?.building === 'body') out = W.wallNodeMaterial(mat);
+    else if (mat.userData?.building === 'body') out = W.wallNodeMaterial(mat, { baked, picks });
     else if (mat.userData?.building === 'glass' && M.glassNodeMaterial) out = M.glassNodeMaterial(mat);
     else if (mat.userData?.fur) out = M.furNodeMaterial(mat);
     else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
