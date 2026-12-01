@@ -131,8 +131,10 @@ two in, and **G** summons one on demand.
   are being ported to the node system one at a time:
   - not yet ported: walls, glass, snow shading, the light map, snow layer and footprints,
     distant-building impostors, flakes, smoke, fur and the lamp glow;
-  - until a part is ported, it's drawn with plain materials, or hidden, and all buildings are
-    drawn in full detail.
+  - distant-building impostors are ported (`src/impostors-gpu.js`): the atlas is shot view by
+    view into a small target and copied into place, with a separate window mask, and the cards
+    are a node material. For now cards and buildings swap without the dither cross-fade;
+  - until a part is ported, it's drawn with plain materials, or hidden.
 
   The default renderer is unchanged until the WebGPU path matches or beats it.
 

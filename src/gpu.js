@@ -31,7 +31,6 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
     lit = vec4(color.rgb.mul(mix(float(1), aoPass.getTextureNode().r, 0.85)), color.a);
   }
   const bloomPass = bloom(lit, 0.5, 0.42, 2.6);
-  if (lite) bloomPass.setSize?.(0.5);
   const uNight = uniform(1);
   const graded = Fn(() => {
     const c = renderOutput(lit.add(bloomPass)).rgb.toVar();

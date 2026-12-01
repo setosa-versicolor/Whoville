@@ -122,7 +122,7 @@ const W_CLASSES = [6, 7, 8, 9], D_CLASSES = [5.6, 6.4, 7.4, 8.6];
 const nearest = (arr, v) => arr.reduce((p, c) => (Math.abs(c - v) < Math.abs(p - v) ? c : p));
 const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 
-export function buildHouses(L, { lite = false, renderer, impostors = true } = {}) {
+export async function buildHouses(L, { lite = false, renderer, impostors = true } = {}) {
   const VARIANTS = lite ? 2 : 4;
   // Patterned walls and glass windows (see buildmat.js).
   const mats = makeBuildingMaterials({ relief: !lite });
@@ -214,9 +214,12 @@ export function buildHouses(L, { lite = false, renderer, impostors = true } = {}
 
   // Impostors for everything further away: snapshots of each prototype, drawn as cards.
   // (Without impostors, on the WebGPU path until they're ported, every building is full detail.)
-  const atlas = impostors ? buildAtlas(renderer, new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), { body: bodyMat, glow: glowMat, snow: ROOF_SNOW }, { lite }) : null;
+  // impostors: true (WebGL), 'gpu' (the WebGPU renderer's version), or false (full detail everywhere).
+  const protoMap = new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), mats3 = { body: bodyMat, glow: glowMat, snow: ROOF_SNOW };
+  const gpuImp = impostors === 'gpu' ? await import('./impostors-gpu.js') : null;
+  const atlas = gpuImp ? await gpuImp.buildAtlasGPU(renderer, protoMap, mats3, { lite }) : impostors ? buildAtlas(renderer, protoMap, mats3, { lite }) : null;
   const all = [...protos.entries()].flatMap(([k, p]) => p.list.map((it) => ({ ...it, key: k, p })));
-  const cards = atlas ? impostorMesh(atlas, all.length) : null;
+  const cards = !atlas ? null : gpuImp ? gpuImp.impostorMeshGPU(atlas, all.length) : impostorMesh(atlas, all.length);
   if (cards) group.add(cards);
   for (const it of all) {
     if (!atlas) { it.center = new THREE.Vector3().setFromMatrixPosition(it.mtx); it.card = null; continue; }
@@ -226,7 +229,7 @@ export function buildHouses(L, { lite = false, renderer, impostors = true } = {}
   }
   // Detail distance depends on where you're looking: far in front of the camera, short
   // behind and to the sides (those buildings are off-screen or at the edge anyway).
-  const AHEAD = !atlas ? 1e9 : lite ? 110 : 170, AROUND = !atlas ? 1e9 : lite ? 28 : 38, HYST = 10, FADE_S = 0.45;
+  const AHEAD = !atlas ? 1e9 : lite ? 110 : 170, AROUND = !atlas ? 1e9 : lite ? 28 : 38, HYST = 10, FADE_S = gpuImp ? 1e-4 : 0.45;
   const A = cards?.geometry.attributes;
   const fwd = new THREE.Vector3(), to = new THREE.Vector3(), lastCam = new THREE.Vector3(1e9, 0, 0);
   for (const it of all) it.fade = 0;
@@ -289,10 +292,12 @@ export function buildHouses(L, { lite = false, renderer, impostors = true } = {}
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards?.geometry.instanceCount ?? 0, total: all.length }),
     setNight(on) {
       mats.setNight(on);
-      if (cards) {
-        cards.material.uniforms.uLight.value.set(on ? '#7d8299' : '#ffffff');
-        cards.material.uniforms.uLift.value = on ? 0.3 : 0;
-        cards.material.uniforms.uHazeColor.value.set(on ? '#1a2546' : '#cfe0f0');
+      const cu = cards?.userData.U ?? cards?.material.uniforms;
+      if (cu) {
+        cu.uLight.value.set(on ? (cu.uGlow ? '#8d97bd' : '#5f6684') : '#ffffff');
+        cu.uLift.value = on ? (cu.uGlow ? 0.22 : 0.13) : 0;
+        cu.uHazeColor.value.set(on ? '#121c3a' : '#cfe0f0');
+        if (cu.uGlow) cu.uGlow.value = on ? 3.2 : 1.6;   // lit windows bloom from afar
       }
     },
     markStolen(i) { lights.setColorAt(i, new THREE.Color('#62d84e')); lights.instanceColor.needsUpdate = true; },

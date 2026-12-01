@@ -73,7 +73,7 @@ applyMode();
 const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
-houses = buildHouses(L, { lite, renderer, impostors: !GPU });
+houses = await buildHouses(L, { lite, renderer, impostors: GPU ? 'gpu' : true });
 scene.add(world, houses.group);
 
 // Moon and stars for the night sky.
