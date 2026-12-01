@@ -348,8 +348,9 @@ export function buildLayout(town) {
     if (rise < 4 || rise / h > STEP_SLOPE) return null;
     const pts = [], n = Math.ceil(h / 0.5);
     for (let i = 0; i <= n; i++) { const t = i / n; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, lo.z + rise * t]); }
-    // Keep well apart from other stairs.
+    // Keep well apart from other stairs: no shared landings, and never crossing one on the way.
     if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 25)))) return null;
+    if (stairs.some((o) => o.pts.some((e, k) => k % 2 === 0 && pts.some((q, j) => j % 2 === 0 && Math.abs(q[0] - e[0]) < 6 && Math.abs(q[1] - e[1]) < 6 && Math.hypot(q[0] - e[0], q[1] - e[1]) < 6)))) return null;
     // Never cut across another street, square or court on the way.
     const mid = pts.filter((_, i) => i > 16 && i < n - 16);
     if (streets.some((o) => o.pts.some(([x, y]) => mid.some((q) => Math.abs(q[0] - x) < o.halfW + 3 && Math.abs(q[1] - y) < o.halfW + 3 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 3)))) return null;
@@ -369,21 +370,6 @@ export function buildLayout(town) {
     return best;
   };
   // Between loops of Corkscrew Way, at a few bearings away from the lanes and the Zig-Zag.
-  // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
-  const lastAt = [];
-  for (let bd = 150; bd < 150 + 360; bd += 4) {
-    const b = bd * DEG, radii = spiralRadiiAt(b);
-    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
-    for (let k = 0; k < radii.length - 1; k++) {
-      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
-      // Straight up the slope where it's gentle enough, else slanting across it.
-      const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
-      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
-        const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
-        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
-      }
-    }
-  }
   // Each hill lane: a stair (or a spiral tower, for ledge lanes) from its start down to the loop below.
   for (const s of streets.filter((t) => t.hillLane)) {
     const a = s.pts[0], top = { x: a[0], y: a[1], z: s.z[0], s };
@@ -404,6 +390,21 @@ export function buildLayout(town) {
     }
   }
 
+  // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
+  const lastAt = [];
+  for (let bd = 150; bd < 150 + 360; bd += 4) {
+    const b = bd * DEG, radii = spiralRadiiAt(b);
+    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
+    for (let k = 0; k < radii.length - 1; k++) {
+      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
+      // Straight up the slope where it's gentle enough, else slanting across it.
+      const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
+      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
+        const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
+        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
+      }
+    }
+  }
   // ---------- terrain: carve shelves, plazas and stairs into the ground ----------
   // A 1 m grid over the whole town. Each cell takes the level of the nearest street (or plaza,
   // or stair) out to that street's shelf width, then blends back to the natural ground over a
