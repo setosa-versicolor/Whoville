@@ -386,7 +386,7 @@ export function buildLayout(town) {
   // towers drop from ledge lanes to the loop below. Straight stairs are carved into the hillside.
   const STEP_SLOPE = 0.66;
   const nearestOn = (s, x, y) => { let best = 1e9, bi = 0; for (let i = 0; i < s.pts.length; i++) { const d = Math.hypot(s.pts[i][0] - x, s.pts[i][1] - y); if (d < best) { best = d; bi = i; } } return { d: best, i: bi, x: s.pts[bi][0], y: s.pts[bi][1], z: s.z[bi], s }; };
-  const addStraight = (lo, hi, name) => {
+  const addStraight = (lo, hi, name, landing = 25, { endMargin = 12, angMax = 0.8 } = {}) => {
     const dx = hi.x - lo.x, dy = hi.y - lo.y, l2 = Math.hypot(dx, dy), ux = dx / l2, uy = dy / l2;
     const p0 = [lo.x + ux * (lo.s.halfW - 0.3), lo.y + uy * (lo.s.halfW - 0.3)], p1 = [hi.x - ux * (hi.s.halfW - 0.3), hi.y - uy * (hi.s.halfW - 0.3)];
     const h = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), rise = hi.z - lo.z;
@@ -394,7 +394,7 @@ export function buildLayout(town) {
     const pts = [], n = Math.ceil(h / 0.5);
     for (let i = 0; i <= n; i++) { const t = i / n; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, lo.z + rise * t]); }
     // Keep well apart from other stairs: no shared landings, and never crossing one on the way.
-    if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 25)))) return null;
+    if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < landing)))) return null;
     // Crossing another stair is allowed (and fun) only as a clean leap over it: a real angle,
     // well clear of both stairs' ends, with headroom of 3.4 m or more where they cross.
     for (const o of stairs) {
@@ -403,10 +403,12 @@ export function buildLayout(town) {
       if (!best) continue;
       if (o.kind !== 'straight') return null;
       const m = o.pts.length - 1, ang = Math.abs(Math.cos(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - Math.atan2(o.pts[m][1] - o.pts[0][1], o.pts[m][0] - o.pts[0][0])));
-      if (best.dz < 3.4 || ang > 0.8 || best.j < 12 || best.j > n - 12 || best.k < 12 || best.k > m - 12) return null;
+      if (best.dz < 3.4 || ang > angMax || best.j < endMargin || best.j > n - endMargin || best.k < endMargin || best.k > m - endMargin) return null;
     }
     // Never cut across another street, square or court on the way.
     const mid = pts.filter((_, i) => i > 16 && i < n - 16);
+    // Nor come anywhere near a street it doesn't serve (a stair's cutting would block the road).
+    if (streets.some((o) => o !== lo.s && o !== hi.s && o.pts.some(([x, y]) => pts.some((q) => Math.abs(q[0] - x) < o.halfW + 2.5 && Math.abs(q[1] - y) < o.halfW + 2.5 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 2.5)))) return null;
     if (streets.some((o) => o.pts.some(([x, y]) => mid.some((q) => Math.abs(q[0] - x) < o.halfW + 3 && Math.abs(q[1] - y) < o.halfW + 3 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 3)))) return null;
     if (plazas.some((pl) => mid.some((q) => Math.hypot(q[0] - pl.x, q[1] - pl.y) < pl.r + 4))) return null;
     const st = { kind: 'straight', pts: pts.reverse(), w: 2.8, name, hiName: hi.s.name, loName: lo.s.name, zTop: hi.z, zBot: lo.z };
@@ -428,15 +430,17 @@ export function buildLayout(town) {
   // Between loops of Corkscrew Way, at a few bearings away from the lanes and the Zig-Zag.
   // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
   const lastAt = [];
-  for (let bd = 150; bd < 150 + 360; bd += 4) {
+  const bearings = [];
+  for (let bd = 150; bd < 150 + 360; bd += 4) bearings.push(bd);
+  for (const bd of bearings) {
     const b = bd * DEG, radii = spiralRadiiAt(b);
     for (let k = 0; k < radii.length - 1; k++) {
-      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
+      if ((lastAt[k] ?? []).some((u) => angDist(u * DEG, b) < 45 * DEG)) continue;
       // Straight up the slope where it's gentle enough, else slanting across it.
       const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
       for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
         const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
-        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
+        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { (lastAt[k] ??= []).push(bd); break; }
       }
     }
   }
@@ -453,13 +457,32 @@ export function buildLayout(town) {
       stairs.push(tw);
     } else {
       const rb = Math.hypot(below.x, below.y), b0 = Math.atan2(below.y, below.x);
-      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
+      for (const dd of [0, 10, -10, 20, -20, 30, -30, 40, -40, 50, -50]) {
         const lo = nearestOn(corkscrew, rb * Math.cos(b0 + dd * DEG), rb * Math.sin(b0 + dd * DEG));
         if (lo.d < 8 && addStraight(lo, top, s.name)) break;
       }
     }
   }
 
+  if (!stairs.some((q) => q.kind === 'straight' && q.pts.some((p, i) => stairs.some((o) => o !== q && o.kind === 'straight' && o.pts.some((e) => Math.hypot(e[0] - p[0], e[1] - p[1]) < 2 && Math.abs(e[2] - p[2]) > 3.4)))))   // An over-and-under: a Corkscrew Way stair that leaps over a lane's stair on an arch. Search
+  // for loop-to-loop flights whose line crosses a lane stair, and keep the first one the rules
+  // accept (headroom, angle, clear of both stairs' ends).
+{
+    const seg = (a, b, c, d) => { const den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]); if (Math.abs(den) < 1e-9) return false; const t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den, u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den; return t > 0.2 && t < 0.8 && u > 0.12 && u < 0.85; };
+    let done = false;
+    for (const ls of stairs.filter((q) => q.kind === 'straight')) {
+      if (done) break;
+      const A = ls.pts[0], Bp = ls.pts.at(-1), mb = Math.atan2((A[1] + Bp[1]) / 2, (A[0] + Bp[0]) / 2), mr = Math.hypot((A[0] + Bp[0]) / 2, (A[1] + Bp[1]) / 2);
+      const near = corkscrew.pts.map((p, i) => i).filter((i) => i % 2 === 0 && angDist(Math.atan2(corkscrew.pts[i][1], corkscrew.pts[i][0]), mb) < 1.1);
+      const outer = near.filter((i) => Math.hypot(...corkscrew.pts[i]) > mr + 5), inner = near.filter((i) => Math.hypot(...corkscrew.pts[i]) < mr - 5);
+      for (const io of outer) { if (done) break; for (const ii of inner) {
+        const lo = { x: corkscrew.pts[io][0], y: corkscrew.pts[io][1], z: corkscrew.z[io], s: corkscrew }, hi = { x: corkscrew.pts[ii][0], y: corkscrew.pts[ii][1], z: corkscrew.z[ii], s: corkscrew };
+        if (hi.z - lo.z < 15 || hi.z - lo.z > 45 || Math.hypot(hi.x - lo.x, hi.y - lo.y) > 90 || !seg([lo.x, lo.y], [hi.x, hi.y], A, Bp)) continue;
+        const st = addStraight(lo, hi, 'Corkscrew Way', 12, { endMargin: 8, angMax: 0.87 });
+        if (st) { st.flyover = true; done = true; break; }
+      } }
+    }
+  }
   // ---------- terrain: carve shelves, plazas and stairs into the ground ----------
   // A 1 m grid over the whole town. Each cell takes the level of the nearest street (or plaza,
   // or stair) out to that street's shelf width, then blends back to the natural ground over a

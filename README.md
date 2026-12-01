@@ -128,7 +128,9 @@ The plan is generated in `src/layout.js`:
 - **Stairs** climb between the loops, straight up where the slope allows and slanting across
   it where it doesn't, with railings, lanterns and signposts at both ends. **Spiral stair
   towers** drop from ledge lanes to the loop below. Where two stairs cross, the higher one leaps over the
-  lower on a little stone arch, and you can walk either.
+  lower on a little stone arch, and you can walk either. If no crossing happens on its own,
+  the plan searches for one, so the town always has at least one over-and-under. A stair never
+  comes near a street it doesn't serve, so it can't cut across a road.
 - **Houses climb the hillside.** Each street cuts a narrow ledge into the hill. In places
   there's a deeper shelf on the uphill side for a row of houses at street level, and elsewhere
   the houses perch on the bank above. Behind the street front, more houses step up and down
@@ -157,6 +159,7 @@ The plan is generated in `src/layout.js`:
 ![A street on the hill](docs/hill-street.png)
 ![A long stair between the loops](docs/hill-stair.png)
 ![Crossroads Square market at night](docs/crossroads-market.png)
+![Two stairs crossing over and under](docs/stair-crossover.png)
 ![Plan](docs/plan.png)
 
 ## Storybook streets
