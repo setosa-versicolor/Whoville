@@ -24,7 +24,7 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
   const color = scenePass.getTextureNode('output');
   let lit = color;
   let aoPass = null;
-  if (!lite) {
+  if (!lite && !new URLSearchParams(location.search).has('noao')) {
     // Normals rebuilt from depth: transparent sprites (flakes, smoke) write no depth, so they
     // can't cast AO (a normal buffer would take their square outlines).
     aoPass = ao(scenePass.getTextureNode('depth'), null, camera);

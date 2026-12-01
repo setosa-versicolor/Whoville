@@ -21,29 +21,63 @@ import { SNOW_UNIFORMS } from './snow/look.js';
 import { mod, textureLevel } from 'three/tsl';
 
 // ---------- the snow map ----------
-export function bakeSnowMap(L) {
-  const G = L.grid, nx = G.nx, ny = G.ny, data = new Float32Array(nx * ny * 4);
+// Two maps: a fine one (1 m) over the town, and a coarse one (2 m) over everything you can walk
+// to beyond it (the trail up Mt. Crumpit, the Overlook, the cave), so the cover is everywhere.
+const OUTER = { x0: -760, x1: 400, y0: -460, y1: 1720, s: 2 };
+function bake(L, x0, y0, s, nx, ny, streets, data, row0, W) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const x = G.x0 + i * G.s, y = G.y0 + j * G.s, k = (j * nx + i) * 4;
+    const x = x0 + i * s, y = y0 + j * s, k = ((row0 + j) * W + i) * 4;
     data[k] = L.topSurface(x, y);
     data[k + 1] = L.snowDepthAt(x, y);
-    const ns = L.nearestStreet(x, y, 14);
+    const ns = streets ? L.nearestStreet(x, y, 14) : null;
     data[k + 2] = ns ? Math.min(3, ns.d / ns.s.halfW) : 3;
     data[k + 3] = L.slopeAt(x, y);
   }
-  const tex = new THREE.DataTexture(data, nx, ny, THREE.RGBAFormat, THREE.FloatType);
+  return { x0, y0, s, nx, ny, row0 };
+}
+// Snow smooths what's under it: soften the small landings and kinks of the streets' surface
+// (they would show as creases along the map's grid), but never across a wall or a step.
+function smoothStreets(data, W, nx, ny) {
+  const wts = [1, 2, 3, 2, 1];
+  for (const [dx, dy] of [[1, 0], [0, 1]]) {
+    const h = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) h[j * nx + i] = data[(j * W + i) * 4];
+    for (let j = 2; j < ny - 2; j++) for (let i = 2; i < nx - 2; i++) {
+      const k = (j * W + i) * 4;
+      if (data[k + 2] > 1.4) continue;
+      const c = h[j * nx + i];
+      let sum = 0, wsum = 0;
+      for (let t = -2; t <= 2; t++) { const v = h[(j + t * dy) * nx + i + t * dx]; if (Math.abs(v - c) < 0.5) { sum += v * wts[t + 2]; wsum += wts[t + 2]; } }
+      data[k] = sum / wsum;
+    }
+  }
+}
+// Both maps share one texture (the fine one in the top rows, the coarse one below it).
+export function bakeSnowMap(L) {
+  const G = L.grid, O = OUTER;
+  const cnx = Math.round((O.x1 - O.x0) / O.s) + 1, cny = Math.round((O.y1 - O.y0) / O.s) + 1;
+  const W = Math.max(G.nx, cnx), H = G.ny + cny, data = new Float32Array(W * H * 4);
+  const fine = bake(L, G.x0, G.y0, G.s, G.nx, G.ny, true, data, 0, W);
+  const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
+  smoothStreets(data, W, G.nx, G.ny);
+  const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
-  return { tex, x0: G.x0, y0: G.y0, s: G.s, nx, ny };
+  return { tex, fine, coarse };
 }
 
 // Bilinear sample of the map at three.js (x, z) (world y = -z), by hand (float textures need
-// not be filterable everywhere).
-function mapSampler(map) {
+// not be filterable everywhere): the fine part inside its bounds, the coarse part beyond.
+function mapSampler({ tex, fine: F, coarse: C }) {
+  const fx1 = F.x0 + (F.nx - 2) * F.s, fy1 = F.y0 + (F.ny - 2) * F.s;
   return (xz) => {
-    const fx = clamp(xz.x.sub(map.x0).div(map.s), 0, map.nx - 1.001), fy = clamp(xz.y.negate().sub(map.y0).div(map.s), 0, map.ny - 1.001);
+    const wx = xz.x, wy = xz.y.negate();
+    const inF = step(F.x0 + F.s, wx).mul(step(wx, fx1)).mul(step(F.y0 + F.s, wy)).mul(step(wy, fy1)).greaterThan(0.5);
+    const x0 = select(inF, float(F.x0), float(C.x0)), y0 = select(inF, float(F.y0), float(C.y0)), s = select(inF, float(F.s), float(C.s));
+    const nx = select(inF, float(F.nx), float(C.nx)), ny = select(inF, float(F.ny), float(C.ny)), r0 = select(inF, int(F.row0), int(C.row0));
+    const fx = clamp(wx.sub(x0).div(s), 0, nx.sub(1.001)), fy = clamp(wy.sub(y0).div(s), 0, ny.sub(1.001));
     const i = floor(fx), j = floor(fy), u = fx.sub(i), v = fy.sub(j);
-    const at = (di, dj) => textureLoad(map.tex, ivec2(int(i).add(di), int(j).add(dj)));
+    const at = (di, dj) => textureLoad(tex, ivec2(int(i).add(di), int(j).add(dj).add(r0)));
     return mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v);
   };
 }
@@ -70,14 +104,21 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
     return h.sub(fadeFar(xz).mul(depth.add(0.35)));   // far away it tucks under the ground's own snow
   };
   const xz = xzOf(positionLocal);
-  const e = 0.18;
-  const hC = heightAt(xz), hL = heightAt(xz.sub(vec2(e, 0))), hR = heightAt(xz.add(vec2(e, 0))), hD = heightAt(xz.sub(vec2(0, e))), hU = heightAt(xz.add(vec2(0, e)));
+  // The smooth shape of the snow, for the vertex normal: taken a map cell apart, so the slope
+  // eases across cells instead of jumping at their edges (that drew the grid as creases).
+  // Footprints add their own slope per pixel, below.
+  const baseAt = (q) => { const m = sample(q); return m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35))); };
+  const e = 1.0;
+  const hC = heightAt(xz), hL = baseAt(xz.sub(vec2(e, 0))), hR = baseAt(xz.add(vec2(e, 0))), hD = baseAt(xz.sub(vec2(0, e))), hU = baseAt(xz.add(vec2(0, e)));
   const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
   const m0 = sample(xz), t0 = trailAt(xz), ft0 = fadeTrail(xz);
   // Packed into one varying: GPUs allow only ~16 values between the vertex and pixel stages, and
   // with the shadow lookups five separate ones overflowed it (the cover then silently didn't draw).
-  const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, min(m0.z, 2.9).add(floor(clamp(m0.w, 0, 3).mul(10)).mul(3))));
-  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = mod(vPack.w, 3), vSlope = floor(vPack.w.div(3)).div(10);
+  // (Each value gets its own slot: packing two into one number broke where the GPU blended it
+  // between vertices, drawing thin false lines along every step in the packed value.)
+  const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, m0.z));
+  const vNS = varying(vec4(objN, m0.w));
+  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.w;
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
   mat.positionNode = vec3(xz.x, hC, xz.y);
@@ -87,7 +128,7 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
   const pe = 0.04, wq = positionWorld.xz, ftp = fadeTrail(wq);
   const gx = pxH(wq.add(vec2(pe, 0))).sub(pxH(wq.sub(vec2(pe, 0)))).div(2 * pe).mul(ftp);
   const gz = pxH(wq.add(vec2(0, pe))).sub(pxH(wq.sub(vec2(0, pe)))).div(2 * pe).mul(ftp);
-  const vN = varying(objN);
+  const vN = vNS.xyz;
   mat.normalNode = transformNormalToView(normalize(vN.div(vN.y.max(0.2)).sub(vec3(gx, 0, gz))));
   const wp = positionWorld;
   const pr = clamp(vPress, 0, 1);
