@@ -47,7 +47,7 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
   pipe.outputNode = graded;
   // Unlit glowing materials, driven brighter at night so only they bloom (as in post.js).
   const glowMats = new Map();
-  const collect = () => scene.traverse((o) => { const m = o.material; if (o.isMesh && m?.isMeshBasicMaterial && m.fog !== false && !m.map && !m.transparent && !glowMats.has(m)) glowMats.set(m, m.color.clone()); });
+  const collect = () => scene.traverse((o) => { const m = o.material; if (o.isMesh && !m?.userData?.building && m?.isMeshBasicMaterial && m.fog !== false && !m.map && !m.transparent && !glowMats.has(m)) glowMats.set(m, m.color.clone()); });
   collect();
   return {
     enabled: true,
@@ -76,16 +76,19 @@ export function hideUnported(scene) {
 export async function convertMaterials(scene) {
   const M = await import('./gpumats.js');
   const cache = new Map();
-  const conv = (mat) => {
+  const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
-    if (cache.has(mat)) return cache.get(mat);
+    const key = inst ? mat.uuid + 'i' : mat;
+    if (cache.has(key)) return cache.get(key);
+    mat.__instanced = inst;
     let out = mat;
     if (mat.userData?.snowLook) out = M.snowNodeMaterial(mat);
     else if (mat.userData?.building === 'body' && M.wallNodeMaterial) out = M.wallNodeMaterial(mat);
     else if (mat.userData?.building === 'glass' && M.glassNodeMaterial) out = M.glassNodeMaterial(mat);
-    cache.set(mat, out);
+    if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;
+    cache.set(key, out);
     return out;
   };
-  scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material); });
+  scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map((x) => conv(x, !!o.isInstancedMesh)) : conv(o.material, !!o.isInstancedMesh); });
   return cache.size;
 }

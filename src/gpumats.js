@@ -112,3 +112,131 @@ export function copyBasics(m, src) {
   }
   m.name = src.name;
 }
+
+// ---------- building walls ----------
+// The nine wall surfaces of buildmat.js, painted from the building's own coordinates, with the
+// same relief bent into the lighting. A surface id rides on each vertex (aSurf); the stone band
+// at a wall's foot has its own flag (aBand); aAlong is the distance round a lofted wall.
+import { BUILDING_U } from './buildmat.js';
+import { positionGeometry, normalGeometry, vertexColor, If, varying, uniform, time, mod, pow, modelWorldMatrix, instanceIndex, vec4 } from 'three/tsl';
+
+const brickAt = (q, c) => {
+  const by = 0.13, bx = 0.34;
+  const row = floor(q.y.div(by));
+  const g = vec2(q.x.div(bx).add(mod(row, 2).mul(0.5)), q.y.div(by)), f = fract(g), h = hash2(floor(g));
+  const m = float(1).sub(smoothstep(0.03, 0.09, min(min(f.x, f.x.oneMinus()).mul(bx / by), min(f.y, f.y.oneMinus()))));
+  let brick = c.mul(h.mul(0.32).add(0.8)).mul(noise2(q.mul(9)).mul(0.12).add(0.93));
+  brick = mix(brick, brick.mul(vec3(0.72, 0.7, 0.72)), step(0.93, h));
+  return vec4(mix(brick, vec3(0.78, 0.75, 0.70), m.mul(0.9)), m.oneMinus().mul(0.014).add(h.mul(0.003)));
+};
+
+const wallPattern = Fn(([s, p, n, c, arc]) => {
+  const along = arc.greaterThanEqual(0).select(arc, abs(n.x).greaterThan(abs(n.z)).select(p.z.mul(n.x.sign()), p.x.negate().mul(n.z.sign())));
+  const q = vec2(along, p.y);
+  const grain = noise2(vec2(q.x.mul(0.7), q.y.mul(22)));
+  const out = vec4(c.mul(noise2(p.xz.mul(3).add(p.y)).mul(0.06).add(0.96)), 0).toVar();
+  If(s.equal(1), () => {                                       // painted clapboard
+    const f = fract(q.y.div(0.21));
+    const lap = mix(0.74, 1.0, smoothstep(0, 0.22, f)).mul(float(1).sub(smoothstep(0.85, 1, f).mul(0.06)));
+    out.assign(vec4(c.mul(lap).mul(grain.mul(0.05).add(0.97)), f.oneMinus().mul(0.022).mul(smoothstep(0, 0.05, f))));
+  }).ElseIf(s.equal(2), () => {                                // board and batten
+    const f = fract(q.x.div(0.42)), bat = smoothstep(0.8, 0.84, f).mul(float(1).sub(smoothstep(0.96, 0.99, f)));
+    out.assign(vec4(c.mul(bat.mul(0.1).add(0.93)).mul(grain.mul(0.05).add(0.97)), bat.mul(0.03)));
+  }).ElseIf(s.equal(3), () => {                                // natural wood planks
+    const row = floor(q.y.div(0.19)), f = fract(q.y.div(0.19));
+    const h = hash2(vec2(row, floor(q.x.div(2.3).add(hash2(vec2(row, 3))))));
+    const seam = smoothstep(0, 0.07, f).mul(smoothstep(1, 0.93, f));
+    const w = c.mul(h.mul(0.3).add(0.82)).mul(noise2(vec2(q.x.mul(1.2), q.y.mul(40))).mul(0.2).add(0.85));
+    out.assign(vec4(w.mul(mix(0.6, 1.0, seam)), seam.mul(0.01).add(h.mul(0.002))));
+  }).ElseIf(s.equal(4), () => {                                // logs
+    const f = fract(q.y.div(0.34)), rnd = sin(f.mul(3.14159));
+    const h = hash2(vec2(floor(q.y.div(0.34)), 1));
+    out.assign(vec4(c.mul(pow(rnd, 0.6).mul(0.5).add(0.55)).mul(h.mul(0.2).add(0.88)).mul(grain.mul(0.12).add(0.9)), pow(rnd, 0.5).mul(0.07)));
+  }).ElseIf(s.equal(5), () => {                                // brick
+    out.assign(brickAt(q, c));
+  }).ElseIf(s.equal(6), () => {                                // stucco, chipped (when pale) to show brick
+    const st = c.mul(noise2(q.mul(18)).mul(0.06).add(noise2(q.mul(2.3)).mul(0.07)).add(0.92));
+    const chip = smoothstep(0.86, 0.9, noise2(q.mul(0.9).add(4))).mul(smoothstep(0.6, 0.65, noise2(q.mul(3.1)))).mul(smoothstep(0.55, 0.75, dot(c, vec3(0.299, 0.587, 0.114))));
+    out.assign(vec4(mix(st, brickAt(q, vec3(0.66, 0.33, 0.25)).rgb, chip), noise2(q.mul(14)).mul(0.004).add(noise2(q.mul(3)).mul(0.006))));
+  }).ElseIf(s.equal(7), () => {                                // fish-scale shingles
+    const row = floor(q.y.div(0.24));
+    const g = vec2(q.x.div(0.3).add(mod(row, 2).mul(0.5)), q.y.div(0.24));
+    const f = fract(g).sub(vec2(0.5, 0)), d = length(vec2(f.x.mul(1.25), f.y)), h = hash2(floor(g));
+    const edgeS = smoothstep(0.42, 0.5, d).mul(float(1).sub(smoothstep(0.5, 0.6, d)));
+    out.assign(vec4(c.mul(h.mul(0.22).add(0.86)).mul(float(1).sub(edgeS.mul(0.35))).mul(mix(0.82, 1.0, f.y)), f.y.mul(0.014).mul(float(1).sub(smoothstep(0.45, 0.55, d)))));
+  }).ElseIf(s.equal(8), () => {                                // rough coursed stone
+    const row = floor(q.y.div(0.42)), len = hash2(vec2(row, 7)).mul(0.4).add(0.55);
+    const g = vec2(q.x.div(len).add(hash2(vec2(row, 2))), q.y.div(0.42)), f = fract(g), h = hash2(floor(g).add(row.mul(3.7)));
+    const m = float(1).sub(smoothstep(0.04, 0.12, min(min(f.x, f.x.oneMinus()).mul(len).div(0.42), min(f.y, f.y.oneMinus()))));
+    const st = c.mul(h.mul(0.34).add(0.78)).mul(noise2(q.mul(5)).mul(0.18).add(0.9));
+    out.assign(vec4(mix(st, c.mul(0.5), m), m.oneMinus().mul(noise2(q.mul(4).add(h.mul(9))).mul(0.012).add(0.03))));
+  }).ElseIf(s.equal(9), () => {                                // half-timbered
+    const infill = c.mul(noise2(q.mul(16)).mul(0.05).add(0.95));
+    const oak = vec3(0.27, 0.17, 0.11).mul(grain.mul(0.25).add(0.85));
+    const storey = fract(q.y.div(2.6)), bayF = fract(q.x.div(1.4)), bayI = floor(q.x.div(1.4));
+    const beam = step(storey, 0.06).add(step(0.95, storey));
+    const post = step(abs(bayF.sub(0.5)), 0.05);
+    const kx = mod(bayI, 2).lessThan(1).select(bayF, bayF.oneMinus());
+    const knee = step(abs(storey.sub(kx.mul(0.75).add(0.06))), 0.035).mul(step(kx, 0.46)).mul(step(0.5, hash2(vec2(bayI, floor(q.y.div(2.6))))));
+    const wood = clamp(beam.add(post).add(knee), 0, 1);
+    out.assign(vec4(mix(infill, oak, wood), wood.mul(0.035).add(wood.oneMinus().mul(noise2(q.mul(14)).mul(0.004)))));
+  });
+  return out;
+});
+
+export function wallNodeMaterial(src) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  copyBasics(m, src);
+  const band = attribute('aBand', 'float').greaterThan(0.5);
+  const s = band.select(float(8), floor(attribute('aSurf', 'float').add(0.5)));
+  const base = band.select(vec3(0.55, 0.55, 0.58), vertexColor().rgb);
+  const wp = wallPattern(s, positionGeometry, normalize(normalGeometry), base, attribute('aAlong', 'float'));
+  m.colorNode = wp.rgb;
+  if (BUILDING_U.relief) {
+    const rf = float(1).sub(smoothstep(14, 38, length(cameraPosition.sub(positionWorld))));
+    m.normalNode = bumpMap(wp.a.mul(2.2).mul(rf), 1.0);
+  }
+  // At night, lift each building by its own colour (a red house stays red).
+  m.emissiveNode = wp.rgb.mul(reference('value', 'float', BUILDING_U.nightLift));
+  return m;
+}
+
+// ---------- glass windows ----------
+// Glass by day; at night only some rooms lit, each on its own schedule, some with a fire.
+export function glassNodeMaterial(src) {
+  const m = new THREE.MeshBasicNodeMaterial();
+  copyBasics(m, src);
+  const uT = reference('value', 'float', BUILDING_U.uTime), uN = reference('value', 'float', BUILDING_U.uNight);
+  const vWin = varying(attribute('aWin', 'float')).setInterpolation('flat');
+  const uvW = attribute('aWinUV', 'vec2');
+  // One seed per building (roughly): from a coarse grid cell of where it stands, passed flat so a
+  // pane never splits. Merged one-off buildings: always someone home.
+  const cellSeed = varying(hash2(floor(positionWorld.xz.div(12)))).setInterpolation('flat');
+  const bldg = src.__instanced ? cellSeed : float(0.5);
+  const camDist = length(cameraPosition.sub(positionWorld));
+  const warm = vertexColor().rgb;
+  const night = uN.greaterThan(0.5);
+  const sky = night.select(mix(vec3(0.02, 0.03, 0.07), vec3(0.10, 0.14, 0.26), uvW.y), mix(vec3(0.16, 0.22, 0.32), vec3(0.62, 0.74, 0.88), uvW.y));
+  const sheen = smoothstep(0.08, 0, abs(fract(uvW.x.mul(0.8).add(uvW.y.mul(0.55))).sub(0.35))).mul(night.select(0.12, 0.28));
+  const glass = sky.add(sheen);
+  const seed = fract(vWin.mul(7.31).add(bldg.mul(3.17)));
+  const shop = step(9.5, vWin);
+  const home = shop.greaterThan(0.5).select(float(1), step(0.22, fract(bldg.mul(13.7))));
+  const period = fract(seed.mul(3.3)).mul(55).add(35);
+  const tt = uT.add(seed.mul(211)).div(period), ep = floor(tt);
+  const onNow = step(0.42, hash2(vec2(seed, ep))), onPrev = step(0.42, hash2(vec2(seed, ep.sub(1))));
+  const on = max(mix(onPrev, onNow, smoothstep(0, float(2).div(period), fract(tt))), shop.mul(0.9)).mul(home);
+  const fire = step(0.8, fract(seed.mul(5.7)));
+  const flick = float(1).sub(fire.mul(0.18).mul(sin(uT.mul(9).add(seed.mul(40))).mul(sin(uT.mul(4.3).add(seed.mul(13)))).mul(0.5).add(0.5)));
+  const curtain = clamp(smoothstep(0.24, 0.12, uvW.x).add(smoothstep(0.76, 0.88, uvW.x)), 0, 1);
+  let room = warm.mul(mix(vec3(0.95, 0.6, 0.3), vec3(1.0, 0.88, 0.7), clamp(uvW.y, 0, 1))).mul(flick);
+  room = mix(room, warm.mul(vec3(0.8, 0.38, 0.28)).mul(0.75), curtain.mul(0.7));
+  const boost = mix(float(1.35), mix(float(3.4), float(2.45), shop), smoothstep(5, 16, camDist));
+  let col = mix(glass, room.mul(boost), on.mul(uN));
+  const bars = max(step(abs(uvW.x.sub(0.5)), 0.028), step(abs(uvW.y.sub(0.52)), 0.022));
+  col = mix(col, vec3(0.93, 0.9, 0.84).mul(night.select(on.mul(0.5).add(0.18), float(1))), bars);
+  // Bulbs, lanterns and signs (aWin < 0): their own colour, shining at night.
+  const glowOnly = warm.mul(uN.mul(2.6).mul(smoothstep(5, 16, camDist)).add(1));
+  m.colorNode = vWin.greaterThanEqual(0).select(col, glowOnly);
+  return m;
+}

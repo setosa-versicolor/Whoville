@@ -165,8 +165,11 @@ vec3 glassColour(vec3 warm) {
   return col;
 }`;
 
+// The live uniforms of the current building materials (the WebGPU path's node versions read them).
+export const BUILDING_U = { nightLift: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, relief: true };
 export function makeBuildingMaterials({ relief = true } = {}) {
-  const nightLift = { value: 0 };
+  const nightLift = BUILDING_U.nightLift;
+  BUILDING_U.relief = relief;
   const body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   body.onBeforeCompile = (sh) => {
     sh.uniforms.uNightLift = nightLift;
@@ -190,8 +193,9 @@ export function makeBuildingMaterials({ relief = true } = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uNightLift;');
   };
   body.customProgramCacheKey = () => 'building-body-' + relief;
+  body.userData.building = 'body';
 
-  const glassU = { uTime: { value: 0 }, uNight: { value: 0 } };
+  const glassU = { uTime: BUILDING_U.uTime, uNight: BUILDING_U.uNight };
   const glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, glassU);
@@ -208,6 +212,7 @@ export function makeBuildingMaterials({ relief = true } = {}) {
   else diffuseColor.rgb *= 1.0 + 2.6 * uNight * smoothstep(5.0, 16.0, vCamDist);   // bulbs, lanterns and signs shine at night`);
   };
   glass.customProgramCacheKey = () => 'building-glass';
+  glass.userData.building = 'glass';
 
   return {
     body, glass,
