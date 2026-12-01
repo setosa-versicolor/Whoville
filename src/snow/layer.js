@@ -75,7 +75,7 @@ float snowH(vec2 xz, float depth, float fade) {
   diffuseColor.rgb *= 1.0 - 0.18 * pr;                      // compacted snow scatters less light
   diffuseColor.rgb *= 1.0 + 0.06 * clamp(vRim, 0.0, 1.0);   // fresh rims catch the light`)
       // Shared snow look: relief (flattened where pressed), blue shadows, contact darkening, sparkle.
-      patchSnowFragment(sh, { sparkle: '1.0 - clamp(vPress, 0.0, 1.0)', relief: '1.0 - clamp(vPress, 0.0, 1.0)' });
+      patchSnowFragment(sh, { sparkle: '1.0 - clamp(vPress, 0.0, 1.0)', relief: '1.0 - clamp(vPress, 0.0, 1.0)', trample: 'smoothstep(0.2, 0.11, vDepth)' });
     };
     return mat;
   }

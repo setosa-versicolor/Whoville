@@ -59,6 +59,38 @@ vec3 nightLight(vec3 wp) {
   if (uNight < 0.01 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
   return texture(uLightMap, uv).rgb * uNight;
 }
+// Bump from a height's screen-space slope (no tangents needed; works on any surface).
+vec3 bumpNormal(vec3 surfPos, vec3 n, float h, float faceDir) {
+  vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - grad);
+}
+// Trampled snow: overlapping boot prints at all angles, lumps, sled runners along streets.
+float printAt(vec2 p, float seed) {
+  vec2 c = floor(p / 0.48), f = p - c * 0.48;
+  float best = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 cc = c + vec2(i, j), h = vec2(snowHash(cc + seed), snowHash(cc + seed + 7.1));
+    if (snowHash(cc + seed + 3.3) < 0.55) continue;
+    vec2 o = (vec2(i, j) + h) * 0.48 - f;
+    float a = snowHash(cc + seed + 9.7) * 6.2832, ca = cos(a), sa = sin(a);
+    vec2 q = vec2(ca * o.x - sa * o.y, sa * o.x + ca * o.y) / vec2(0.075, 0.15);
+    best = max(best, 1.0 - smoothstep(0.15, 1.25, length(q)));   // a soft hollow, not an outline
+  }
+  return best;
+}
+float trampleH(vec2 xz) {
+  float pr = max(printAt(xz, 0.0), printAt(xz + 0.23, 11.0) * 0.8);
+  float lump = snowNoise(xz * 2.3) * 0.5 + snowNoise(xz * 6.1) * 0.25;
+  return lump * 0.035 - pr * 0.05;
+}
+// Slush: wet, darker, glossy patches (more of it in the warmth by walls and doors).
+float slushAt(vec2 xz, float edge) {
+  float n = snowNoise(xz * 0.45 + 3.0) * 0.65 + snowNoise(xz * 1.7) * 0.35;
+  return smoothstep(0.62, 0.78, n + edge * 0.35);
+}
 float snowAO(vec3 wp) {
   vec2 uv = (wp.xz - uAOBox.xy) / uAOBox.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
@@ -68,7 +100,8 @@ float snowAO(vec3 wp) {
 
 // Patch an already-prepared standard-material shader (vSnowWorld must be set in the vertex
 // shader). sparkle: a GLSL float expression for the sparkle amount.
-export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false, street = false, lights = true } = {}) {
+export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false, street = false, lights = true, trample = street ? '1.0' : null } = {}) {
+  const edgeExpr = street ? 'smoothstep(0.62, 0.95, abs(vStreetUV.x) / max(1.0, vStreetHalfW))' : '0.0';
   Object.assign(sh.uniforms, SNOW_UNIFORMS);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -81,9 +114,25 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
       vec2 g = vec2(snowRelief(vSnowWorld.xz + vec2(e, 0.0)) - h0, snowRelief(vSnowWorld.xz + vec2(0.0, e)) - h0) / e;
       normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz * up * 1.5);
     }
-  }`)
+  }${trample ? `
+  {
+    // Trampled street snow: prints, lumps and runners show in the light (fading with distance).
+    float tr = (${trample}) * (1.0 - smoothstep(18.0, 45.0, length(cameraPosition - vSnowWorld)));
+    if (tr > 0.01) {
+      float h = trampleH(vSnowWorld.xz) * tr * (1.0 - 0.7 * slushAt(vSnowWorld.xz, ${edgeExpr}));
+      normal = bumpNormal(-vViewPosition, normal, h * 2.6, faceDirection);
+    }
+  }` : ''}`)
     .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   ${ao ? 'diffuseColor.rgb *= mix(0.55, 1.0, snowAO(vSnowWorld));' : ''}
+  ${trample ? `float snowWet = 0.0;
+  {
+    float tr = ${trample};
+    float pr = max(printAt(vSnowWorld.xz, 0.0), printAt(vSnowWorld.xz + 0.23, 11.0) * 0.8) * tr;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.91, 0.97), pr * 0.7);
+    snowWet = slushAt(vSnowWorld.xz, ${edgeExpr}) * tr;
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.5, 0.53), snowWet);
+  }` : ''}
   ${street ? `{
     // Cobblestones under packed snow: they show through in two worn tracks and in scuffed
     // patches; mortar lines between, each stone its own shade.
@@ -119,6 +168,7 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     float ledge = smoothstep(0.75, 0.95, fract(q.y)) * 0.6;
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(stone, vec3(0.95), ledge), vWall);
   }` : ''}`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${trample ? '\n  roughnessFactor = mix(roughnessFactor, 0.18, snowWet);' : ''}`)
     .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
   {
     // Shadowed snow turns cool blue and glows a little from light scattered inside it.
@@ -127,7 +177,7 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.76, 0.87, 1.2), shade);
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.025, 0.045, 0.085) * shade;
   }`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''});${lights ? `
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''}${trample ? ' * (1.0 - snowWet)' : ''} * (uNight > 0.5 ? 0.25 + 3.0 * dot(nightLight(vSnowWorld), vec3(0.33)) : 1.0));${lights ? `
   {
     // Lamplight and window light pooled on the ground at night (up-facing surfaces only).
     vec3 nW2 = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

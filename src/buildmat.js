@@ -186,7 +186,7 @@ export function makeBuildingMaterials() {
 
   return {
     body, glass,
-    setNight(on) { nightLift.value = on ? 0.3 : 0; glassU.uNight.value = on ? 1 : 0; },
+    setNight(on) { nightLift.value = on ? 0.13 : 0; glassU.uNight.value = on ? 1 : 0; },
     setTime(t) { glassU.uTime.value = t; },
   };
 }

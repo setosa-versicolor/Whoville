@@ -70,13 +70,13 @@ function bakeNightLight(L) {
     gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.35, `rgba(${rgb},${a * 0.55})`); gr.addColorStop(1, `rgba(${rgb},0)`);
     g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
   };
-  for (const p of LAMP_POOLS) pool(p[0], p[1], 9, '255,158,72', 0.42);
+  for (const p of LAMP_POOLS) { pool(p[0], p[1], 4.5, '255,170,85', 0.55); pool(p[0], p[1], 11, '255,140,60', 0.32); }   // a bright heart and a wide soft fall-off
   // Window light spilling onto the snow in front of every building (shops and marquees brighter).
   for (const b of [...L.houses, ...(L.fillers ?? [])]) {
     const f = (b.d ?? b.size) / 2 + 1.6, big = b.marquee ? 1.7 : 1;
     const fx = b.x + Math.cos(b.facing) * f, fy = b.y + Math.sin(b.facing) * f;
-    pool(fx, fy, ((b.w ?? b.size) * 0.55 + 1.5) * big, b.kind === 'shop' ? '255,165,80' : '255,155,70', b.kind === 'shop' ? 0.32 : 0.22);
-    pool(b.x, b.y, ((b.w ?? b.size) * 0.7 + 2) * big, '255,160,80', 0.1);
+    pool(fx, fy, ((b.w ?? b.size) * 0.45 + 1.2) * big, b.kind === 'shop' ? '255,165,80' : '255,155,70', b.kind === 'shop' ? 0.2 : 0.12);
+    pool(b.x, b.y, ((b.w ?? b.size) * 0.7 + 2) * big, '255,160,80', 0.05);
   }
   // Coloured twinkle round the plaza trees.
   for (const pz of L.plazas) if (pz.kind === 'square' || pz.kind === 'court' || pz.kind === 'townsquare') {

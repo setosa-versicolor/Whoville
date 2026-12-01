@@ -47,7 +47,8 @@ scene.add(hemi, sun, sun.target);
 let player, houses;
 const MODES = {
   day: { sky: '#bcdcf5', fog: 0.00045, hemi: ['#d8ecff', '#f2ecff', 1.4], sun: ['#fff1dc', 2.4], dir: [0.45, 0.8, 0.35], exposure: 1.05 },
-  night: { sky: '#0e1a3a', fog: 0.0011, hemi: ['#5a73a8', '#2a3354', 0.9], sun: ['#a9c1ff', 0.9], dir: [-0.3, 0.9, 0.4], exposure: 1.35 },
+  // Night: genuinely dark and blue, so the pools of warm lamp and window light stand out.
+  night: { sky: '#0a1330', fog: 0.0012, hemi: ['#3d5488', '#161c31', 0.5], sun: ['#9db4ff', 0.5], dir: [-0.3, 0.9, 0.4], exposure: 1.2 },
 };
 let mode = 'night';
 function applyMode() {
@@ -95,11 +96,17 @@ flakes.lamps = lampGlobes;
 
 // Real lights from the street lamps nearest the Grinch, so he, the walls and the house fronts
 // catch warm lamplight as he passes (the rest of the town uses the baked light map).
+// Light falls off with the square of distance (decay 2), so each lamp makes a real pool. The
+// nearest lamp is a downward spotlight that casts shadows (posts, the Grinch, benches on the snow).
 const lampLights = [];
-for (let i = 0; i < (lite ? 2 : 4); i++) {
-  const pl = new THREE.PointLight('#ffb064', 0, 18, 1.0);
+for (let i = 0; i < (lite ? 3 : 6); i++) {
+  const pl = new THREE.PointLight('#ffad5c', 0, 26, 2);
   scene.add(pl); lampLights.push(pl);
 }
+const lampSpot = new THREE.SpotLight('#ffb468', 0, 30, 1.25, 0.75, 2);
+lampSpot.castShadow = !lite;
+lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0006; lampSpot.shadow.camera.near = 0.3;
+scene.add(lampSpot, lampSpot.target);
 const nearLamps = [], lampTmp = new THREE.Vector3();
 function updateLampLights(time) {
   const night = mode === 'night';
@@ -109,12 +116,19 @@ function updateLampLights(time) {
     for (const g of lampGlobes) { const d = g.distanceToSquared(p); if (d < 45 * 45) nearLamps.push([d, g]); }
     nearLamps.sort((a, b) => a[0] - b[0]);
   }
+  const flickAt = (i) => 0.93 + 0.07 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i);
+  const fade = (hit) => Math.max(0, 1 - Math.sqrt(hit[0]) / 45);
+  // The nearest lamp: the shadow-casting spotlight, shining down and out from the globe.
+  const h0 = nearLamps[0];
+  if (h0) {
+    lampSpot.position.copy(h0[1]); lampSpot.target.position.copy(h0[1]).add(lampTmp.set(0, -6, 0)); lampSpot.target.updateMatrixWorld();
+    lampSpot.intensity = 60 * flickAt(0) * fade(h0);
+  } else lampSpot.intensity = 0;
   lampLights.forEach((pl, i) => {
-    const hit = nearLamps[i];
+    const hit = nearLamps[i + 1];
     if (!hit) { pl.intensity = 0; return; }
-    pl.position.copy(lampTmp.copy(hit[1]));
-    const flick = 0.92 + 0.08 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i);
-    pl.intensity = 9 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);   // gentle (low decay: a wide, soft pool)
+    pl.position.copy(hit[1]);
+    pl.intensity = 34 * flickAt(i + 1) * fade(hit);
   });
   // The baked pools breathe a touch too.
   if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
