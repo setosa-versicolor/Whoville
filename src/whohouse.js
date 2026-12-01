@@ -68,20 +68,26 @@ export function body(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, flare, waist, to
   const K = Math.max(8, Math.ceil(H / 0.22)), N = 32, n = 4.5;
   const scale = (y) => { const t = y / H; return (1 + flare * Math.exp(-y / 0.7)) * (1 - waist * Math.sin(Math.PI * t)) * (1 + (top - 1) * t); };
   const off = (y) => { const t = y / H; return [cx + lean[0] * t * t, cz + lean[1] * t * t]; };
-  const pos = [], colors = [], surf = [], idx = [];
+  const pos = [], colors = [], surf = [], band = [], along = [], idx = [];
   const wc = col(wall), surfId = SURF[siding === 'boards' ? 'clapboard' : siding] ?? SURF.clapboard;
   const stoneC = col('#8d8f98');
-  const baseBand = stone && y0 === 0 && surfId !== SURF.stone && surfId !== SURF.brick;
+  // A stone band at the foot (its top on a stone course, 0.84 m), unless the wall is masonry.
+  const baseBand = stone && y0 === 0 && surfId !== SURF.stone && surfId !== SURF.brick, BAND = 0.84;
   for (let k = 0; k <= K; k++) {
     const y = (k / K) * H, sc = scale(y), [ox, oz] = off(y), tw = twist * (y / H);
+    let run = 0, px = 0, pz = 0;
     for (let i = 0; i <= N; i++) {
-      const t = (i / N) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
+      // Start round the ring at the back, so the pattern's seam is out of sight.
+      const t = Math.PI + (i / N) * Math.PI * 2, c = Math.cos(t), s = Math.sin(t);
       let x = b * sc * Math.sign(c) * Math.pow(Math.abs(c), 2 / n), z = a * sc * Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
       [x, z] = [x * Math.cos(tw) - z * Math.sin(tw), x * Math.sin(tw) + z * Math.cos(tw)];
       pos.push(x + ox, y + y0, z + oz);
-      // The wall's own surface (patterned in the shader), on a band of stone at the foot.
-      const band = baseBand && y < 0.8, cc = band ? stoneC : wc;
-      colors.push(cc.r, cc.g, cc.b); surf.push(band ? SURF.stone : surfId);
+      if (i > 0) run += Math.hypot(x - px, z - pz);
+      px = x; pz = z;
+      // The wall's own surface everywhere (patterned in the shader); the band is a separate flag
+      // so the shader switches cleanly to stone (no other patterns flashing through the edge).
+      const inBand = baseBand && y < BAND;
+      colors.push(wc.r, wc.g, wc.b); surf.push(surfId); band.push(inBand ? 1 : 0); along.push(run);
       // Wound so faces point outward (counter-clockwise seen from outside).
       if (k < K && i < N) { const q = k * (N + 1) + i; idx.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2); }
     }
@@ -90,8 +96,17 @@ export function body(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, flare, waist, to
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 1));
+  g.setAttribute('aBand', new THREE.Float32BufferAttribute(band, 1));
+  g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1));
   g.setIndex(idx); g.computeVertexNormals();
   out.body.push(clean(g));
+  // A little stone ledge capping the band.
+  if (baseBand) {
+    const led = new THREE.TorusGeometry(1, 0.08, 5, 36); led.rotateX(Math.PI / 2);
+    const sc0 = scale(BAND);
+    led.scale(b * sc0 * 1.02, 1, a * sc0 * 1.02); led.translate(off(BAND)[0], y0 + BAND, off(BAND)[1]);
+    out.body.push(clean(tint(led, '#a7a39c')));
+  }
   return {
     a, b, H, y0, wall, scale, off, surf: surfId, siding,
     frontX: (y) => b * scale(y - y0) + off(y - y0)[0],
@@ -111,6 +126,8 @@ const ROOF_STYLES = {
   saltbox: { h: [2.4, 3.4], f: (s) => { const k = 0.35; return s < k ? Math.sin(((s + 1) / (k + 1)) * Math.PI / 2) : Math.pow(Math.sin(((1 - s) / (1 - k)) * Math.PI / 2), 1.4); } },
 };
 export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = true, icing = null }) {
+  // A 'low' roof on a narrow body reads as a snow mattress: give it a round one instead.
+  if (style === 'low' && ((alongZ ? bd.b : bd.a) * bd.scale(bd.H) + 0.3) < 2.6) style = 'round';
   const st = ROOF_STYLES[style], hR = st.h[0] + r() * (st.h[1] - st.h[0]);
   const Hy = bd.topY - 0.02, sTop = bd.scale(bd.H), [tx, tz] = bd.off(bd.H);
   const across = (alongZ ? bd.b : bd.a) * sTop + 0.3, along = (alongZ ? bd.a : bd.b) * sTop;
@@ -126,7 +143,7 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
     const g2 = clean(tint(sc, icing)); if (sgn < 0) g2.rotateY(Math.PI); out.body.push(place(g2, sgn * (along + 0.01)));
   }
   // Snow slab: thicker on top, bevelled so its edges look soft and heavy.
-  const T = 0.5 + r() * 0.35;
+  const T = Math.min(0.5 + r() * 0.35, 0.5 * hR);
   const outer = pts(across + 0.3, hR + T);
   const slab = new THREE.Shape(outer);
   for (let i = arch.length - 1; i >= 0; i--) slab.lineTo(arch[i].x, arch[i].y - 0.05);
@@ -144,7 +161,7 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
   if (lights) {
     const front = [];
     if (!alongZ) for (let i = 0; i < arch.length; i += 2) front.push(new THREE.Vector3(0, arch[i].y - 0.2, arch[i].x * 0.96));
-    else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))), t * (along + over * 0.6))); }
+    else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))), t * along * 0.92)); }
     const fx = alongZ ? across + 0.15 : along + over * 0.55;
     const tr = (g) => g.translate(tx + fx, Hy, tz);
     out.body.push(tr(sweep(front, 0.08, '#2f6b33', { radial: 4, tubular: 30 })));
@@ -237,11 +254,11 @@ export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, 
   // A lantern beside the door: a glowing glass box under a little iron cap.
   if (lantern) {
     const lz = z + (r() < 0.5 ? -1 : 1) * 0.98;
-    const gl = new THREE.BoxGeometry(0.2, 0.3, 0.2); gl.translate(0.22, y + 2.0, lz);
+    const gl = new THREE.BoxGeometry(0.2, 0.3, 0.2); gl.translate(x + 0.24, y + 2.0, lz);
     out.glow.push(clean(tint(gl, '#ffcf7a')));
-    const capL = new THREE.ConeGeometry(0.19, 0.2, 4); capL.rotateY(Math.PI / 4); capL.translate(0.22, y + 2.25, lz);
+    const capL = new THREE.ConeGeometry(0.19, 0.2, 4); capL.rotateY(Math.PI / 4); capL.translate(x + 0.24, y + 2.25, lz);
     out.body.push(clean(tint(capL, '#2d2d2d')));
-    const arm = new THREE.BoxGeometry(0.26, 0.04, 0.04); arm.translate(0.1, y + 2.2, lz);
+    const arm = new THREE.BoxGeometry(0.26, 0.04, 0.04); arm.translate(x + 0.12, y + 2.2, lz);
     out.body.push(clean(tint(arm, '#2d2d2d')));
   }
   // A garland swagged over the door, with bulbs.
@@ -362,8 +379,8 @@ export function cupola(out, r, rf, { wall, trim }) {
 
 // Shop front: a big window, a striped awning and a glowing sign.
 export function shopFront(out, r, bd, { z, trim }) {
-  const fx = bd.frontX(1.5), w = Math.min(2.2, bd.halfW(1.5) * 1.1);
-  window(out, r, { x: fx, y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true });
+  const w = Math.min(2.2, bd.halfW(1.5) * 1.1), fx = bd.frontX(1.5);
+  window(out, r, { x: fx + windowPush(bd, 1.55, 1.2, w) - 0.04, y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true });
   const stripe = pick(r, ['#c8423a', '#2f5e8c', '#3fa7a0', '#8a5a9e', '#e08a2e']);
   const n = Math.max(5, Math.round(w / 0.32));
   for (let k = 0; k < n; k++) {
@@ -379,19 +396,35 @@ export function shopFront(out, r, bd, { z, trim }) {
 }
 
 // ---------- decorating a body ----------
-function windowsFor(out, r, bd, s, { fromY }) {
+// A window must stand clear of a leaning or tapering wall: how far out to set it.
+function windowPush(bd, y, h, w) { return 0.05 + Math.max(0, bd.frontX(y + h / 2 + w * 0.7) - bd.frontX(y), bd.frontX(y - h / 2) - bd.frontX(y)); }
+const hits = (rects, z0, z1, y0, y1) => rects.some((q) => z1 > q.z0 && z0 < q.z1 && y1 > q.y0 && y0 < q.y1);
+function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
+  const shW = (w) => w * 0.5 + 0.27;                       // how far a shutter reaches past the glass
   for (let y = fromY; y < bd.topY - 1.0; y += 2.6 + r() * 0.3) {
-    const hw = bd.halfW(y), count = Math.max(1, Math.min(3, Math.floor((hw * 2) / 1.5)));
+    const hw = bd.halfW(y), ww = s.winW, span = hw * 0.55;
+    // As many windows as fit with breathing room; shutters only where they won't collide.
+    const fits = (c, sh) => {
+      const ext = ww / 2 + (sh ? shW(ww) : 0);
+      if (c === 1) return ext <= 0.85 * hw;
+      return (2 * span) / (c - 1) >= (sh ? 2 * ww + 0.8 : ww + 0.5) && span + ext <= 0.85 * hw;
+    };
+    let count = Math.max(1, Math.min(3, Math.floor((hw * 2) / 1.5)));
+    while (count > 1 && !fits(count, false)) count--;
+    const rowShutters = fits(count, true);
     for (let k = 0; k < count; k++) {
-      const z = bd.midZ(y) + (count === 1 ? 0 : (-1 + (2 * k) / (count - 1)) * hw * 0.55);
-      const kind = r() < 0.12 ? 'porthole' : s.window;
-      window(out, r, { x: bd.frontX(y), y, z, w: kind === 'porthole' ? 0.7 : s.winW, h: s.winH, kind, trim: s.trim, shutter: r() < s.shutterChance ? s.shutter : null,
-        lights: s.lights, flowers: s.flowers && kind !== 'porthole' && y < 6 ? s.flowers : null, wreathOn: s.wreaths && r() < 0.35 });
+      const z = bd.midZ(y) + (count === 1 ? 0 : (-1 + (2 * k) / (count - 1)) * span);
+      const kind = r() < 0.12 ? 'porthole' : s.window, wk = kind === 'porthole' ? 0.7 : ww;
+      const shutter = rowShutters && r() < s.shutterChance ? s.shutter : null;
+      const reach = wk / 2 + (shutter ? shW(wk) : 0) + 0.3;
+      if (hits(reserved, z - reach, z + reach, y - s.winH / 2 - 0.6, y + s.winH / 2 + wk * 0.75 + 0.4)) continue;
+      window(out, r, { x: bd.frontX(y) + windowPush(bd, y, s.winH, wk) - 0.04, y, z, w: wk, h: s.winH, kind, trim: s.trim, shutter,
+        lights: s.lights, flowers: s.flowers && kind !== 'porthole' && y < 6 && !(s.shop && y < 5.8) ? s.flowers : null, wreathOn: s.wreaths && r() < 0.35 });
     }
     // A window or two on the back too (outer-ring houses show their backs to the river and Overlook).
     if (r() < 0.75) {
       const backX = -bd.b * bd.scale(y - bd.y0) + bd.off(y - bd.y0)[0];
-      window(out, r, { x: backX, y, z: bd.midZ(y) + (r() - 0.5) * hw * 0.8, face: Math.PI, w: s.winW * 0.9, h: s.winH * 0.85, kind: r() < 0.3 ? 'porthole' : s.window, trim: s.trim });
+      window(out, r, { x: backX, y, z: bd.midZ(y) + (r() - 0.5) * hw * 0.6, face: Math.PI, w: s.winW * 0.9, h: s.winH * 0.85, kind: r() < 0.3 ? 'porthole' : s.window, trim: s.trim });
     }
   }
 }
@@ -411,6 +444,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     flowers: r() < 0.45 ? { box: pick(r, [...WOODS, ...SHUTTERS]) } : null,
     wreaths: r() < 0.3,
     icing: r() < 0.35 ? pick(r, ['#fff6ea', '#fbe8ef', '#fff8ee']) : null,
+    shop: kind === 'shop',
   };
   const shop = kind === 'shop';
   const layouts = shop ? ['house', 'twin', 'stacked', 'house'] : (w < 6.6 ? ['tower', 'house', 'stacked'] : ['house', 'cottage', 'twin', 'towered', 'stacked', 'tower']);
@@ -418,7 +452,8 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   const leanX = () => (r() - 0.5) * 1.2, leanZ = (room) => (r() - 0.5) * Math.min(0.5, room);
   const roofStyle = () => pick(r, ['round', 'pointed', 'steep', 'saltbox', 'round', 'pointed', 'low']);
   const bodies = [];
-  const mk = (o) => { const bd = body(out, r, { siding: s.siding, ...o }); bodies.push(bd); return bd; };
+  // The front building's flared foot stays modest, so the door and shop glass sit flush on it.
+  const mk = (o) => { if (!bodies.length) o = { ...o, flare: Math.min(o.flare ?? 0.12 + r() * 0.14, kind === 'shop' ? 0.04 : 0.09) }; const bd = body(out, r, { siding: s.siding, ...o }); bodies.push(bd); return bd; };
   const rf = (bd, o = {}) => roof(out, r, bd, { style: roofStyle(), alongZ: r() < 0.3, over: 0.25, icing: s.icing, ...o });
   // Which wall surfaces suit which kind of building (whimsical, but never a mismatch).
   const shop0 = kind === 'shop';
@@ -434,6 +469,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   const skinOf = (set) => skin(r, pick(r, SKINS[shop0 && set !== 'lower' && set !== 'upper' ? 'shop' : set]));
 
   let main, mainRoof;
+  const jobs = [];   // window rows, placed once the extras have claimed their patches of wall
   if (layout === 'twin') {
     // Two narrow buildings joined at the hip, different colours and heights.
     const a = W2 * 0.38, b = D2 * 0.7;
@@ -441,7 +477,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     const R = mk({ cz: W2 * 0.47, a, b: b * (0.85 + r() * 0.15), H: 6 + r() * 5, ...skinOf('slim'), lean: [leanX(), 0.2 * r()] });
     const rl = rf(L, { alongZ: false }), rr = rf(R, { alongZ: false });
     main = L.H > R.H ? L : R; mainRoof = L.H > R.H ? rl : rr;
-    for (const bd of [L, R]) windowsFor(out, r, bd, s, { fromY: 4.0 });
+    for (const bd of [L, R]) jobs.push([bd, s, 4.0]);
   } else if (layout === 'stacked') {
     // A wide ground floor with a narrower upper storey set back on top of it.
     const lower = mk({ a: W2 * 0.72, b: D2 * 0.72, H: 3.6 + r() * 0.8, ...skinOf('lower'), lean: [0, 0] });
@@ -450,39 +486,62 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     out.snow.push(clean(ledge));
     const upper = mk({ y0: lower.topY, a: W2 * 0.52, b: D2 * 0.55, H: 3.4 + r() * 4, ...skinOf('upper'), lean: [leanX() * 0.7, leanZ(W2 * 0.2)], flare: 0.04, stone: false });
     main = upper; mainRoof = rf(upper);
-    windowsFor(out, r, upper, s, { fromY: upper.y0 + 1.5 });
+    jobs.push([upper, s, upper.y0 + 1.5]);
   } else {
     const H = layout === 'tower' ? 10 + r() * 6 : layout === 'cottage' ? 4.4 + r() * 1.4 : 6.2 + r() * 3.5;
     const a = layout === 'towered' ? W2 * 0.5 : W2 * (layout === 'tower' ? 0.62 : 0.72);
     const cz = layout === 'towered' ? -W2 * 0.22 : 0;
     main = mk({ cz, a, b: D2 * 0.72, H, ...skinOf(layout === 'tower' ? 'tower' : layout === 'cottage' ? 'cottage' : 'house'), lean: [leanX(), leanZ(W2 - a * 1.1)], twist: (r() - 0.5) * 0.2 });
     mainRoof = rf(main, layout === 'cottage' ? { style: pick(r, ['steep', 'pointed', 'saltbox']) } : {});
-    windowsFor(out, r, main, s, { fromY: 4.0 });
+    jobs.push([main, s, 4.0]);
     if (layout === 'towered') {
       // A taller, skinnier tower beside it, with a roof turned the other way.
       const tw = mk({ cz: W2 * 0.55, a: W2 * 0.33, b: D2 * 0.5, H: H * (1.2 + r() * 0.4), ...skinOf('slim'), lean: [leanX() * 0.6, 0.15], flare: 0.18 });
       rf(tw, { alongZ: !mainRoof.alongZ, style: pick(r, ['steep', 'pointed', 'round']) });
-      windowsFor(out, r, tw, { ...s, winW: 0.55 }, { fromY: 3.2 });
+      jobs.push([tw, { ...s, winW: 0.55 }, 3.2]);
     }
   }
 
-  // Ground floor of the front building: door, ground windows or a shop front.
-  const g0 = bodies[0];
+  // Extras first (a bay, a balcony or a stair up to a second door), so the windows can keep clear
+  // of them; then the ground floor; then the window rows.
+  const g0 = bodies[0], reserved = [];
   const doorZ = shop ? g0.midZ(1) + g0.halfW(1) * 0.55 : g0.midZ(1) + (r() - 0.5) * g0.halfW(1) * 0.5;
-  door(out, r, { x: g0.frontX(1), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
+  const extra = r(), tall = main.H > 6.5 && main.y0 === 0;
+  const wantBay = !shop && extra < 0.22 && tall;
+  const wantBalcony = !shop && !wantBay && extra < 0.42 && tall;
+  const wantStair = !wantBay && !wantBalcony && !shop && extra < 0.6 && tall && main.halfW(0) > 2;
+  if (wantBay) {
+    const z = main.midZ(4.4);
+    bay(out, r, main, { y: 4.4, z, trim: s.trim, wall: main.wall, siding: main.siding, kind: s.window });
+    reserved.push({ z0: z - 1.3, z1: z + 1.3, y0: 2.6, y1: 5.9 });
+  } else if (wantBalcony) {
+    balcony(out, r, main, { y: 3.4, trim: s.trim, color: pick(r, ['#7a4b2a', '#2d2d2d', s.shutter]) });
+    const z = main.midZ(3.4);
+    reserved.push({ z0: z - 1.0, z1: z + 1.0, y0: 3.2, y1: 6.0 });
+  } else if (wantStair) {
+    // The stair starts on the far side from the door and climbs toward it, over its head.
+    const dir = doorZ > main.midZ(0) ? 1 : -1, hw0 = main.halfW(0);
+    frontStair(out, r, main, { rise: 3.2, dir, trim: s.trim });
+    const za = main.midZ(0) - dir * hw0 * 0.85, zb = main.midZ(3.2) + dir * main.halfW(3.2) * 0.35;
+    reserved.push({ z0: Math.min(za, zb) - 0.6, z1: Math.max(za, zb) + 0.9, y0: 0, y1: 6.0 });
+  }
+  door(out, r, { x: Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
     lantern: r() < 0.5, garland: r() < 0.35 ? BULBS : null });
-  if (r() < 0.35) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
+  const hood = !wantStair && r() < 0.35;
+  if (hood) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
   if (shop) shopFront(out, r, g0, { z: g0.midZ(1.5) - g0.halfW(1.5) * 0.3, trim: s.trim });
   else if (g0.halfW(1.6) > 1.8) {
-    const z = doorZ > g0.midZ(1) ? doorZ - 1.6 : doorZ + 1.6;
-    window(out, r, { x: g0.frontX(1.8), y: 1.8, z, w: s.winW, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter: r() < s.shutterChance ? s.shutter : null, lights: s.lights, flowers: s.flowers });
+    // A ground window beside the door: further off if there's a porch hood, shutters only with room.
+    const gap = hood ? 2.1 : 1.6, z = doorZ > g0.midZ(1) ? doorZ - gap : doorZ + gap, wk = s.winW;
+    let shutter = r() < s.shutterChance ? s.shutter : null;
+    if (Math.abs(z - doorZ) - (wk / 2 + wk * 0.5 + 0.27) < 0.95) shutter = null;
+    const reach = wk / 2 + (shutter ? wk * 0.5 + 0.27 : 0);
+    if (Math.abs(z - g0.midZ(1.8)) + reach <= 0.85 * g0.halfW(1.8) && !hits(reserved, z - reach - 0.3, z + reach + 0.3, 0.8, 3.2))
+      window(out, r, { x: g0.frontX(1.8) + windowPush(g0, 1.8, s.winH * 0.9, wk) - 0.04, y: 1.8, z, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
   }
+  // Shops keep their ground floor (window, awning, sign) to themselves: upper windows start higher.
+  for (const [bd, ss, fromY] of jobs) windowsFor(out, r, bd, ss, { fromY: shop && bd.y0 === 0 ? Math.max(fromY, 4.7) : fromY, reserved: bd === main ? reserved : [] });
 
-  // A few extras, so no two look alike.
-  const extra = r();
-  if (!shop && extra < 0.22 && main.H > 6.5 && main.y0 === 0) bay(out, r, main, { y: 4.4, z: main.midZ(4.4), trim: s.trim, wall: main.wall, siding: main.siding, kind: s.window });
-  else if (extra < 0.42 && main.H > 6.5 && main.y0 === 0) balcony(out, r, main, { y: 3.4, trim: s.trim, color: pick(r, ['#7a4b2a', '#2d2d2d', s.shutter]) });
-  else if (!shop && extra < 0.6 && main.H > 6.5 && main.y0 === 0 && main.halfW(0) > 2) frontStair(out, r, main, { rise: 3.2, dir: doorZ > main.midZ(0) ? -1 : 1, trim: s.trim });
   if (r() < 0.25 && !mainRoof.alongZ) cupola(out, r, mainRoof, { wall: pick(r, WALLS), trim: s.trim });
   if (!mainRoof.alongZ) window(out, r, { x: mainRoof.gableX + 0.02, y: main.topY + 0.85, z: mainRoof.tz, w: 0.7, h: 0.7, kind: r() < 0.6 ? 'porthole' : s.window, trim: s.trim });
   const chim = { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe', 'crooked', 'pots']) };

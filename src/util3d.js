@@ -30,7 +30,7 @@ export function tint(geom, color) {
 export function clean(geom) {
   const g = geom.index ? geom : geom;
   // Keep the building-material attributes (wall surface, window seed and pane coordinates).
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aSurf', 'aWin', 'aWinUV'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'aSurf', 'aBand', 'aAlong', 'aWin', 'aWinUV'].includes(k)) g.deleteAttribute(k);
   return g.index ? g.toNonIndexed() : g;
 }
 

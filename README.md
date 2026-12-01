@@ -207,8 +207,27 @@ buildings need no textures:
   or night, for checking the generation rules (`?seed=`, `?n=`, `?kind=home|shop|marquee`,
   `?night`).
 
+- **Generation rules** (from reviewing generated buildings in the studio), so nothing looks
+  broken while the whimsy stays:
+  - Extras (a bay, balcony or outside stair to a second door) are placed first and claim
+    their patch of wall, and windows keep clear of them.
+  - Stairs start on the far side from the door and climb over it.
+  - Shops keep their ground floor for the shop window, awning and sign. They never get a
+    balcony, and their upper windows start higher.
+  - A row fits only as many windows as it has room for, with shutters only where they won't
+    collide. The outermost windows stay off the corners.
+  - Glass stands clear of leaning and tapering walls. The front building's flared foot stays
+    modest, so doors and shop windows sit flush.
+  - The stone band at a wall's foot meets the wall in a clean line under a little ledge.
+    Wall patterns run round the building, with their only seam at the back.
+  - "Low" roofs go only on wide bodies, so narrow towers never wear a snow mattress.
+  - Stucco shows chipped brick only when it's pale, and half-timber braces meet in pairs.
+- **Marquee buildings** use the same wall surfaces: the Toy Emporium is brick, and the Wobbly
+  Inn's upper storey is half-timbered.
+
 ![The design studio by day](docs/studio-day.png)
 ![Windows at night](docs/studio-night.png)
+![The marquee buildings in the studio](docs/studio-marquees.png)
 
 ## Marquee buildings
 

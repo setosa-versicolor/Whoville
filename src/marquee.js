@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
 import { roof, window as win, door, porchHood, wreath, chimney, bay } from './whohouse.js';
+import { SURF } from './buildmat.js';
 
 // Marquee buildings: a dozen hand-designed showpieces (homes and shops) for the town's key
 // spots. Original storybook designs: crooked, tall, striped, domed and curled, built from the
@@ -57,27 +58,32 @@ function loft(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, n = 4.5, N = 28, rows, 
   const scale = (yl) => prof(Math.max(0, Math.min(1, yl / H)));
   const off = (yl) => { const t = yl / H; return [cx + lean[0] * t * t, cz + lean[1] * t * t]; };
   const K = rows ?? Math.max(6, Math.ceil(H / 0.3));
-  const pos = [], colors = [], idx = [];
+  const pos = [], colors = [], surf = [], band = [], along = [], idx = [];
   const base = new THREE.Color(wc), dark = base.clone().multiplyScalar(0.84), groove = base.clone().multiplyScalar(0.68);
+  // Real wall surfaces (patterned by the building shader); colorFn walls (stripes etc.) stay plain.
+  const surfId = colorFn ? SURF.plain : (SURF[siding === 'boards' ? 'clapboard' : siding] ?? SURF.clapboard);
   const stoneC = new THREE.Color('#8d8f98'), mortar = new THREE.Color('#6c6e78'), tmp = new THREE.Color();
   for (let k = 0; k <= K; k++) {
     const yl = (k / K) * H, sc = scale(yl), [ox, oz] = off(yl);
+    let run = 0, px = 0, pz = 0;
     for (let i = 0; i <= N; i++) {
-      const t = (i / N) * TAU, c = Math.cos(t), s = Math.sin(t);
-      pos.push(ox + b * sc * Math.sign(c) * Math.pow(Math.abs(c), 2 / n), y0 + yl, oz + a * sc * Math.sign(s) * Math.pow(Math.abs(s), 2 / n));
-      let cc;
-      if (colorFn) cc = tmp.set(colorFn(yl, t, k, i));
-      else if (stone && y0 === 0 && yl < 0.8) cc = (i + k) % 3 === 0 ? mortar : tmp.copy(stoneC).multiplyScalar(0.88 + r() * 0.24);
-      else if (siding === 'shingles') cc = (k + (i % 2)) % 2 ? dark : base;
-      else if (siding === 'logs') cc = k % 3 === 0 ? groove : base;
-      else cc = k % 2 ? dark : base;
+      const t = Math.PI + (i / N) * TAU, c = Math.cos(t), s = Math.sin(t);   // seam at the back
+      const vx = ox + b * sc * Math.sign(c) * Math.pow(Math.abs(c), 2 / n), vz = oz + a * sc * Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
+      pos.push(vx, y0 + yl, vz);
+      if (i > 0) run += Math.hypot(vx - px, vz - pz);
+      px = vx; pz = vz;
+      const cc = colorFn ? tmp.set(colorFn(yl, t, k, i)) : base;
       colors.push(cc.r, cc.g, cc.b);
+      surf.push(surfId); band.push(stone && y0 === 0 && yl < 0.84 ? 1 : 0); along.push(colorFn ? -1 : run);
       if (k < K && i < N) { const q = k * (N + 1) + i; idx.push(q, q + N + 1, q + 1, q + 1, q + N + 1, q + N + 2); }
     }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setAttribute('aSurf', new THREE.Float32BufferAttribute(surf, 1));
+  g.setAttribute('aBand', new THREE.Float32BufferAttribute(band, 1));
+  g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1));
   g.setIndex(idx); g.computeVertexNormals();
   out.body.push(clean(g));
   if (soffit) {   // underside, for storeys that overhang the one below
@@ -699,7 +705,7 @@ function bellHouse(r) {
 function toyEmporium(r) {
   const out = kit();
   const trim = '#fff3e6', mx = -0.7;
-  const main = loft(out, r, { cx: mx, a: 5.7, b: 4.6, H: 11, wall: '#d8433a', stone: true, flare: 0.08, waist: 0.05, top: 0.97, lean: [0.25, 0], N: 32 });
+  const main = loft(out, r, { cx: mx, a: 5.7, b: 4.6, H: 11, wall: '#b5523b', siding: 'brick', stone: true, flare: 0.08, waist: 0.05, top: 0.97, lean: [0.25, 0], N: 32 });
   for (const yy of [4.0, 7.6]) slab(out, r, { x: main.off(yy)[0], y: yy, a: main.halfW(yy) + 0.15, b: main.halfD(yy) + 0.15, th: 0.1, drips: 0, ice: 6 });
   boxWins(out, r, main, { ys: [5.8, 9.4], faces: [0], kind: 'roundtop', w: 0.95, h: 1.4, trim, shutter: '#f2c14e', maxPer: 4, spacing: 2.1, spread: 0.62 });
   boxWins(out, r, main, { ys: [5.8, 9.4], faces: [2], kind: 'roundtop', w: 0.9, h: 1.3, trim, maxPer: 2, spacing: 2.4 });
@@ -969,7 +975,7 @@ function wobblyInn(r) {
   const trim = '#fff8ee';
   const timber = (c1) => (yy, a, k, i) => (i % 4 === 0 ? '#5b3a24' : c1);
   const g0 = loft(out, r, { cx: -0.45, a: 7.15, b: 3.85, H: 3.8, wall: '#f3e6cf', stone: true, flare: 0.05, waist: 0.03, top: 1.0, N: 32 });
-  const up = loft(out, r, { cx: -0.45, y0: 3.8, a: 7.55, b: 4.45, H: 3.3, wall: '#f6d9a8', flare: 0, waist: -0.03, top: 1.02, lean: [0.25, 0.35], N: 32, soffit: true, colorFn: timber('#f6d9a8') });
+  const up = loft(out, r, { cx: -0.45, y0: 3.8, a: 7.55, b: 4.45, H: 3.3, wall: '#f6d9a8', flare: 0, waist: -0.03, top: 1.02, lean: [0.25, 0.35], N: 32, soffit: true, siding: 'timber' });
   for (let k = 0; k < 7; k++) { const z = -6.3 + k * 2.1, c = new THREE.ConeGeometry(0.28, 0.6, 4); c.rotateX(Math.PI); c.translate(g0.frontX(3.5) + 0.25, 3.55, z); B(out, c, '#5b3a24'); }
   const rf = roof(out, r, up, { style: 'low', alongZ: true, over: 0.35 });
   // ground floor: door in the middle, windows along, lanterns

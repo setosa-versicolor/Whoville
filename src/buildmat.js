@@ -35,9 +35,10 @@ vec3 brickAt(vec2 q, vec3 c) {
   brick = mix(brick, brick * vec3(0.72, 0.7, 0.72), step(0.93, h));    // the odd dark, over-fired brick
   return mix(brick, vec3(0.78, 0.75, 0.70), m * 0.9);
 }
-vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c) {
-  // Wall-plane coordinates: along the wall (by the dominant horizontal normal) and up.
-  float along = abs(n.x) > abs(n.z) ? p.z * sign(n.x) : -p.x * sign(n.z);
+vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
+  // Wall-plane coordinates: distance round the building where known (lofted walls), else along
+  // the wall by its dominant horizontal normal; and up.
+  float along = arc >= 0.0 ? arc : (abs(n.x) > abs(n.z) ? p.z * sign(n.x) : -p.x * sign(n.z));
   vec2 q = vec2(along, p.y);
   float grain = bNoise(vec2(q.x * 0.7, q.y * 22.0));
   if (s < 0.5) return c * (0.96 + 0.06 * bNoise(p.xz * 3.0 + p.y));
@@ -68,7 +69,7 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c) {
   if (s < 6.5) {                                           // stucco, chipped here and there to show brick
     float speck = bNoise(q * 18.0) * 0.06 + bNoise(q * 2.3) * 0.07;
     vec3 st = c * (0.92 + speck);
-    float chip = smoothstep(0.86, 0.9, bNoise(q * 0.9 + 4.0)) * smoothstep(0.6, 0.65, bNoise(q * 3.1));
+    float chip = smoothstep(0.86, 0.9, bNoise(q * 0.9 + 4.0)) * smoothstep(0.6, 0.65, bNoise(q * 3.1)) * smoothstep(0.55, 0.75, dot(c, vec3(0.299, 0.587, 0.114)));
     return mix(st, brickAt(q, vec3(0.66, 0.33, 0.25)), chip);
   }
   if (s < 7.5) {                                           // fish-scale shingles
@@ -91,26 +92,27 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c) {
     vec3 st = c * (0.78 + 0.34 * h) * (0.9 + 0.18 * bNoise(q * 5.0));
     return mix(st, c * 0.5, m);
   }
-  // half-timbered: stucco infill between dark oak beams (sills, posts and braces)
+  // half-timbered: stucco infill between dark oak beams: a sill and head beam each storey,
+  // posts every bay, and short knee braces in alternate bays leaning toward each other.
   float speck = bNoise(q * 16.0) * 0.05;
   vec3 infill = c * (0.95 + speck);
   vec3 oak = vec3(0.27, 0.17, 0.11) * (0.85 + 0.25 * grain);
-  float storey = fract(q.y / 2.6), postF = fract(q.x / 1.25);
-  float beamH = step(storey, 0.07) + step(0.93, storey) * 0.0;
-  float post = step(abs(postF - 0.5), 0.045);
-  float cell = bHash(floor(vec2(q.x / 1.25, q.y / 2.6)));
-  float diag = cell > 0.5 ? abs((postF - 0.5) - (storey - 0.5) * 0.9) : abs((postF - 0.5) + (storey - 0.5) * 0.9);
-  float brace = step(diag, 0.04) * step(0.3, cell) * step(abs(postF - 0.5), 0.45);
-  return mix(infill, oak, clamp(beamH + post + brace, 0.0, 1.0));
+  float storey = fract(q.y / 2.6), bayF = fract(q.x / 1.4), bayI = floor(q.x / 1.4);
+  float beam = step(storey, 0.06) + step(0.95, storey);
+  float post = step(abs(bayF - 0.5), 0.05);
+  float side = mod(bayI, 2.0) < 1.0 ? 1.0 : -1.0;
+  float kx = side > 0.0 ? bayF : 1.0 - bayF;                     // 0 at the bay's leaning-in post
+  float knee = step(abs(storey - (0.06 + kx * 0.75)), 0.035) * step(kx, 0.46) * step(0.5, bHash(vec2(bayI, floor(q.y / 2.6))));
+  return mix(infill, oak, clamp(beam + post + knee, 0.0, 1.0));
 }`;
 
 const GLASS_GLSL = /* glsl */ `
 ${NOISE}
 uniform float uTime;
 uniform float uNight;
-varying float vWin;
+flat varying float vWin;     // flat: a seed must never be interpolated before it's hashed
 varying vec2 vWinUV;
-varying float vBldg;
+flat varying float vBldg;
 vec3 glassColour(vec3 warm) {
   vec2 uv = vWinUV;
   // Glass: the sky reflected, dark at the bottom, a soft diagonal sheen.
@@ -146,9 +148,16 @@ export function makeBuildingMaterials() {
   const body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   body.onBeforeCompile = (sh) => {
     sh.uniforms.uNightLift = nightLift;
-    sh.vertexShader = 'attribute float aSurf;\nvarying float vSurf;\nvarying vec3 vObjPos;\nvarying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSurf = aSurf; vObjPos = position; vObjN = normal;');
-    sh.fragmentShader = 'uniform float uNightLift;\nvarying float vSurf;\nvarying vec3 vObjPos;\nvarying vec3 vObjN;\n' + WALL_GLSL + '\n' + sh.fragmentShader
-      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb = wallPattern(floor(vSurf + 0.5), vObjPos, normalize(vObjN), diffuseColor.rgb);')
+    sh.vertexShader = 'attribute float aSurf;\nattribute float aBand;\nattribute float aAlong;\nflat varying float vSurf;\nvarying float vBand;\nvarying float vAlong;\nvarying vec3 vObjPos;\nvarying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSurf = aSurf; vBand = aBand; vAlong = aAlong; vObjPos = position; vObjN = normal;');
+    sh.fragmentShader = 'uniform float uNightLift;\nflat varying float vSurf;\nvarying float vBand;\nvarying float vAlong;\nvarying vec3 vObjPos;\nvarying vec3 vObjN;\n' + WALL_GLSL + '\n' + sh.fragmentShader
+      // The stone band at a wall's foot switches cleanly (its own flag), and patterns run
+      // along the distance round the building, so no seam lands on a corner.
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    bool band = vBand > 0.5;
+    vec3 base = band ? vec3(0.55, 0.55, 0.58) : diffuseColor.rgb;
+    diffuseColor.rgb = wallPattern(band ? 8.0 : floor(vSurf + 0.5), vObjPos, normalize(vObjN), base, vAlong);
+  }`)
       // At night, lift each building by its own colour (a red house stays red).
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uNightLift;');
   };
@@ -158,7 +167,7 @@ export function makeBuildingMaterials() {
   const glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, glassU);
-    sh.vertexShader = 'attribute float aWin;\nattribute vec2 aWinUV;\nvarying float vWin;\nvarying vec2 vWinUV;\nvarying float vBldg;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'attribute float aWin;\nattribute vec2 aWinUV;\nflat varying float vWin;\nvarying vec2 vWinUV;\nflat varying float vBldg;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
   vWin = aWin; vWinUV = aWinUV;
   #ifdef USE_INSTANCING
     vec3 bo = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;   // one seed per building
@@ -186,7 +195,7 @@ export function prepParts(parts) {
     const n = g.attributes.position.count, a = new Float32Array(n * size).fill(v);
     g.setAttribute(name, new THREE.BufferAttribute(a, size));
   };
-  for (const g of parts.body) fill(g, 'aSurf', 1, 0);
+  for (const g of parts.body) { fill(g, 'aSurf', 1, 0); fill(g, 'aBand', 1, 0); fill(g, 'aAlong', 1, -1); }
   for (const g of parts.glow) { fill(g, 'aWin', 1, -1); fill(g, 'aWinUV', 2, 0); }
   return parts;
 }
