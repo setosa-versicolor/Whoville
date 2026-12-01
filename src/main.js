@@ -348,7 +348,7 @@ function drawMinimap() {
 }
 
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
-if (GPU) { snowLayer.group.visible = false; gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+if (GPU) { snowLayer.group.visible = false; console.log('materials converted:', await gpuMod.convertMaterials(scene)); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;

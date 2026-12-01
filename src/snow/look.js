@@ -197,6 +197,7 @@ export function applySnowLook(mat, opts = {}) {
     patchSnowFragment(sh, opts);
   };
   mat.customProgramCacheKey = () => 'snow-' + JSON.stringify(opts);
+  mat.userData.snowLook = opts;   // the WebGPU path rebuilds the look as nodes (gpumats.js)
   mat.needsUpdate = true;
   return mat;
 }
