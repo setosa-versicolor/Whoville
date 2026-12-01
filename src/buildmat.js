@@ -23,6 +23,14 @@ float bNoise(vec2 p) {
 
 const WALL_GLSL = /* glsl */ `
 ${NOISE}
+float gH = 0.0;   // surface relief (m) the pattern leaves for the lighting: proud boards, sunken mortar
+vec3 bumpNormal(vec3 surfPos, vec3 n, float h, float faceDir) {
+  vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1) * faceDir;
+  vec3 grad = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - grad);
+}
 // Brick in running bond: returns colour; c is the brick (or paint) colour.
 vec3 brickAt(vec2 q, vec3 c) {
   vec2 b = vec2(0.34, 0.13);
@@ -33,6 +41,7 @@ vec3 brickAt(vec2 q, vec3 c) {
   float m = 1.0 - smoothstep(0.03, 0.09, min(min(f.x, 1.0 - f.x) * b.x / b.y, min(f.y, 1.0 - f.y)));
   vec3 brick = c * (0.8 + 0.32 * h) * (0.93 + 0.12 * bNoise(q * 9.0));
   brick = mix(brick, brick * vec3(0.72, 0.7, 0.72), step(0.93, h));    // the odd dark, over-fired brick
+  gH = (1.0 - m) * 0.014 + h * 0.003;
   return mix(brick, vec3(0.78, 0.75, 0.70), m * 0.9);
 }
 vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
@@ -41,27 +50,32 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
   float along = arc >= 0.0 ? arc : (abs(n.x) > abs(n.z) ? p.z * sign(n.x) : -p.x * sign(n.z));
   vec2 q = vec2(along, p.y);
   float grain = bNoise(vec2(q.x * 0.7, q.y * 22.0));
+  gH = 0.0;
   if (s < 0.5) return c * (0.96 + 0.06 * bNoise(p.xz * 3.0 + p.y));
   if (s < 1.5) {                                           // painted clapboard
     float f = fract(q.y / 0.21);
     float lap = mix(0.74, 1.0, smoothstep(0.0, 0.22, f)) * (1.0 - 0.06 * smoothstep(0.85, 1.0, f));
+    gH = (1.0 - f) * 0.022 * smoothstep(0.0, 0.05, f);   // each board's lower edge stands proud
     return c * lap * (0.97 + 0.05 * grain);
   }
   if (s < 2.5) {                                           // board and batten
     float f = fract(q.x / 0.42), bat = smoothstep(0.80, 0.84, f) * (1.0 - smoothstep(0.96, 0.99, f));
     float edge = 1.0 - 0.18 * (smoothstep(0.76, 0.8, f) - smoothstep(0.8, 0.84, f));
+    gH = smoothstep(0.78, 0.82, f) * (1.0 - smoothstep(0.96, 0.99, f)) * 0.03;
     return c * (0.93 + 0.1 * bat) * edge * (0.97 + 0.05 * grain);
   }
   if (s < 3.5) {                                           // natural wood planks
     float row = floor(q.y / 0.19), f = fract(q.y / 0.19);
     float h = bHash(vec2(row, floor(q.x / 2.3 + bHash(vec2(row, 3.0)))));
     float seam = smoothstep(0.0, 0.07, f) * smoothstep(1.0, 0.93, f);
+    gH = seam * 0.01 + h * 0.002;
     float knot = smoothstep(0.08, 0.0, length(vec2(fract(q.x / 1.7 + h) - 0.5, (f - 0.5) * 0.19 / 1.7) * vec2(1.0, 6.0))) * step(0.6, h);
     vec3 w = c * (0.82 + 0.3 * h) * (0.85 + 0.2 * bNoise(vec2(q.x * 1.2, q.y * 40.0)));
     return mix(w * mix(0.6, 1.0, seam), c * 0.45, knot * 0.7);
   }
   if (s < 4.5) {                                           // logs
     float f = fract(q.y / 0.34), round = sin(f * 3.14159);
+    gH = pow(round, 0.5) * 0.07;
     float h = bHash(vec2(floor(q.y / 0.34), 1.0));
     return c * (0.55 + 0.5 * pow(round, 0.6)) * (0.88 + 0.2 * h) * (0.9 + 0.12 * grain);
   }
@@ -69,6 +83,7 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
   if (s < 6.5) {                                           // stucco, chipped here and there to show brick
     float speck = bNoise(q * 18.0) * 0.06 + bNoise(q * 2.3) * 0.07;
     vec3 st = c * (0.92 + speck);
+    gH = bNoise(q * 14.0) * 0.004 + bNoise(q * 3.0) * 0.006;
     float chip = smoothstep(0.86, 0.9, bNoise(q * 0.9 + 4.0)) * smoothstep(0.6, 0.65, bNoise(q * 3.1)) * smoothstep(0.55, 0.75, dot(c, vec3(0.299, 0.587, 0.114)));
     return mix(st, brickAt(q, vec3(0.66, 0.33, 0.25)), chip);
   }
@@ -79,6 +94,7 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
     float d = length(vec2(f.x * 1.25, f.y));
     float h = bHash(floor(g));
     float edgeS = smoothstep(0.42, 0.5, d) * (1.0 - smoothstep(0.5, 0.6, d));
+    gH = f.y * 0.014 * (1.0 - smoothstep(0.45, 0.55, d));
     return c * (0.86 + 0.22 * h) * (1.0 - 0.35 * edgeS) * mix(0.82, 1.0, f.y);
   }
   if (s < 8.5) {                                           // rough coursed stone
@@ -90,6 +106,7 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
     float h = bHash(id + row * 3.7);
     float m = 1.0 - smoothstep(0.04, 0.12, min(min(f.x, 1.0 - f.x) * len / rowH, min(f.y, 1.0 - f.y)));
     vec3 st = c * (0.78 + 0.34 * h) * (0.9 + 0.18 * bNoise(q * 5.0));
+    gH = (1.0 - m) * (0.03 + 0.012 * bNoise(q * 4.0 + h * 9.0));   // bulging stones, deep joints
     return mix(st, c * 0.5, m);
   }
   // half-timbered: stucco infill between dark oak beams: a sill and head beam each storey,
@@ -103,7 +120,9 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
   float side = mod(bayI, 2.0) < 1.0 ? 1.0 : -1.0;
   float kx = side > 0.0 ? bayF : 1.0 - bayF;                     // 0 at the bay's leaning-in post
   float knee = step(abs(storey - (0.06 + kx * 0.75)), 0.035) * step(kx, 0.46) * step(0.5, bHash(vec2(bayI, floor(q.y / 2.6))));
-  return mix(infill, oak, clamp(beam + post + knee, 0.0, 1.0));
+  float wood = clamp(beam + post + knee, 0.0, 1.0);
+  gH = wood * 0.035 + (1.0 - wood) * bNoise(q * 14.0) * 0.004;   // beams stand proud of the plaster
+  return mix(infill, oak, wood);
 }`;
 
 const GLASS_GLSL = /* glsl */ `
@@ -146,7 +165,7 @@ vec3 glassColour(vec3 warm) {
   return col;
 }`;
 
-export function makeBuildingMaterials() {
+export function makeBuildingMaterials({ relief = true } = {}) {
   const nightLift = { value: 0 };
   const body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
   body.onBeforeCompile = (sh) => {
@@ -161,10 +180,16 @@ export function makeBuildingMaterials() {
     vec3 base = band ? vec3(0.55, 0.55, 0.58) : diffuseColor.rgb;
     diffuseColor.rgb = wallPattern(band ? 8.0 : floor(vSurf + 0.5), vObjPos, normalize(vObjN), base, vAlong);
   }`)
+      // The pattern's relief bends the lighting (desktop; fades out with distance against shimmer).
+      .replace('#include <normal_fragment_maps>', relief ? `#include <normal_fragment_maps>
+  {
+    float rf = 1.0 - smoothstep(14.0, 38.0, length(vViewPosition));
+    if (rf > 0.01) normal = bumpNormal(-vViewPosition, normal, gH * 2.2 * rf, faceDirection);
+  }` : '#include <normal_fragment_maps>')
       // At night, lift each building by its own colour (a red house stays red).
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uNightLift;');
   };
-  body.customProgramCacheKey = () => 'building-body';
+  body.customProgramCacheKey = () => 'building-body-' + relief;
 
   const glassU = { uTime: { value: 0 }, uNight: { value: 0 } };
   const glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });

@@ -104,6 +104,15 @@ two in, and **G** summons one on demand.
 - **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
   scuffed patches, so streets stand out from the snow, even from far away.
 
+- **Night lighting:** the night is genuinely dark and blue, so light comes in pools. Lamps
+  fall off with distance, the six nearest light the scene for real (three on phones), and the
+  nearest is a spotlight that casts shadows of posts and the Grinch across the snow.
+- **Trampled snow:** streets and squares show overlapping boot prints and lumps, plus darker,
+  glossy slush that catches the lamps' highlights. At night, the snow sparkles where
+  lamplight falls.
+- **Wall relief:** wall patterns have depth that catches the light: proud clapboard edges,
+  sunken brick and stone joints, round logs, raised timber beams and fish-scale shingles.
+  Desktop only.
 - **Post-processing** (`src/post.js`):
   - **Ambient occlusion (GTAO):** soft contact shadows under eaves, in corners and between
     houses.

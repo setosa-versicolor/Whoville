@@ -125,7 +125,7 @@ const hashStr = (s) => { let h = 2166136261; for (const c of s) h = Math.imul(h 
 export function buildHouses(L, { lite = false, renderer } = {}) {
   const VARIANTS = lite ? 2 : 4;
   // Patterned walls and glass windows (see buildmat.js).
-  const mats = makeBuildingMaterials();
+  const mats = makeBuildingMaterials({ relief: !lite });
   const bodyMat = mats.body, glowMat = mats.glass;
   const bodies = [], glows = [], snows = [];
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
