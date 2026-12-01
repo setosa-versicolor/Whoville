@@ -92,7 +92,7 @@ function loft(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, n = 4.5, N = 28, rows, 
     B(out, sg, dark.getStyle());
   }
   return {
-    a, b, H, y0, wall: wc, scale, off,
+    a, b, H, y0, n, wall: wc, scale, off,
     frontX: (y) => b * scale(y - y0) + off(y - y0)[0],
     backX: (y) => -b * scale(y - y0) + off(y - y0)[0],
     midZ: (y) => off(y - y0)[1],
@@ -119,11 +119,18 @@ function boxWins(out, r, bd, { ys, faces = [0, 1, 2, 3], kind = 'pointed', w = 0
     for (const f of faces) {
       const face = [0, Math.PI / 2, Math.PI, -Math.PI / 2][f];
       const half = (f % 2 === 0 ? bd.a : bd.b) * s, depth = (f % 2 === 0 ? bd.b : bd.a) * s;
-      const cnt = Math.max(1, Math.min(maxPer, Math.floor((half * 2 * 0.85) / spacing)));
+      // Windows (and shutters) keep to the flat middle of each face, clear of the rounded corners
+      // and of the next face's windows; each pane sits where the curving wall actually is.
+      const reachW = w / 2 + (shutter ? w * 0.5 + 0.27 : 0);
+      let cnt = Math.max(1, Math.min(maxPer, Math.floor((half * 2 * 0.85) / spacing)));
+      let sp = spread;
+      while (cnt > 1 && half * sp + reachW > half * 0.8) { sp = Math.max(0, (half * 0.8 - reachW) / half); if (sp < 0.25) { cnt--; sp = spread; } else break; }
+      const nn = bd.n ?? 4.5, depthAt = (u) => depth * Math.pow(1 - Math.pow(Math.min(0.999, Math.abs(u) / half), nn), 1 / nn);
       for (let k = 0; k < cnt; k++) {
-        const u = cnt === 1 ? 0 : (-1 + (2 * k) / (cnt - 1)) * half * spread;
-        const x = f === 0 ? ox + depth : f === 2 ? ox - depth : ox + (f === 1 ? u : -u);
-        const z = f === 1 ? oz - depth : f === 3 ? oz + depth : oz + (f === 0 ? u : -u);
+        const u = cnt === 1 ? 0 : (-1 + (2 * k) / (cnt - 1)) * half * sp;
+        const dd = depthAt(Math.max(0, Math.abs(u) - w / 2 - 0.1)) + 0.01;
+        const x = f === 0 ? ox + dd : f === 2 ? ox - dd : ox + (f === 1 ? u : -u);
+        const z = f === 1 ? oz - dd : f === 3 ? oz + dd : oz + (f === 0 ? u : -u);
         const kd = typeof kind === 'function' ? kind() : kind;
         win(out, r, { x, y, z, face, w: kd === 'porthole' ? Math.max(0.6, w) : w, h, kind: kd, trim, shutter: shutter && r() < 0.7 ? shutter : null, glow: glow ?? pick(r, WARM) });
       }

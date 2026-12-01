@@ -110,6 +110,13 @@ export function body(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, flare, waist, to
   return {
     a, b, H, y0, wall, scale, off, surf: surfId, siding,
     frontX: (y) => b * scale(y - y0) + off(y - y0)[0],
+    // The front wall's x at height y and sideways position z: the superellipse falls away toward
+    // the corners, and a twisted body turns a little more at the edges.
+    surfX: (y, z) => {
+      const yl = Math.max(0, Math.min(H, y - y0)), sc = scale(yl), [ox, oz] = off(yl);
+      const t = Math.min(0.999, Math.abs(z - oz) / (a * sc));
+      return ox + b * sc * Math.pow(1 - Math.pow(t, n), 1 / n) - Math.abs(twist * (yl / H)) * Math.abs(z - oz) * 0.5;
+    },
     midZ: (y) => off(y - y0)[1],
     halfW: (y) => a * scale(y - y0),
     topY: y0 + H,
@@ -380,7 +387,7 @@ export function cupola(out, r, rf, { wall, trim }) {
 // Shop front: a big window, a striped awning and a glowing sign.
 export function shopFront(out, r, bd, { z, trim }) {
   const w = Math.min(2.2, bd.halfW(1.5) * 1.1), fx = bd.frontX(1.5);
-  window(out, r, { x: fx + windowPush(bd, 1.55, 1.2, w) - 0.04, y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true });
+  window(out, r, { x: windowX(bd, 1.55, z, 1.2, w) ?? fx + windowPush(bd, 1.55, 1.2, w), y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true });
   const stripe = pick(r, ['#c8423a', '#2f5e8c', '#3fa7a0', '#8a5a9e', '#e08a2e']);
   const n = Math.max(5, Math.round(w / 0.32));
   for (let k = 0; k < n; k++) {
@@ -397,7 +404,18 @@ export function shopFront(out, r, bd, { z, trim }) {
 
 // ---------- decorating a body ----------
 // A window must stand clear of a leaning or tapering wall: how far out to set it.
-function windowPush(bd, y, h, w) { return 0.05 + Math.max(0, bd.frontX(y + h / 2 + w * 0.7) - bd.frontX(y), bd.frontX(y - h / 2) - bd.frontX(y)); }
+// Where a flat window (or door) must stand so its whole frame clears the wall: the furthest-out
+// point of the wall behind it, sampled over its corners and edges. Returns the x to use, or
+// null if the wall curves away so much behind it that it would float (too near a corner).
+function windowX(bd, y, z, h, w) {
+  if (!bd.surfX) return bd.frontX(y) + 0.01;
+  let hi = -1e9, lo = 1e9;
+  for (const dy of [-h / 2, 0, h / 2 + w * 0.7]) for (const dz of [-w / 2 - 0.15, 0, w / 2 + 0.15]) {
+    const x = bd.surfX(y + dy, z + dz); hi = Math.max(hi, x); lo = Math.min(lo, x);
+  }
+  return hi - lo > 0.45 ? null : hi + 0.01;
+}
+function windowPush(bd, y, h, w, z = bd.midZ(y)) { const x = windowX(bd, y, z, h, w); return (x ?? bd.frontX(y)) - bd.frontX(y) + 0.04; }
 const hits = (rects, z0, z1, y0, y1) => rects.some((q) => z1 > q.z0 && z0 < q.z1 && y1 > q.y0 && y0 < q.y1);
 function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
   const shW = (w) => w * 0.5 + 0.27;                       // how far a shutter reaches past the glass
@@ -418,7 +436,9 @@ function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
       const shutter = rowShutters && r() < s.shutterChance ? s.shutter : null;
       const reach = wk / 2 + (shutter ? shW(wk) : 0) + 0.3;
       if (hits(reserved, z - reach, z + reach, y - s.winH / 2 - 0.6, y + s.winH / 2 + wk * 0.75 + 0.4)) continue;
-      window(out, r, { x: bd.frontX(y) + windowPush(bd, y, s.winH, wk) - 0.04, y, z, w: wk, h: s.winH, kind, trim: s.trim, shutter,
+      const wx = windowX(bd, y, z, s.winH, wk);
+      if (wx === null) continue;
+      window(out, r, { x: wx, y, z, w: wk, h: s.winH, kind, trim: s.trim, shutter,
         lights: s.lights, flowers: s.flowers && kind !== 'porthole' && y < 6 && !(s.shop && y < 5.8) ? s.flowers : null, wreathOn: s.wreaths && r() < 0.35 });
     }
     // A window or two on the back too (outer-ring houses show their backs to the river and Overlook).
@@ -525,7 +545,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     const za = main.midZ(0) - dir * hw0 * 0.85, zb = main.midZ(3.2) + dir * main.halfW(3.2) * 0.35;
     reserved.push({ z0: Math.min(za, zb) - 0.6, z1: Math.max(za, zb) + 0.9, y0: 0, y1: 6.0 });
   }
-  door(out, r, { x: Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
+  door(out, r, { x: windowX(g0, 1.0, doorZ, 2.0, 1.5) ?? Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
     lantern: r() < 0.5, garland: r() < 0.35 ? BULBS : null });
   const hood = !wantStair && r() < 0.35;
   if (hood) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
@@ -537,7 +557,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     if (Math.abs(z - doorZ) - (wk / 2 + wk * 0.5 + 0.27) < 0.95) shutter = null;
     const reach = wk / 2 + (shutter ? wk * 0.5 + 0.27 : 0);
     if (Math.abs(z - g0.midZ(1.8)) + reach <= 0.85 * g0.halfW(1.8) && !hits(reserved, z - reach - 0.3, z + reach + 0.3, 0.8, 3.2))
-      window(out, r, { x: g0.frontX(1.8) + windowPush(g0, 1.8, s.winH * 0.9, wk) - 0.04, y: 1.8, z, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
+      window(out, r, { x: windowX(g0, 1.8, z, s.winH * 0.9, wk) ?? g0.frontX(1.8), y: 1.8, z, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
   }
   // Shops keep their ground floor (window, awning, sign) to themselves: upper windows start higher.
   for (const [bd, ss, fromY] of jobs) windowsFor(out, r, bd, ss, { fromY: shop && bd.y0 === 0 ? Math.max(fromY, 4.7) : fromY, reserved: bd === main ? reserved : [] });
