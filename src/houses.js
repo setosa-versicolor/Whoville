@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
+import { buildMarquee } from './marquee.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 import { chimneySmoke } from './smoke.js';
 
@@ -170,8 +171,11 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     if (p.parts.smoke) smokeTops.push(p.parts.smoke.clone().applyMatrix4(mtx));
   };
 
+  // Marquee buildings: hand-designed, always in full detail.
+  const addMarquee = (b) => { const parts = buildMarquee(b.marquee, b.id); addDetached(b, parts); b.height = parts.height; };
   L.houses.forEach((h, i) => {
-    if (h.w) addLot(h, 'home');
+    if (h.marquee) addMarquee(h);
+    else if (h.w) addLot(h, 'home');
     else {
       const parts = houseParts(h.id, h.size);
       const plinth = new THREE.CylinderGeometry(h.size * 0.42, h.size * 0.47, 2.6, 12); plinth.translate(0, -1.2, 0);
@@ -185,6 +189,7 @@ export function buildHouses(L, { lite = false, renderer } = {}) {
     lights.setColorAt(i, new THREE.Color('#ffcf6b'));
   });
   for (const f of L.fillers ?? []) {
+    if (f.marquee) { addMarquee(f); continue; }
     if (!f.unique) { addLot(f, 'shop'); continue; }
     const parts = buildLot(f.id, f, f.kind === 'home' ? 'home' : 'shop');
     addDetached(f, parts);

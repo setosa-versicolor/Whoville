@@ -174,9 +174,32 @@ Every building is assembled from **reusable, randomised building blocks** in
 ![A lower-town street](docs/holly-lane.png)
 ![Main Street at night](docs/main-street-night.png)
 
+## Marquee buildings
+
+Twelve hand-designed showpieces (`src/marquee.js`) stand at the key places, so the town has
+landmarks you can steer by. Every design is original:
+
+| Building | Kind | Where |
+|---|---|---|
+| Toy Emporium, Music Hall, Tiered Bakery | shops | round the Town Square |
+| Wobbly Inn, Clockworks | shops | Main Street |
+| Bell House | home | the Hill Gate |
+| Bauble Shop, Teetering Tower | shop, home | Crossroads Square, facing the Overlook |
+| Lantern Lighthouse | home | Lantern Square |
+| Hat Stack House | home | the Zig-Zag |
+| Fir Hollow | home | Hem Lane, by the bridge |
+| Gumdrop Manor | home | the edge of Summit Plaza |
+
+They're built from the same blocks as the other houses, plus their own shapes: stacked
+twisting storeys, candy-striped towers, gumdrop domes, organ pipes, a tiered-cake roof and
+chunky glowing letter signs. They're always drawn in full detail. The six homes count among the
+223 and can be pilfered. The sites are listed in `MARQUEE_SITES` in `src/layout.js`.
+
+![Marquee buildings](docs/marquee-buildings.png)
+
 ## Distant buildings (impostors)
 
-The town has about 770 lot buildings. To keep full detail
+The town has about 1,000 lot buildings. To keep full detail
 without melting phones:
 
 - **Prototypes:** lot buildings are instances of about 110 prototype designs. Each lot uses
