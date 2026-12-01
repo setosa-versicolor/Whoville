@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
-import { sweep } from './whimsy.js';
+import { sweep, candyCane } from './whimsy.js';
 import { SURF, setSurf } from './buildmat.js';
 
 // Storybook buildings from reusable, randomised building blocks (an original design in a
@@ -48,7 +48,9 @@ function shapeGeo(shape, depth, color) {
   return clean(tint(g, color));
 }
 // Put a flat feature (built in xy, facing +z) on a wall that faces direction `face`.
+let WALL_TILT = 0;   // set while building a jauntily tilted window
 function onWall(g, x, y, z, face, out = 0) {
+  if (WALL_TILT) g.rotateZ(WALL_TILT);
   const o = new THREE.Object3D();
   o.position.set(x + Math.cos(face) * out, y, z - Math.sin(face) * out);
   o.rotation.y = face + Math.PI / 2;
@@ -59,6 +61,8 @@ const outline = {
   pointed: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.quadraticCurveTo(-w / 2, h + w * 0.64, 0, h + w * 0.75); s.quadraticCurveTo(w / 2, h + w * 0.64, w / 2, h); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
   roundtop: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.absarc(0, h, w / 2, Math.PI, 0, true); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
   tall: (w, h) => { const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(-w / 2, h); s.quadraticCurveTo(0, h + w * 0.5, w / 2, h); s.lineTo(w / 2, 0); s.lineTo(-w / 2, 0); return s; },
+  oval: (w, h) => { const s = new THREE.Shape(), H2 = (h + w * 0.45) / 2; s.absellipse(0, H2, w / 2, H2, 0, Math.PI * 2, false, 0); return s; },
+  diamond: (w, h) => { const s = new THREE.Shape(), T = h + w * 0.55; s.moveTo(0, 0); s.lineTo(w * 0.62, T / 2); s.lineTo(0, T); s.lineTo(-w * 0.62, T / 2); s.lineTo(0, 0); return s; },
 };
 
 // ---------- BLOCK: body ----------
@@ -132,7 +136,7 @@ const ROOF_STYLES = {
   low: { h: [1.0, 1.6], f: (s) => Math.pow(Math.max(0, 1 - s * s), 0.5) },
   saltbox: { h: [2.4, 3.4], f: (s) => { const k = 0.35; return s < k ? Math.sin(((s + 1) / (k + 1)) * Math.PI / 2) : Math.pow(Math.sin(((1 - s) / (1 - k)) * Math.PI / 2), 1.4); } },
 };
-export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = true, icing = null }) {
+export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = true, icing = null, sag = 0, icicles = false }) {
   // A 'low' roof on a narrow body reads as a snow mattress: give it a round one instead.
   if (style === 'low' && ((alongZ ? bd.b : bd.a) * bd.scale(bd.H) + 0.3) < 2.6) style = 'round';
   const st = ROOF_STYLES[style], hR = st.h[0] + r() * (st.h[1] - st.h[0]);
@@ -155,9 +159,18 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
   const slab = new THREE.Shape(outer);
   for (let i = arch.length - 1; i >= 0; i--) slab.lineTo(arch[i].x, arch[i].y - 0.05);
   const L = 2 * along + 2 * over;
-  const sg = new THREE.ExtrudeGeometry(slab, { depth: L, bevelEnabled: true, bevelThickness: 0.26, bevelSize: 0.24, bevelSegments: 3, curveSegments: 8 });
+  // A swaybacked ridge: the snow slab dips in the middle (the gables hold its ends up).
+  const sagAt = (zl) => sag * (1 - Math.min(1, (zl / (L / 2)) ** 2));
+  const sg = new THREE.ExtrudeGeometry(slab, { depth: L, bevelEnabled: true, bevelThickness: 0.26, bevelSize: 0.24, bevelSegments: 3, curveSegments: 8, steps: sag ? 10 : 1 });
   sg.translate(0, 0, -L / 2);
+  if (sag) { const P = sg.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, P.getY(i) - sagAt(P.getZ(i))); sg.computeVertexNormals(); }
   out.snow.push(clean(place(sg, 0)));
+  // Icicles along both eaves, longest in the middle.
+  if (icicles) for (const side of [-1, 1]) for (let zl = -L / 2 + 0.35; zl < L / 2 - 0.3; zl += 0.32 + r() * 0.12) {
+    const len = 0.18 + r() * 0.45 * (1 - Math.abs(zl) / (L / 2) * 0.6), ic = new THREE.ConeGeometry(0.05 + r() * 0.025, len, 5);
+    ic.rotateX(Math.PI); ic.translate(side * (across + 0.38), -0.12 - len / 2 - sagAt(zl), zl);
+    out.snow.push(clean(place(ic, 0)));
+  }
   // Drips along the gable edges.
   for (const sgn of [1, -1]) for (let k = 0; k < 6; k++) {
     const s = -0.92 + (1.84 * (k + r() * 0.7)) / 6, y = hR * st.f(s) - 0.08, br = 0.17 + r() * 0.15;
@@ -168,7 +181,7 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
   if (lights) {
     const front = [];
     if (!alongZ) for (let i = 0; i < arch.length; i += 2) front.push(new THREE.Vector3(0, arch[i].y - 0.2, arch[i].x * 0.96));
-    else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))), t * along * 0.92)); }
+    else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))) - sag * (1 - t * t * 0.85), t * along * 0.92)); }
     const fx = alongZ ? across + 0.15 : along + over * 0.55;
     const tr = (g) => g.translate(tx + fx, Hy, tz);
     out.body.push(tr(sweep(front, 0.08, '#2f6b33', { radial: 4, tubular: 30 })));
@@ -190,8 +203,13 @@ function glassAttrs(g, seed, x0, w, y0, h) {
   return g;
 }
 const bulb = (x, y, colr) => { const b = new THREE.OctahedronGeometry(0.065); b.translate(x, y, 0.1); return clean(tint(b, colr)); };
-export function window(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, shutter, glow, shop = false, lights = null, flowers = null, wreathOn = false }) {
+export function window(out, r, opts) {
+  WALL_TILT = opts.tilt ?? 0;
+  try { windowInner(out, r, opts); } finally { WALL_TILT = 0; }
+}
+function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, shutter, glow, shop = false, lights = null, flowers = null, wreathOn = false }) {
   glow ??= pick(r, ROOMS);
+  if (kind === 'diamond' || kind === 'oval') shutter = null;   // shutters only on square-sided windows
   const seed = (shop ? 10 : 0) + r();
   if (kind === 'porthole') {
     const R = w / 2;
@@ -260,7 +278,7 @@ export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, 
   if (wreathOn) wreath(out, x, y + 1.2, z, 0, 0.27);
   // A lantern beside the door: a glowing glass box under a little iron cap.
   if (lantern) {
-    const lz = z + (r() < 0.5 ? -1 : 1) * 0.98;
+    const lz = z + (typeof lantern === 'number' ? lantern : r() < 0.5 ? -1 : 1) * 0.98;
     const gl = new THREE.BoxGeometry(0.2, 0.3, 0.2); gl.translate(x + 0.24, y + 2.0, lz);
     out.glow.push(clean(tint(gl, '#ffcf7a')));
     const capL = new THREE.ConeGeometry(0.19, 0.2, 4); capL.rotateY(Math.PI / 4); capL.translate(x + 0.24, y + 2.25, lz);
@@ -356,22 +374,95 @@ export function balcony(out, r, bd, { y, trim, color }) {
 }
 
 // A stair climbing across the front of the house to an upper door.
-export function frontStair(out, r, bd, { rise, dir, trim }) {
-  const z0 = bd.midZ(0) - dir * bd.halfW(0) * 0.85, z1 = bd.midZ(rise) + dir * bd.halfW(rise) * 0.35;
+export function frontStair(out, r, bd, { rise, dir, trim, maxX = 1e9 }) {
+  // From the far side up to a landing over the ground door; the steps stop short of the landing.
+  const z0 = bd.midZ(0) - dir * bd.halfW(0) * 0.85, z1 = bd.midZ(rise) + dir * bd.halfW(rise) * 0.35, zEnd = z1 - dir * 0.75;
   const n = Math.round(rise / 0.3), rail = [];
   for (let i = 0; i < n; i++) {
-    const t = i / n, y = t * rise, z = z0 + (z1 - z0) * t, x = Math.max(bd.frontX(y), bd.frontX(0)) + 0.55;
+    const t = (i + 1) / (n + 1), y = t * rise, z = z0 + (zEnd - z0) * (i / Math.max(1, n - 1)), x = Math.min(maxX, Math.max(bd.frontX(y), bd.frontX(0)) + 0.55);
     const g = new THREE.BoxGeometry(1.0, 0.13, 0.36); g.translate(x, y + 0.08, z);
     out.body.push(clean(tint(g, '#7a4b2a')));
     const sn = new THREE.CapsuleGeometry(0.06, 0.8, 3, 5); sn.rotateZ(Math.PI / 2); sn.translate(x, y + 0.2, z);
     out.snow.push(clean(sn));
     rail.push(new THREE.Vector3(x + 0.48, y + 1.0, z));
+    // Newel posts down to the ground at the foot, the middle and the top.
+    if (i === 0 || i === Math.floor(n / 2) || i === n - 1) { const np = new THREE.CylinderGeometry(0.05, 0.06, y + 1.0, 5); np.translate(x + 0.48, (y + 1.0) / 2, z); out.body.push(clean(tint(np, '#2d2d2d'))); }
+    // A stringer under each step, so the flight reads as built, not floating.
+    const st = new THREE.BoxGeometry(0.12, Math.max(0.2, y), 0.36); st.translate(x - 0.42, Math.max(0.1, y / 2), z); out.body.push(clean(tint(st, '#5e3c25')));
   }
   out.body.push(sweep(rail, 0.045, '#2d2d2d', { radial: 4, tubular: 24 }));
-  const x = bd.frontX(rise);
+  const x = Math.min(maxX - 0.55, bd.frontX(rise));
   const landing = new THREE.BoxGeometry(1.1, 0.16, 1.3); landing.translate(x + 0.55, rise + 0.02, z1);
   out.body.push(clean(tint(landing, '#7a4b2a')));
   door(out, r, { x: x + 0.02, z: z1, y: rise + 0.1, kind: 'roundtop', trim, color: pick(r, DOORS), wreathOn: r() < 0.5 });
+}
+
+// ---------- BLOCK: roof crowns ----------
+// Something fun on top of a gable: a candy-cane curl, an iron scroll, a weathervane or a gold star.
+export function crown(out, r, x, y, z, kind) {
+  const curl = (h, R, turns, rad) => {
+    const pts = [];
+    for (let i = 0; i <= 6; i++) pts.push(new THREE.Vector3(x, y + (h * i) / 6, z));
+    for (let i = 1; i <= 26; i++) { const t = i / 26, a = Math.PI - t * turns * Math.PI * 2, rr = R * (1 - t * 0.7); pts.push(new THREE.Vector3(x, y + h + R + Math.sin(a) * rr, z + R + Math.cos(a) * rr)); }
+    return pts;
+  };
+  if (kind === 'candy' || kind === 'scroll') {
+    const pts = curl(kind === 'candy' ? 0.7 : 0.45, kind === 'candy' ? 0.28 : 0.2, kind === 'candy' ? 0.85 : 1.6, 0);
+    if (kind === 'scroll') { out.body.push(sweep(pts, 0.04, '#2d2d2d', { radial: 5, tubular: 40 })); return; }
+    const n = 10;
+    for (let k = 0; k < n; k++) {
+      const seg = pts.slice(Math.floor((k * (pts.length - 1)) / n), Math.floor(((k + 1) * (pts.length - 1)) / n) + 1);
+      if (seg.length > 1) out.body.push(sweep(seg, 0.075, k % 2 ? '#fff6ea' : '#d62828', { radial: 6, tubular: Math.max(2, seg.length) }));
+    }
+    return;
+  }
+  const rod = new THREE.CylinderGeometry(0.03, 0.035, kind === 'vane' ? 1.4 : 0.6, 5); rod.translate(x, y + (kind === 'vane' ? 0.7 : 0.3), z);
+  out.body.push(clean(tint(rod, '#2d2d2d')));
+  if (kind === 'vane') {
+    const ball = new THREE.SphereGeometry(0.09, 8, 6); ball.translate(x, y + 0.95, z); out.body.push(clean(tint(ball, '#c9a227')));
+    const g = new THREE.Group(); g.position.set(x, y + 1.25, z); g.rotation.y = r() * Math.PI * 2; g.updateMatrixWorld();
+    const shaft = new THREE.BoxGeometry(0.05, 0.05, 1.0), tip = new THREE.ConeGeometry(0.1, 0.25, 4), tail = new THREE.BoxGeometry(0.03, 0.3, 0.28);
+    tip.rotateX(Math.PI / 2); tip.translate(0, 0, 0.6); tail.translate(0, 0.05, -0.45);
+    for (const p of [shaft, tip, tail]) out.body.push(clean(tint(p.applyMatrix4(g.matrixWorld), '#2d2d2d')));
+    for (const a of [0, Math.PI / 2]) { const arm = new THREE.BoxGeometry(0.5, 0.025, 0.025); arm.rotateY(a); arm.translate(x, y + 0.75, z); out.body.push(clean(tint(arm, '#2d2d2d'))); }
+    return;
+  }
+  // a gold star
+  const st = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? 0.16 : 0.38; (i ? st.lineTo : st.moveTo).call(st, Math.cos(a) * rr, Math.sin(a) * rr); }
+  const sg = new THREE.ExtrudeGeometry(st, { depth: 0.1, bevelEnabled: false }); sg.translate(0, 0, -0.05); sg.rotateY(Math.PI / 2); sg.translate(x, y + 0.85, z);
+  out.body.push(clean(tint(sg, '#f4c542')));
+}
+
+// A crooked little dormer poking out of the front slope of a side-gabled roof.
+export function dormer(out, r, rf, bd, { z, trim }) {
+  const xs = rf.tx + rf.across * 0.42, yb = bd.topY + (rf.ridgeY - bd.topY) * 0.42 - 0.5;
+  const db = body(out, r, { cx: xs, cz: z, y0: yb, a: 0.72, b: 0.62, H: 1.55, flare: 0, waist: 0.02, top: 0.94, lean: [(r() - 0.5) * 0.3, (r() - 0.5) * 0.35], wall: bd.wall, siding: bd.siding, stone: false });
+  roof(out, r, db, { style: pick(r, ['pointed', 'steep', 'round']), alongZ: false, over: 0.15, lights: false });
+  window(out, r, { x: db.frontX(yb + 0.8) + 0.03, y: yb + 0.8, z: db.midZ(yb + 0.8), w: 0.55, h: 0.55, kind: 'porthole', trim, tilt: (r() - 0.5) * 0.15 });
+}
+
+// Things on the doorstep: a crooked mailbox, candy-cane posts, a little snowman, a bird feeder.
+export function doorstep(out, r, { x, z, kind, doorZ }) {
+  const B = (g, c) => out.body.push(clean(tint(g, c)));
+  if (kind === 'mailbox') {
+    const lean = (r() - 0.5) * 0.25, post = new THREE.BoxGeometry(0.09, 1.05, 0.09); post.rotateX(lean); post.translate(x, 0.52, z); B(post, '#6e4528');
+    const box = new THREE.CapsuleGeometry(0.16, 0.36, 3, 8); box.rotateX(Math.PI / 2); box.rotateY(Math.PI / 2); box.translate(x, 1.12, z + lean * 0.5); B(box, pick(r, ['#c8423a', '#2f5e8c', '#3d6b2f', '#e3b23c', '#8a5a9e']));
+    const flag = new THREE.BoxGeometry(0.03, 0.22, 0.1); flag.translate(x - 0.05, 1.28, z + 0.2 + lean * 0.5); B(flag, '#d62828');
+    const sn = new THREE.CapsuleGeometry(0.12, 0.3, 3, 6); sn.rotateZ(Math.PI / 2); sn.scale(1, 0.6, 1); sn.translate(x, 1.3, z + lean * 0.5); out.snow.push(clean(sn));
+  } else if (kind === 'canes') {
+    for (const s2 of [-1, 1]) for (const g of candyCane(r)) { g.scale(0.32, 0.32, 0.32); g.rotateY(s2 > 0 ? Math.PI : 0); g.translate(x, 0, doorZ + s2 * 0.95); out.body.push(g); }
+  } else if (kind === 'snowman') {
+    [[0.32, 0.3], [0.23, 0.78], [0.16, 1.12]].forEach(([rr, y]) => { const b = new THREE.SphereGeometry(rr, 10, 8); b.translate(x, y, z); out.snow.push(clean(b)); });
+    const nose = new THREE.ConeGeometry(0.035, 0.18, 5); nose.rotateZ(-Math.PI / 2); nose.translate(x + 0.22, 1.12, z); B(nose, '#e8792b');
+    const hat = new THREE.CylinderGeometry(0.11, 0.11, 0.2, 8); hat.translate(x, 1.36, z); B(hat, '#22252b');
+    const brim = new THREE.CylinderGeometry(0.18, 0.18, 0.03, 10); brim.translate(x, 1.26, z); B(brim, '#22252b');
+    const scarf = new THREE.TorusGeometry(0.16, 0.04, 5, 12); scarf.rotateX(Math.PI / 2); scarf.translate(x, 0.98, z); B(scarf, pick(r, ['#d62828', '#2f6b33', '#e3b23c']));
+  } else {   // bird feeder: a little house on a pole
+    const pole = new THREE.CylinderGeometry(0.03, 0.03, 1.4, 5); pole.translate(x, 0.7, z); B(pole, '#2d2d2d');
+    const bx = new THREE.BoxGeometry(0.3, 0.26, 0.3); bx.translate(x, 1.5, z); B(bx, pick(r, ['#c8423a', '#3fa7a0', '#e3b23c', '#8a5a9e']));
+    const rf = new THREE.ConeGeometry(0.3, 0.22, 4); rf.rotateY(Math.PI / 4); rf.translate(x, 1.74, z); out.snow.push(clean(rf));
+  }
 }
 
 // A small turret on the ridge with a pointed snowy cap.
@@ -380,8 +471,12 @@ export function cupola(out, r, rf, { wall, trim }) {
   const g = new THREE.CylinderGeometry(R * 0.9, R, H, 10); g.translate(rf.tx, y + H / 2, rf.tz);
   out.body.push(clean(tint(g, wall)));
   window(out, r, { x: rf.tx + R * 0.92, y: y + H * 0.55, z: rf.tz, w: 0.5, h: 0.5, kind: 'porthole', trim });
-  const cone = new THREE.ConeGeometry(R * 1.35, 1.6 + r(), 10); cone.translate(rf.tx, y + H + 0.7, rf.tz);
-  out.snow.push(clean(cone));
+  // A coloured witch's-hat cone with a snow collar, and a curl or a star on top.
+  const ch = 1.6 + r(), cone = new THREE.ConeGeometry(R * 1.3, ch, 10); cone.translate(rf.tx, y + H + ch / 2 - 0.05, rf.tz);
+  out.body.push(clean(tint(cone, pick(r, ['#c8423a', '#2f5e8c', '#3d6b2f', '#8a5a9e', '#e3b23c', '#d9607a']))));
+  const col2 = new THREE.TorusGeometry(R * 1.15, 0.16, 5, 14); col2.rotateX(Math.PI / 2); col2.translate(rf.tx, y + H + 0.05, rf.tz);
+  out.snow.push(clean(col2));
+  crown(out, r, rf.tx, y + H + ch - 0.12, rf.tz, pick(r, ['candy', 'scroll', 'star']));
 }
 
 // Shop front: a big window, a striped awning and a glowing sign.
@@ -419,8 +514,12 @@ function windowPush(bd, y, h, w, z = bd.midZ(y)) { const x = windowX(bd, y, z, h
 const hits = (rects, z0, z1, y0, y1) => rects.some((q) => z1 > q.z0 && z0 < q.z1 && y1 > q.y0 && y0 < q.y1);
 function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
   const shW = (w) => w * 0.5 + 0.27;                       // how far a shutter reaches past the glass
-  for (let y = fromY; y < bd.topY - 1.0; y += 2.6 + r() * 0.3) {
-    const hw = bd.halfW(y), ww = s.winW, span = hw * 0.55;
+  let row = 0;
+  for (let y = fromY; y < bd.topY - 1.0; y += 2.6 + r() * 0.3, row++) {
+    // Storeys differ: alternate window shapes, smaller (or round) windows up top.
+    const top = y + 2.9 >= bd.topY - 1.0 && row > 0;
+    const rowKind = top && r() < 0.4 ? 'porthole' : row % 2 ? s.window2 ?? s.window : s.window;
+    const hw = bd.halfW(y), ww = s.winW * (top ? 0.85 : 1), span = hw * 0.55;
     // As many windows as fit with breathing room; shutters only where they won't collide.
     const fits = (c, sh) => {
       const ext = ww / 2 + (sh ? shW(ww) : 0);
@@ -432,19 +531,21 @@ function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
     const rowShutters = fits(count, true);
     for (let k = 0; k < count; k++) {
       const z = bd.midZ(y) + (count === 1 ? 0 : (-1 + (2 * k) / (count - 1)) * span);
-      const kind = r() < 0.12 ? 'porthole' : s.window, wk = kind === 'porthole' ? 0.7 : ww;
+      const big = count === 1 && !top && r() < 0.12;   // now and then one big round window
+      const kind = big ? 'porthole' : r() < 0.1 ? 'porthole' : rowKind, wk = kind === 'porthole' ? (big ? Math.min(1.15, hw * 0.7) : 0.7) : ww;
       const shutter = rowShutters && r() < s.shutterChance ? s.shutter : null;
       const reach = wk / 2 + (shutter ? shW(wk) : 0) + 0.3;
       if (hits(reserved, z - reach, z + reach, y - s.winH / 2 - 0.6, y + s.winH / 2 + wk * 0.75 + 0.4)) continue;
       const wx = windowX(bd, y, z, s.winH, wk);
       if (wx === null) continue;
-      window(out, r, { x: wx, y, z, w: wk, h: s.winH, kind, trim: s.trim, shutter,
+      window(out, r, { x: wx, y, z, tilt: s.tilt ? (r() - 0.5) * 2 * s.tilt : 0, w: wk, h: s.winH, kind, trim: s.trim, shutter,
         lights: s.lights, flowers: s.flowers && kind !== 'porthole' && y < 6 && !(s.shop && y < 5.8) ? s.flowers : null, wreathOn: s.wreaths && r() < 0.35 });
     }
     // A window or two on the back too (outer-ring houses show their backs to the river and Overlook).
-    if (r() < 0.75) {
-      const backX = -bd.b * bd.scale(y - bd.y0) + bd.off(y - bd.y0)[0];
-      window(out, r, { x: backX, y, z: bd.midZ(y) + (r() - 0.5) * hw * 0.6, face: Math.PI, w: s.winW * 0.9, h: s.winH * 0.85, kind: r() < 0.3 ? 'porthole' : s.window, trim: s.trim });
+    const backX = -bd.b * bd.scale(y - bd.y0) + bd.off(y - bd.y0)[0] - 0.02, nb = hw > 2.2 ? 2 : 1;
+    for (let k = 0; k < nb; k++) {
+      const z = bd.midZ(y) + (nb === 1 ? (r() - 0.5) * hw * 0.5 : (k ? 1 : -1) * hw * 0.45);
+      window(out, r, { x: backX, y, z, face: Math.PI, w: s.winW * 0.9, h: s.winH * 0.85, kind: r() < 0.3 ? 'porthole' : s.window, trim: s.trim, flowers: k === 0 && s.flowers && y < 6 ? s.flowers : null });
     }
   }
 }
@@ -457,7 +558,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   const W2 = w / 2, D2 = d / 2;
   const s = {
     trim: pick(r, TRIMS), shutter: pick(r, SHUTTERS), shutterChance: r() < 0.3 ? 0 : 0.5 + r() * 0.5,
-    window: pick(r, ['pointed', 'pointed', 'roundtop', 'tall']), winW: 0.65 + r() * 0.2, winH: 0.95 + r() * 0.45,
+    window: pick(r, ['pointed', 'pointed', 'roundtop', 'tall', 'roundtop']), winW: 0.65 + r() * 0.2, winH: 0.95 + r() * 0.45,
     siding: 'clapboard',
     // Decorations this household goes in for.
     lights: r() < 0.45 ? (r() < 0.55 ? BULBS : r() < 0.5 ? ['#fff2c4'] : [pick(r, BULBS), pick(r, BULBS)]) : null,
@@ -465,7 +566,11 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     wreaths: r() < 0.3,
     icing: r() < 0.35 ? pick(r, ['#fff6ea', '#fbe8ef', '#fff8ee']) : null,
     shop: kind === 'shop',
+    window2: null, tilt: r() < 0.25 ? 0.07 + r() * 0.05 : 0,
+    sag: r() < 0.6 ? 0.2 + r() * 0.45 : 0, icicles: r() < 0.55,
+    crown: pick(r, ['candy', 'candy', 'scroll', 'scroll', 'vane', 'star', null]),
   };
+  s.window2 = pick(r, ['pointed', 'roundtop', 'tall', 'oval', 'oval', 'diamond', s.window]);
   const shop = kind === 'shop';
   const layouts = shop ? ['house', 'twin', 'stacked', 'house'] : (w < 6.6 ? ['tower', 'house', 'stacked'] : ['house', 'cottage', 'twin', 'towered', 'stacked', 'tower']);
   const layout = pick(r, layouts);
@@ -474,7 +579,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   const bodies = [];
   // The front building's flared foot stays modest, so the door and shop glass sit flush on it.
   const mk = (o) => { if (!bodies.length) o = { ...o, flare: Math.min(o.flare ?? 0.12 + r() * 0.14, kind === 'shop' ? 0.04 : 0.09) }; const bd = body(out, r, { siding: s.siding, ...o }); bodies.push(bd); return bd; };
-  const rf = (bd, o = {}) => roof(out, r, bd, { style: roofStyle(), alongZ: r() < 0.3, over: 0.25, icing: s.icing, ...o });
+  const rf = (bd, o = {}) => roof(out, r, bd, { style: roofStyle(), alongZ: r() < 0.3, over: 0.25, icing: s.icing, sag: s.sag * (0.6 + r() * 0.6), icicles: s.icicles, ...o });
   // Which wall surfaces suit which kind of building (whimsical, but never a mismatch).
   const shop0 = kind === 'shop';
   const SKINS = {
@@ -500,7 +605,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     for (const bd of [L, R]) jobs.push([bd, s, 4.0]);
   } else if (layout === 'stacked') {
     // A wide ground floor with a narrower upper storey set back on top of it.
-    const lower = mk({ a: W2 * 0.72, b: D2 * 0.72, H: 3.6 + r() * 0.8, ...skinOf('lower'), lean: [0, 0] });
+    const lower = mk({ a: W2 * 0.72, b: D2 * 0.72, H: shop ? 4.7 + r() * 0.5 : 3.6 + r() * 0.8, ...skinOf('lower'), lean: [0, 0] });
     const ledge = new THREE.TorusGeometry(1, 0.22, 6, 28); ledge.rotateX(Math.PI / 2);
     ledge.scale(lower.b * lower.scale(lower.H) * 1.05, 1, lower.a * lower.scale(lower.H) * 1.05); ledge.translate(0, lower.topY + 0.05, 0);
     out.snow.push(clean(ledge));
@@ -516,7 +621,9 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     jobs.push([main, s, 4.0]);
     if (layout === 'towered') {
       // A taller, skinnier tower beside it, with a roof turned the other way.
-      const tw = mk({ cz: W2 * 0.55, a: W2 * 0.33, b: D2 * 0.5, H: H * (1.2 + r() * 0.4), ...skinOf('slim'), lean: [leanX() * 0.6, 0.15], flare: 0.18 });
+      let twSkin = skinOf('slim');
+      for (let k = 0; k < 4 && new THREE.Color(twSkin.wall).sub(new THREE.Color(main.wall)).toArray().reduce((q, v) => q + Math.abs(v), 0) < 0.35; k++) twSkin = skinOf('slim');
+      const tw = mk({ cz: W2 * 0.55, a: W2 * 0.33, b: D2 * 0.5, H: H * (1.2 + r() * 0.4), ...twSkin, lean: [leanX() * 0.6, 0.15], flare: 0.18 });
       rf(tw, { alongZ: !mainRoof.alongZ, style: pick(r, ['steep', 'pointed', 'round']) });
       jobs.push([tw, { ...s, winW: 0.55 }, 3.2]);
     }
@@ -525,14 +632,17 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   // Extras first (a bay, a balcony or a stair up to a second door), so the windows can keep clear
   // of them; then the ground floor; then the window rows.
   const g0 = bodies[0], reserved = [];
-  const doorZ = shop ? g0.midZ(1) + g0.halfW(1) * 0.55 : g0.midZ(1) + (r() - 0.5) * g0.halfW(1) * 0.5;
   const extra = r(), tall = main.H > 6.5 && main.y0 === 0;
   const wantBay = !shop && extra < 0.22 && tall;
   const wantBalcony = !shop && !wantBay && extra < 0.42 && tall;
   const wantStair = !wantBay && !wantBalcony && !shop && extra < 0.6 && tall && main.halfW(0) > 2;
+  // With an outside stair, the ground door goes under its landing (a porch roof for free).
+  const stairDir = r() < 0.5 ? 1 : -1;
+  const doorZ = wantStair ? main.midZ(3.2) + stairDir * main.halfW(3.2) * 0.35
+    : shop ? g0.midZ(1) + g0.halfW(1) * 0.55 : g0.midZ(1) + (r() - 0.5) * g0.halfW(1) * 0.5;
   if (wantBay) {
     const z = main.midZ(4.4);
-    bay(out, r, main, { y: 4.4, z, trim: s.trim, wall: main.wall, siding: main.siding, kind: s.window });
+    bay(out, r, main, { y: 4.4, z, trim: s.trim, wall: pick(r, [...SHUTTERS, ...PASTELS]), siding: 'clapboard', kind: s.window });
     reserved.push({ z0: z - 1.3, z1: z + 1.3, y0: 2.6, y1: 5.9 });
   } else if (wantBalcony) {
     balcony(out, r, main, { y: 3.4, trim: s.trim, color: pick(r, ['#7a4b2a', '#2d2d2d', s.shutter]) });
@@ -540,16 +650,20 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     reserved.push({ z0: z - 1.0, z1: z + 1.0, y0: 3.2, y1: 6.0 });
   } else if (wantStair) {
     // The stair starts on the far side from the door and climbs toward it, over its head.
-    const dir = doorZ > main.midZ(0) ? 1 : -1, hw0 = main.halfW(0);
-    frontStair(out, r, main, { rise: 3.2, dir, trim: s.trim });
+    const dir = stairDir, hw0 = main.halfW(0);
+    frontStair(out, r, main, { rise: 3.2, dir, trim: s.trim, maxX: D2 - 0.55 });
     const za = main.midZ(0) - dir * hw0 * 0.85, zb = main.midZ(3.2) + dir * main.halfW(3.2) * 0.35;
     reserved.push({ z0: Math.min(za, zb) - 0.6, z1: Math.max(za, zb) + 0.9, y0: 0, y1: 6.0 });
   }
-  door(out, r, { x: windowX(g0, 1.0, doorZ, 2.0, 1.5) ?? Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
-    lantern: r() < 0.5, garland: r() < 0.35 ? BULBS : null });
-  const hood = !wantStair && r() < 0.35;
+  // The lantern goes on the side away from the ground window, if the wall has room there.
+  const winSide = doorZ > g0.midZ(1) ? -1 : 1;
+  const lanternSide = Math.abs(doorZ - winSide * 0.98 - g0.midZ(1)) <= 0.8 * g0.halfW(1) ? -winSide : 0;
+  door(out, r, { x: windowX(g0, 1.0, doorZ, 2.0, 1.5) ?? Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' || s.window === 'oval' || s.window === 'diamond' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
+    lantern: lanternSide !== 0 && r() < 0.5 ? lanternSide : false, garland: r() < 0.35 ? BULBS : null });
+  const hood = !shop && !wantStair && !wantBay && r() < 0.35;
   if (hood) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
-  if (shop) shopFront(out, r, g0, { z: g0.midZ(1.5) - g0.halfW(1.5) * 0.3, trim: s.trim });
+  // A twin's shop window goes on the other half, so each half has a ground floor.
+  if (shop) { const sb = layout === 'twin' && bodies[1] ? bodies[1] : g0; shopFront(out, r, sb, { z: sb === g0 ? g0.midZ(1.5) - g0.halfW(1.5) * 0.3 : sb.midZ(1.5), trim: s.trim }); }
   else if (g0.halfW(1.6) > 1.8) {
     // A ground window beside the door: further off if there's a porch hood, shutters only with room.
     const gap = hood ? 2.1 : 1.6, z = doorZ > g0.midZ(1) ? doorZ - gap : doorZ + gap, wk = s.winW;
@@ -560,12 +674,28 @@ export function buildLot(seed, { w, d }, kind = 'home') {
       window(out, r, { x: windowX(g0, 1.8, z, s.winH * 0.9, wk) ?? g0.frontX(1.8), y: 1.8, z, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
   }
   // Shops keep their ground floor (window, awning, sign) to themselves: upper windows start higher.
-  for (const [bd, ss, fromY] of jobs) windowsFor(out, r, bd, ss, { fromY: shop && bd.y0 === 0 ? Math.max(fromY, 4.7) : fromY, reserved: bd === main ? reserved : [] });
+  for (const [bd, ss, fromY] of jobs) windowsFor(out, r, bd, ss, { fromY: shop && bd.y0 === 0 ? Math.max(fromY, 5.0) : fromY, reserved: bd === main ? reserved : [] });
 
   if (r() < 0.25 && !mainRoof.alongZ) cupola(out, r, mainRoof, { wall: pick(r, WALLS), trim: s.trim });
   if (!mainRoof.alongZ) window(out, r, { x: mainRoof.gableX + 0.02, y: main.topY + 0.85, z: mainRoof.tz, w: 0.7, h: 0.7, kind: r() < 0.6 ? 'porthole' : s.window, trim: s.trim });
   const chim = { x: mainRoof.tx - (mainRoof.alongZ ? mainRoof.across : mainRoof.along) * 0.35, z: mainRoof.tz + (r() - 0.5) * mainRoof.across * 0.6, yBase: main.topY + 0.3, yTop: mainRoof.top + 0.4 + r() * 1.4, kind: pick(r, ['stone', 'stone', 'brick', 'pipe', 'crooked', 'pots']) };
   chimney(out, r, chim);
+  // Crowns on the gables, a dormer or two on a side-gabled roof, things on the doorstep.
+  if (s.crown) crown(out, r, mainRoof.alongZ ? mainRoof.tx : mainRoof.gableX + 0.15, mainRoof.top - 0.12, mainRoof.alongZ ? mainRoof.tz + mainRoof.along : mainRoof.tz, s.crown);
+  if (mainRoof.alongZ && mainRoof.across > 2.3 && main.halfW(main.H) > 1.8) {
+    const nd = main.halfW(main.H) > 2.8 && r() < 0.5 ? 2 : r() < 0.75 ? 1 : 0;
+    for (let k = 0; k < nd; k++) dormer(out, r, mainRoof, main, { z: mainRoof.tz + (nd === 1 ? (r() - 0.5) * mainRoof.along * 0.5 : (k ? 1 : -1) * mainRoof.along * 0.45), trim: s.trim });
+  }
+  if (!shop) {
+    const fx0 = g0.frontX(0.1), room = D2 - fx0;
+    if (room > 0.55) {
+      const spot = (sideSign) => g0.midZ(0) + sideSign * Math.min(W2 - 0.45, g0.halfW(0) * 0.9);
+      const kinds = ['mailbox', 'mailbox', 'snowman', 'feeder', 'canes'];
+      const k1 = r() < 0.75 ? pick(r, kinds) : null;
+      if (k1 === 'canes' && !wantStair) doorstep(out, r, { x: fx0 + 0.35, z: doorZ, doorZ, kind: 'canes' });
+      else if (k1 && k1 !== 'canes') { const sd = doorZ > g0.midZ(0) ? -1 : 1; doorstep(out, r, { x: Math.min(D2 - 0.3, fx0 + room / 2), z: spot(sd), kind: k1 }); }
+    }
+  }
 
   // Drifts heaped against the back and sides; small heaps by the front corners (door left clear).
   const drift = (x, z, lx, lz, h) => { const g = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); out.snow.push(clean(g)); };

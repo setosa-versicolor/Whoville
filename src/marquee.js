@@ -168,7 +168,19 @@ function spin(out, prof, { x = 0, z = 0, y0 = 0, segs = 24, color = '#ffffff', l
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
   g.setIndex(idx); g.computeVertexNormals();
-  out[to].push(clean(g));
+  const gc = clean(g);
+  if (typeof color === 'function') {
+    // Stripes and ribs stay crisp: each triangle takes the colour at its own centre.
+    const P = gc.attributes.position, C = gc.attributes.color;
+    for (let t = 0; t < P.count; t += 3) {
+      const cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
+      const [ox, oz] = offAt(cy - y0);
+      let a = Math.atan2(cz - oz, cx - ox); if (a < a0) a += TAU;
+      tmp.set(cf(cy - y0, a, 0, 0));
+      for (let j = 0; j < 3; j++) C.setXYZ(t + j, tmp.r, tmp.g, tmp.b);
+    }
+  }
+  out[to].push(gc);
   const R = (y) => {
     const yl = y - y0;
     for (let k = 1; k < prof.length; k++) {
@@ -673,7 +685,7 @@ function bellHouse(r) {
   slab(out, r, { x: sx, y: 5.85, z: sz, a: 3.0, b: 3.0, n: 2, th: 0.12, drips: 0, ice: 10 });
   spinSnow(out, prof, 7.4, { thick: 0.32, lump: 0.06, drips: 12, r, segs: 32, lean });
   for (const a of [0.6, -0.6, 1.6, -1.6, 2.5, -2.5, Math.PI]) roundWin(out, r, bsp, { a, y: 3.4, w: 0.85, h: 1.15, kind: 'pointed', trim, shutter: '#d8433a' });
-  for (const a of [0, 1.05, -1.05, 2.1, -2.1, Math.PI]) roundWin(out, r, bsp, { a, y: 6.9, w: 0.7, h: 0.7, kind: 'porthole', trim: gold });
+  for (const a of [0, 1.05, -1.05, 2.1, -2.1, Math.PI]) roundWin(out, r, bsp, { a, y: 6.55, w: 0.7, h: 0.7, kind: 'porthole', trim: gold });
   door(out, r, { x: bsp.R(1.5) + 0.1, z: 0, kind: 'pointed', trim, color: '#d8433a' });
   porchHood(out, r, { x: bsp.R(2.2) + 0.05, z: 0, color: gold });
   // arched cupola
@@ -727,7 +739,7 @@ function toyEmporium(r) {
   awning(out, { x: main.frontX(3.2), y: 3.35, z: 0, w: 2.2, c1: '#8a5a9e' });
   // roof: low snowy hump, the sign standing on the front, toys behind it
   const rf = roof(out, r, main, { style: 'low', alongZ: true, over: 0.3 });
-  const signY = 12.4;
+  const signY = 13.0;
   const sg = sign(out, r, { x: main.frontX(11) + 0.1, y: signY, z: 0, text: 'TOYS', px: 0.46, board: '#2f5e8c', light: '#fff1a8', tilt: 0.04 });
   for (const s of [-1, 1]) { const p = new THREE.BoxGeometry(0.2, 2.2, 0.2); p.translate(main.frontX(11) - 0.15, 11.2, s * sg.W * 0.3); B(out, p, '#2d2d2d'); }
   const ry = rf.ridgeY - 0.25;
@@ -1003,7 +1015,9 @@ function wobblyInn(r) {
   gables.forEach((gd, i) => {
     const bd = loft(out, r, { cx: up.off(3.3)[0] + 0.1, cz: gd.cz + up.off(3.3)[1], y0: 7.0, a: gd.a, b: 4.1, H: gd.H, wall: gd.wall, flare: 0, waist: -0.04, lean: gd.lean, siding: i === 1 ? 'shingles' : 'boards' });
     const grf = roof(out, r, bd, { style: gd.style, alongZ: false, over: 0.45 });
-    boxWins(out, r, bd, { ys: i === 1 ? [7.0 + gd.H * 0.8] : gd.H > 2 ? [7.0 + gd.H * 0.4, 7.0 + gd.H * 0.8] : [7.0 + gd.H * 0.55], faces: [0], kind: i === 1 ? 'tall' : 'pointed', w: 0.65, h: 0.85, trim, maxPer: i === 1 ? 2 : 1, spacing: 1.6 });
+    // Gable windows only where they clear the main roof's snow.
+    const gys = (i === 1 ? [7.0 + gd.H * 0.8] : gd.H > 2 ? [7.0 + gd.H * 0.4, 7.0 + gd.H * 0.8] : [7.0 + gd.H * 0.55]).filter((y) => y >= rf.top + 0.4);
+    if (gys.length) boxWins(out, r, bd, { ys: gys, faces: [0], kind: i === 1 ? 'tall' : 'pointed', w: 0.65, h: 0.85, trim, maxPer: i === 1 ? 2 : 1, spacing: 1.6 });
     win(out, r, { x: grf.gableX + 0.02, y: bd.topY + 0.8, z: grf.tz, w: 0.6, h: 0.6, kind: 'porthole', trim });
     if (i === 1) {
       cap = { lx: grf.tx, lz: grf.tz, base: bd.topY, top: grf.top, r: grf.across + 0.3 };

@@ -203,6 +203,15 @@ buildings need no textures:
 - **Details:** Christmas lights round the windows, snowy window boxes with a few flowers
   poking through, wreaths, door lanterns and garlands. There's gingerbread icing under the
   gables, and chimneys include crooked stacks and chimney pots.
+- **More whimsy:**
+  - every gable can wear a crown: a candy-cane curl, an iron scroll, a weathervane or a gold star;
+  - cupolas get coloured witch's-hat cones with a snow collar;
+  - many ridges are swaybacked, with icicles hanging along the eaves;
+  - side-gabled roofs sprout crooked dormers with round windows;
+  - window shapes include ovals and diamonds and change from storey to storey, with smaller
+    or round windows at the top, the odd big round window, and a few households whose windows
+    all sit at a jaunty tilt;
+  - doorsteps have crooked mailboxes, candy-cane posts, little snowmen and bird feeders.
 - **Design studio:** `studio.html` lays out randomly generated buildings side by side, by day
   or night, for checking the generation rules (`?seed=`, `?n=`, `?kind=home|shop|marquee`,
   `?night`).
@@ -228,6 +237,7 @@ buildings need no textures:
 ![The design studio by day](docs/studio-day.png)
 ![Windows at night](docs/studio-night.png)
 ![The marquee buildings in the studio](docs/studio-marquees.png)
+![Crowns, cones and doorstep scenes](docs/studio-whimsy.png)
 
 ## Marquee buildings
 
