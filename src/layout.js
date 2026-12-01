@@ -164,6 +164,9 @@ export function buildLayout(town) {
   crossings.forEach((c, i) => plazas.push({ id: `square${i}`, name: SQUARE_NAMES[i] ?? 'Little Square', x: c[0], y: c[1], r: 11, kind: 'square' }));
   plazas.push({ id: 'summit', name: 'Summit Plaza', x: 0, y: 0, r: HILL_R0 + 2, kind: 'summit', z: SUMMIT_Z });
   plazas.push({ id: 'gate', name: 'Hill Gate', x: -177, y: -2, r: 13, kind: 'square', z: 0 });
+  // Bridgefoot: a little square at the south end of the bridge, dug down to the bridge's level,
+  // where the Zig-Zag and Hem Lane set off.
+  plazas.push({ id: 'bridgefoot', name: 'Bridgefoot', x: bridgeSpec.x, y: bridgeSpec.y0 - 9, r: 9, kind: 'square', z: 0.7 });
 
   // Contour lanes between the loops of Corkscrew Way, each ending in a court. Most sit midway
   // (reached by long straight stairs); "ledge lanes" sit just above a loop (spiral stair towers).
@@ -210,7 +213,7 @@ export function buildLayout(town) {
   // The summit and the Hill Gate flatten benches into the hill; other squares and courts sit at
   // the natural level, and the streets ease into them (below).
   for (const p of plazas) {
-    if (p.kind === 'summit' || p.id === 'gate') benches.push({ x: p.x, y: p.y, z: p.z, r: p.r, fall: p.kind === 'summit' ? 10 : 24 });
+    if (p.kind === 'summit' || p.id === 'gate' || p.id === 'bridgefoot') benches.push({ x: p.x, y: p.y, z: p.z, r: p.r, fall: p.kind === 'summit' ? 10 : p.id === 'bridgefoot' ? 34 : 24 });
   }
   for (const p of plazas) p.z ??= Math.max(0, hillBase(p.x, p.y));
 
@@ -358,7 +361,11 @@ export function buildLayout(town) {
     for (const p of plazas) {
       if (p.kind === 'summit' && s !== zigzag) continue;
       if (!s.pts.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < p.r + s.halfW)) continue;   // only plazas it reaches
-      s.z = s.z.map((zz, i) => { const d = Math.hypot(s.pts[i][0] - p.x, s.pts[i][1] - p.y); return d > p.r + 26 ? zz : zz + (p.z - zz) * (1 - smooth(p.r, p.r + 26, d)); });
+      // Ease in over a run long enough to keep the grade gentle.
+      let dzMax = 0;
+      s.pts.forEach(([x, y], i) => { const d = Math.hypot(x - p.x, y - p.y); if (d < p.r + 60) dzMax = Math.max(dzMax, Math.abs(s.z[i] - p.z) - Math.max(0, d - p.r) * 0.1); });
+      const run = Math.max(26, dzMax / 0.1);
+      s.z = s.z.map((zz, i) => { const d = Math.hypot(s.pts[i][0] - p.x, s.pts[i][1] - p.y); return d > p.r + run ? zz : zz + (p.z - zz) * (1 - smooth(p.r, p.r + run, d)); });
     }
   }
 
