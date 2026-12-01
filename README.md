@@ -100,7 +100,7 @@ two in, and **G** summons one on demand.
   baked into a light map that every snow, street and hillside surface picks up at night, so
   the light follows slopes and steps. The street lamps nearest the Grinch are real lights (four,
   or two on phones), so he, the walls and the house fronts catch warm light as he passes. The
-  lamps flicker a little and have soft halos.
+  lamps flicker a little, and their warm amber globes have a soft glow round them.
 - **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
   scuffed patches, so streets stand out from the snow, even from far away.
 

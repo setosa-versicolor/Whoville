@@ -94,7 +94,7 @@ flakes.lamps = lampGlobes;
 // catch warm lamplight as he passes (the rest of the town uses the baked light map).
 const lampLights = [];
 for (let i = 0; i < (lite ? 2 : 4); i++) {
-  const pl = new THREE.PointLight('#ffc27a', 0, 16, 1.6);
+  const pl = new THREE.PointLight('#ffb064', 0, 18, 1.4);
   scene.add(pl); lampLights.push(pl);
 }
 const nearLamps = [], lampTmp = new THREE.Vector3();
@@ -111,7 +111,7 @@ function updateLampLights(time) {
     if (!hit) { pl.intensity = 0; return; }
     pl.position.copy(lampTmp.copy(hit[1]));
     const flick = 0.92 + 0.08 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i);
-    pl.intensity = 26 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);
+    pl.intensity = 20 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);
   });
   // The baked pools breathe a touch too.
   if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);

@@ -131,7 +131,7 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
   {
     // Lamplight and window light pooled on the ground at night (up-facing surfaces only).
     vec3 nW2 = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-    totalEmissiveRadiance += diffuseColor.rgb * nightLight(vSnowWorld) * smoothstep(0.2, 0.7, nW2.y) * 1.6;
+    totalEmissiveRadiance += diffuseColor.rgb * nightLight(vSnowWorld) * smoothstep(0.2, 0.7, nW2.y) * 1.15;
   }` : ''}`);
   sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + (wall ? 'varying float vWall;\n' : '') + (street ? 'varying vec2 vStreetUV;\nvarying float vStreetHalfW;\n' : '') + SNOW_GLSL + sh.fragmentShader;
 }

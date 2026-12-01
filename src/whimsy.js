@@ -66,7 +66,7 @@ export function curlyLamp() {
   out.push(at(sweep(curlPoints(1.2, 0.25, 0, 18).map((p) => new THREE.Vector3(p.x, p.z, 0)), 0.04, '#2d3a2e'), 1.5, 4.4, 0));
   for (const [x, y, s] of [[0.75, 4.86, 0.55], [1.25, 4.9, 0.45], [0.05, 3.7, 0.3]]) { const sn = new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2); sn.scale(s * 2.2, 0.7, 0.9); out.push(clean(at(tint(sn, '#ffffff'), x, y, 0))); }
   const glow = new THREE.SphereGeometry(0.28, 10, 8); glow.scale(1, 1.3, 1);
-  return { body: out, glow: [clean(at(tint(glow, '#fff1b8'), 1.5, 3.9, 0))] };
+  return { body: out, glow: [clean(at(tint(glow, '#ffc77a'), 1.5, 3.9, 0))] };
 }
 
 // A spiral-clipped topiary in a pot.

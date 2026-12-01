@@ -37,18 +37,20 @@ export function clean(geom) {
 export function ribbon(points, width, hFn, lift = 0.05) {
   const pos = [], suv = [];   // suv: metres across the ribbon (signed) and along it, for patterns
   const pts = [];
+  // Points may carry their own height ([x, y, z]); with hFn null the ribbon is level across.
   for (let i = 1; i < points.length; i++) {
-    const [x0, y0] = points[i - 1], [x1, y1] = points[i];
+    const [x0, y0, z0 = 0] = points[i - 1], [x1, y1, z1 = 0] = points[i];
     const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(len / 3));
-    for (let k = 0; k < n; k++) pts.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n]);
+    for (let k = 0; k < n; k++) pts.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n, z0 + ((z1 - z0) * k) / n]);
   }
-  pts.push(points.at(-1));
+  { const [xl, yl, zl = 0] = points.at(-1); pts.push([xl, yl, zl]); }
   let along = 0;
   for (let i = 0; i < pts.length - 1; i++) {
-    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+    const [x0, y0, zc0] = pts[i], [x1, y1, zc1] = pts[i + 1];
     const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / len) * width / 2, ny = ((x1 - x0) / len) * width / 2;
-    const a = V(x0 + nx, y0 + ny, hFn(x0 + nx, y0 + ny) + lift), b = V(x0 - nx, y0 - ny, hFn(x0 - nx, y0 - ny) + lift);
-    const c = V(x1 + nx, y1 + ny, hFn(x1 + nx, y1 + ny) + lift), d = V(x1 - nx, y1 - ny, hFn(x1 - nx, y1 - ny) + lift);
+    const h = (x, y, zc) => (hFn ? hFn(x, y) : zc) + lift;
+    const a = V(x0 + nx, y0 + ny, h(x0 + nx, y0 + ny, zc0)), b = V(x0 - nx, y0 - ny, h(x0 - nx, y0 - ny, zc0));
+    const c = V(x1 + nx, y1 + ny, h(x1 + nx, y1 + ny, zc1)), d = V(x1 - nx, y1 - ny, h(x1 - nx, y1 - ny, zc1));
     pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...b.toArray(), ...d.toArray(), ...c.toArray());
     const hw = width / 2, s0 = along, s1 = along + len;
     suv.push(hw, s0, -hw, s0, hw, s1, -hw, s0, -hw, s1, hw, s1);

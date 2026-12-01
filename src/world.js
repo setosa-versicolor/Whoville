@@ -31,18 +31,30 @@ const FENCE_TOPS = [];  // [x, y, z] along fences at the top of banks and walls 
 // light map that every snow, street and hillside surface adds at night (so the light follows
 // slopes and steps). The lamps themselves get soft halos.
 function lampHeight(L, p) { return p[2] ?? Math.max(0, L.topSurface(p[0], p[1])); }
+// Where a lamp's light comes from: its globe ([x, y, ground z?, globe height above ground?]).
+function globeZ(L, p) { return lampHeight(L, p) + (p[3] ?? 3.9); }
 function lampPools(L) {
-  const tex = canvasTexture(64, 64, (c, w) => {
-    const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    g.addColorStop(0, 'rgba(255, 236, 190, 1)'); g.addColorStop(0.18, 'rgba(255, 205, 130, 0.55)'); g.addColorStop(0.5, 'rgba(255, 170, 90, 0.12)'); g.addColorStop(1, 'rgba(255, 160, 80, 0)');
-    c.fillStyle = g; c.fillRect(0, 0, w, w);
+  // A soft glow shell round every lamp globe: brightest facing you, fading smoothly to nothing
+  // at the rim, so lamps bloom gently instead of looking like flat painted eggs.
+  const geo = new THREE.SphereGeometry(1, 16, 12);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color('#ffb868') } },
+    vertexShader: `varying float vF;
+      void main() {
+        vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vec3 n = normalize(mat3(modelMatrix * instanceMatrix) * normal), v = normalize(cameraPosition - wp.xyz);
+        vF = max(dot(n, v), 0.0);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `uniform vec3 uColor; varying float vF;
+      void main() { float a = pow(vF, 2.2) * 0.5; gl_FragColor = vec4(uColor * a, a); }`,
   });
-  const pos = [];
-  for (const p of LAMP_POOLS) pos.push(p[0], lampHeight(L, p) + 4.25, -p[1]);
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  const halos = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: 3.2, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
-  halos.renderOrder = 3;
-  const g = new THREE.Group(); g.add(halos);
+  const mesh = new THREE.InstancedMesh(geo, mat, LAMP_POOLS.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(2.0, 2.0, 2.0);
+  LAMP_POOLS.forEach((p, i) => mesh.setMatrixAt(i, m.compose(V(p[0], p[1], globeZ(L, p)), q, sc)));
+  mesh.renderOrder = 3; mesh.frustumCulled = false;
+  const g = new THREE.Group(); g.add(mesh);
   return g;
 }
 function bakeNightLight(L) {
@@ -58,12 +70,12 @@ function bakeNightLight(L) {
     gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.35, `rgba(${rgb},${a * 0.55})`); gr.addColorStop(1, `rgba(${rgb},0)`);
     g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
   };
-  for (const p of LAMP_POOLS) pool(p[0], p[1], 7.5, '255,196,120', 0.75);
+  for (const p of LAMP_POOLS) pool(p[0], p[1], 9, '255,158,72', 0.42);
   // Window light spilling onto the snow in front of every building (shops and marquees brighter).
   for (const b of [...L.houses, ...(L.fillers ?? [])]) {
     const f = (b.d ?? b.size) / 2 + 1.6, big = b.marquee ? 1.7 : 1;
     const fx = b.x + Math.cos(b.facing) * f, fy = b.y + Math.sin(b.facing) * f;
-    pool(fx, fy, ((b.w ?? b.size) * 0.55 + 1.5) * big, b.kind === 'shop' ? '255,180,95' : '255,170,85', b.kind === 'shop' ? 0.42 : 0.3);
+    pool(fx, fy, ((b.w ?? b.size) * 0.55 + 1.5) * big, b.kind === 'shop' ? '255,165,80' : '255,155,70', b.kind === 'shop' ? 0.32 : 0.22);
     pool(b.x, b.y, ((b.w ?? b.size) * 0.7 + 2) * big, '255,160,80', 0.1);
   }
   // Coloured twinkle round the plaza trees.
@@ -110,7 +122,10 @@ export function buildWorld(L, { lite = false } = {}) {
       const x = -HB + i * st, y = -HB + j * st, k = j * (n + 1) + i;
       pos[k * 3] = x; pos[k * 3 + 1] = L.terrainHeight(x, y); pos[k * 3 + 2] = -y;
       const sl = L.slopeAt(x, y);
-      wall[k] = sl < 0.85 ? 0 : Math.min(1, (sl - 0.85) / 0.5);
+      // Stone on real walls: carved faces steeper than ~48°, or anything near vertical. Steep but
+      // walkable natural slopes stay snow (stone there read as tilted paving).
+      const carved = Math.min(1, Math.max(0, (L.cutAt(x, y) - 0.5) / 1.0));
+      wall[k] = Math.max(Math.min(1, Math.max(0, (sl - 1.1) / 0.5)) * carved, Math.min(1, Math.max(0, (sl - 2.0) / 0.8)));
     }
     const idx = new Uint32Array(n * n * 6);
     let q = 0;
@@ -160,7 +175,9 @@ export function buildWorld(L, { lite = false } = {}) {
   // ---------- streets, squares and courts ----------
   // Packed snow over cobbles, laid on the carved shelves. Avenues a touch darker than lanes.
   for (const s of L.streets) {
-    const g = ribbon(s.pts.filter((_, i) => i % 2 === 0 || i === s.len), s.width, (x, y) => L.terrainHeight(x, y), 0.05);
+    // Level across at the street's own height (never tipped up a bank beside it).
+    const idx = s.pts.map((_, i) => i).filter((i) => i % 2 === 0 || i === s.len);
+    const g = ribbon(idx.map((i) => [s.pts[i][0], s.pts[i][1], s.z[i]]), s.width, null, 0.05);
     const m = new THREE.Mesh(g, streetMat(s.kind === 'lane' ? 'lane' : 'street', s.width));
     m.receiveShadow = true; world.add(m);
   }
@@ -206,7 +223,7 @@ export function buildWorld(L, { lite = false } = {}) {
         bparts.push(clean(tint(post, '#d9cfc4')));
         const lan = new THREE.SphereGeometry(0.22, 8, 6); lan.scale(1, 1.3, 1); lan.translate(b.x + side * (b.half - 0.22), h + 1.75, -ym);
         bglow.push(clean(tint(lan, '#ffd27a')));
-        LAMP_POOLS.push([b.x + side * (b.half - 1.2), ym]);
+        LAMP_POOLS.push([b.x + side * (b.half - 0.22), ym, h, 1.75]);
       }
     }
   }
@@ -254,7 +271,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(nightLights);
   // Lamp globes (for flakes catching their light): just above each pool, roughly lamp height.
   bakeNightLight(L);
-  const lampGlobes = LAMP_POOLS.map((p) => V(p[0], p[1], lampHeight(L, p) + 4.3));
+  const lampGlobes = LAMP_POOLS.map((p) => V(p[0], p[1], globeZ(L, p)));
   // Points along the tops of walls and banks, for snow streaming off in strong wind.
   const wallTops = FENCE_TOPS.filter((_, i) => i % 2 === 0).map(([x, y, z]) => [x, -y, z]);
   return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops };
@@ -390,8 +407,8 @@ function mainStreetDressing(L, colliders) {
       if ((L.lots ?? []).some((l) => inLot(l, qx, qy, 0.3))) { ends.push(null); continue; }
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5, 8), new THREE.MeshStandardMaterial({ color: '#2d3a2e' }));
       post.position.copy(V(qx, qy, 2.5)); g.add(post);
-      LAMP_POOLS.push([qx, qy]);
-      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: '#fff1b8' }));
+      LAMP_POOLS.push([qx, qy, undefined, 5.2]);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffc77a' }));
       lamp.position.copy(V(qx, qy, 5.2)); g.add(lamp);
       const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 6, 14), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
       wreath.position.copy(V(qx, qy, 3.8)); wreath.rotation.y = Math.atan2(ny, nx); g.add(wreath);
@@ -492,7 +509,7 @@ function buildStairs(L, colliders) {
   const STONE = ['#a19a95', '#8d8f98', '#b3aaa2'], IRON = '#2d2d2d';
   const lamp = curlyLamp();
   const putLamp = (x, y, z, face) => {
-    LAMP_POOLS.push([x, y, z]);
+    LAMP_POOLS.push([x + Math.cos(face) * 1.5, y + Math.sin(face) * 1.5, z]);   // the globe, out on its curly arm
     const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), face), new THREE.Vector3(1, 1, 1));
     for (const g of lamp.body) body.push(g.clone().applyMatrix4(m));
     for (const g of lamp.glow) glow.push(g.clone().applyMatrix4(m));
@@ -797,7 +814,7 @@ function townProps(L, colliders, animated) {
     put(tel, tx, ty, B.z, B.a);
     colliders.push({ x: tx, y: ty, r: 0.5, zMin: B.z - 1, zMax: B.z + 2 });
   }
-  { const [lx, ly] = at(B.r1 - 0.25, 0); const lan = new THREE.SphereGeometry(0.25, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lx, B.z + 1.5, -ly); glow.push(clean(tint(lan, '#ffd27a'))); LAMP_POOLS.push(at(B.r1 - 2, 0)); }
+  { const [lx, ly] = at(B.r1 - 0.25, 0); const lan = new THREE.SphereGeometry(0.25, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lx, B.z + 1.5, -ly); glow.push(clean(tint(lan, '#ffd27a'))); LAMP_POOLS.push([...at(B.r1 - 0.25, 0), B.z, 1.5]); }
 
   // --- Summit plaza: benches facing out, a snowman, and a little decorated fir.
   const sz = L.summit.z;
