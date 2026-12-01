@@ -104,6 +104,20 @@ two in, and **G** summons one on demand.
 - **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
   scuffed patches, so streets stand out from the snow, even from far away.
 
+- **Post-processing** (`src/post.js`):
+  - **Ambient occlusion (GTAO):** soft contact shadows under eaves, in corners and between
+    houses.
+  - **Bloom:** at night, windows, lamps, Christmas lights and signs are driven brighter than
+    anything they light, so only real light sources glow. Windows and signs right in front of
+    the camera glow without glare.
+  - **Storybook grade:** after the ACES tone mapping, warm highlights, cool blue shadows,
+    gently richer colour, a soft vignette and faint film grain, so the night sky doesn't band.
+
+  Phones get half-resolution bloom and the grade, without AO. `&post=0` turns it all off,
+  and `&ao=0` turns off just the AO.
+
+![The town at night, with bloom](docs/night-bloom.png)
+![Crossroads Square market at night](docs/market-bloom.png)
 ![Main Street by lamplight](docs/main-street-lamplight.png)
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)

@@ -12,6 +12,7 @@ import { Particles } from './snow/particles.js';
 import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
 import { Heist } from './heist.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
+import { makePost } from './post.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -33,6 +34,7 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
+let post = null;   // post-processing (made once the scene exists)
 
 // ---------- light: day and night ----------
 const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4);
@@ -59,6 +61,7 @@ function applyMode() {
   houses?.setNight(mode === 'night');
   if (window.__nightLights) window.__nightLights.visible = mode === 'night';
   SNOW_UNIFORMS.uNight.value = mode === 'night' ? 1 : 0;
+  post?.setNight(mode === 'night');
 }
 applyMode();
 
@@ -94,7 +97,7 @@ flakes.lamps = lampGlobes;
 // catch warm lamplight as he passes (the rest of the town uses the baked light map).
 const lampLights = [];
 for (let i = 0; i < (lite ? 2 : 4); i++) {
-  const pl = new THREE.PointLight('#ffb064', 0, 18, 1.4);
+  const pl = new THREE.PointLight('#ffb064', 0, 18, 1.0);
   scene.add(pl); lampLights.push(pl);
 }
 const nearLamps = [], lampTmp = new THREE.Vector3();
@@ -111,7 +114,7 @@ function updateLampLights(time) {
     if (!hit) { pl.intensity = 0; return; }
     pl.position.copy(lampTmp.copy(hit[1]));
     const flick = 0.92 + 0.08 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i);
-    pl.intensity = 20 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);
+    pl.intensity = 9 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);   // gentle (low decay: a wide, soft pool)
   });
   // The baked pools breathe a touch too.
   if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
@@ -326,9 +329,12 @@ function drawMinimap() {
   c.fillStyle = '#fff'; c.font = '11px system-ui'; c.fillText('N ↑', 8, 16);
 }
 
+post = makePost(renderer, scene, camera, { lite, params });
+post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  post.setSize(w, h);
   camera.aspect = w / h;
   camera.fov = w / h < 1 ? 72 : 60;   // a wider view on a phone held upright
   camera.updateProjectionMatrix();
@@ -397,7 +403,7 @@ function frame() {
   $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
-  renderer.render(scene, camera);
+  post.render(dt);
   requestAnimationFrame(frame);
 }
 $('loading').remove();

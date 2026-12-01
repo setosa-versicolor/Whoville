@@ -113,6 +113,7 @@ uniform float uNight;
 flat varying float vWin;     // flat: a seed must never be interpolated before it's hashed
 varying vec2 vWinUV;
 flat varying float vBldg;
+varying float vCamDist;
 vec3 glassColour(vec3 warm) {
   vec2 uv = vWinUV;
   // Glass: the sky reflected, dark at the bottom, a soft diagonal sheen.
@@ -136,7 +137,9 @@ vec3 glassColour(vec3 warm) {
   // Deep amber low in the room, softer gold toward the ceiling.
   vec3 room = warm * mix(vec3(0.95, 0.6, 0.3), vec3(1.0, 0.88, 0.7), clamp(uv.y, 0.0, 1.0)) * flick;
   room = mix(room, warm * vec3(0.8, 0.38, 0.28) * 0.75, clamp(curtain, 0.0, 1.0) * 0.7);
-  vec3 col = mix(glass, room * 1.05, on * uNight);
+  // Bright enough to bloom from a distance; right in front of the camera, just warm (no glare).
+  float boost = mix(1.35, mix(3.4, 2.45, shop), smoothstep(5.0, 16.0, vCamDist));
+  vec3 col = mix(glass, room * boost, on * uNight);   // bright enough to bloom softly
   // Muntins: a painted cross of glazing bars.
   float bars = max(step(abs(uv.x - 0.5), 0.028), step(abs(uv.y - 0.52), 0.022));
   col = mix(col, vec3(0.93, 0.9, 0.84) * (uNight > 0.5 ? 0.18 + 0.5 * on : 1.0), bars * step(0.0, vWin));
@@ -167,7 +170,7 @@ export function makeBuildingMaterials() {
   const glass = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   glass.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, glassU);
-    sh.vertexShader = 'attribute float aWin;\nattribute vec2 aWinUV;\nflat varying float vWin;\nvarying vec2 vWinUV;\nflat varying float vBldg;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    sh.vertexShader = 'attribute float aWin;\nattribute vec2 aWinUV;\nflat varying float vWin;\nvarying vec2 vWinUV;\nflat varying float vBldg;\nvarying float vCamDist;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vCamDist = -mvPosition.z;').replace('#include <begin_vertex>', `#include <begin_vertex>
   vWin = aWin; vWinUV = aWinUV;
   #ifdef USE_INSTANCING
     vec3 bo = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;   // one seed per building
@@ -176,7 +179,8 @@ export function makeBuildingMaterials() {
     vBldg = 0.5;   // merged one-off buildings (marquees, landmarks): always someone home
   #endif`);
     sh.fragmentShader = GLASS_GLSL + '\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-  if (vWin >= 0.0) diffuseColor.rgb = glassColour(diffuseColor.rgb);`);
+  if (vWin >= 0.0) diffuseColor.rgb = glassColour(diffuseColor.rgb);
+  else diffuseColor.rgb *= 1.0 + 2.6 * uNight * smoothstep(5.0, 16.0, vCamDist);   // bulbs, lanterns and signs shine at night`);
   };
   glass.customProgramCacheKey = () => 'building-glass';
 
