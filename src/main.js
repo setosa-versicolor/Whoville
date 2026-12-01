@@ -92,7 +92,7 @@ scene.add(moon, stars);
 // ---------- snow ----------
 const wind = new Wind();
 if (params.has('wind')) wind.override = +params.get('wind');
-let frameNo = 0;
+let frameNo = 0, gpuSnowFx = null;
 const trail = new TrailMap(64, lite ? 512 : 1024);
 const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
 const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500, near: 200 } : {});
@@ -348,7 +348,7 @@ function drawMinimap() {
 }
 
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
-if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene)); console.log('effects ported:', (await import('./gpufx.js')).portFx(scene)); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene)); console.log('effects ported:', (await import('./gpufx.js')).portFx(scene)); if (params.has('newsnow')) gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite });   // the snow redesign, in testing gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -404,6 +404,7 @@ function frame() {
   puffs.whirls(dt, { x: player.pos.x, z: -player.pos.y });
   puffs.update(dt);
   trail.update(renderer, dt);
+  gpuSnowFx?.tick(dt);
   if (GPU && (frameNo = (frameNo + 1) % 90) === 0) gpuMod.hideUnported(scene);
   snowLayer.update(player.pos.x, -player.pos.y);
   flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');

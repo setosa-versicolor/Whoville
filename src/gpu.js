@@ -106,3 +106,30 @@ export async function portSnow(trail, layer) {
   layer.material = mat;
   for (const t of layer.tiles) t.mesh.material = mat;
 }
+
+// The redesigned snow (gpusnow.js): continuous GPU snow cover and compute-driven snowfall.
+export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }) {
+  const S = await import('./gpusnow.js');
+  const map = S.bakeSnowMap(L);
+  const cover = S.makeSnowCover(map, trail, { lite });
+  scene.add(cover.mesh);
+  layer.group.visible = false;
+  layer.update = (px, pz) => cover.update(camera.position.x, camera.position.z, px, pz);   // no CPU tiles
+  // Compute snowfall, replacing the main sprite flakes (soft near flakes and spindrift stay).
+  let fall = null;
+  const mainFlakes = [];
+  scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uLamps && !('NEAR' in (o.material.defines ?? {})) && !('DRIFT' in (o.material.defines ?? {}))) mainFlakes.push(o); });
+  if (mainFlakes[0] && !new URLSearchParams(location.search).has('nocompute')) {
+    try {
+      fall = S.makeComputeSnow(map, mainFlakes[0].material.uniforms, { count: lite ? 16000 : 60000 });
+      scene.add(fall.mesh);
+      if (mainFlakes[0].userData.portedTo) mainFlakes[0].userData.portedTo.visible = false;
+    } catch (e) { console.warn('compute snow unavailable:', e); fall = null; }
+  }
+  return {
+    tick(dt) {
+      if (!fall) return;
+      try { fall.update(renderer, dt); } catch (e) { console.warn('compute snow failed:', e); fall.mesh.visible = false; fall = null; }
+    },
+  };
+}

@@ -17,11 +17,11 @@ const boxUV = (wp) => vec2(wp.x.sub(box.x).div(box.z), wp.z.sub(box.y).div(box.w
 const inBox = (uvn) => step(0, uvn.x).mul(step(uvn.x, 1)).mul(step(0, uvn.y)).mul(step(uvn.y, 1));
 
 // Top-down maps baked by world.js: contact darkening, and the night light pools.
-const snowAO = (wp) => { const u = boxUV(wp); return mix(float(1), texture(SNOW_UNIFORMS.uSnowAO.value, u).r, inBox(u)); };
+export const snowAO = (wp) => { const u = boxUV(wp); return mix(float(1), texture(SNOW_UNIFORMS.uSnowAO.value, u).r, inBox(u)); };
 export const nightLight = (wp) => { const u = boxUV(wp); return texture(SNOW_UNIFORMS.uLightMap.value, u).rgb.mul(inBox(u)).mul(uNight); };
 
 // A glitter of ice crystals that twinkles as the view moves.
-const sparkle = Fn(([wp, amount]) => {
+export const sparkle = Fn(([wp, amount]) => {
   const cell = floor(wp.xz.mul(30));
   const h = hash2(cell);
   const vd = normalize(cameraPosition.sub(wp));
@@ -31,14 +31,14 @@ const sparkle = Fn(([wp, amount]) => {
 });
 
 // Boot prints: one soft hollow per cell, at a random place and angle (two staggered layers).
-const prints = Fn(([p, seed]) => {
+export const prints = Fn(([p, seed]) => {
   const c = floor(p.div(0.48)), f = p.sub(c.mul(0.48));
   const o = vec2(hash2(c.add(seed)), hash2(c.add(seed).add(7.1))).mul(0.3).add(0.09).sub(f);
   const a = hash2(c.add(seed).add(9.7)).mul(6.2832), ca = a.cos(), sa = a.sin();
   const q = vec2(ca.mul(o.x).sub(sa.mul(o.y)), sa.mul(o.x).add(ca.mul(o.y))).div(vec2(0.075, 0.15));
   return float(1).sub(smoothstep(0.15, 1.25, length(q))).mul(step(0.55, hash2(c.add(seed).add(3.3))));
 });
-const slush = (xz, edge) => smoothstep(0.62, 0.78, noise2(xz.mul(0.45).add(3)).mul(0.65).add(noise2(xz.mul(1.7)).mul(0.35)).add(edge.mul(0.35)));
+export const slush = (xz, edge) => smoothstep(0.62, 0.78, noise2(xz.mul(0.45).add(3)).mul(0.65).add(noise2(xz.mul(1.7)).mul(0.35)).add(edge.mul(0.35)));
 
 // ---------- snow ----------
 // Ground, hill, drifts, roofs and streets (opts as given to applySnowLook in look.js).

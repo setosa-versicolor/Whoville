@@ -109,7 +109,7 @@ export class Player {
     const run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
     // Deep powder slows him down; packed streets don't.
     const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
-    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.1) / 0.24))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);
+    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
@@ -154,7 +154,7 @@ export class Player {
       if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; }
       moving = done && (fwd !== 0 || strafe !== 0);
     }
-    if (this.onGround && !onIce && depth > 0.25 && hsp > 11 && Math.random() < dt * 0.12) { this.tripNext = true; }
+    if (this.onGround && !onIce && depth > 0.3 && hsp > 11 && Math.random() < dt * 0.12) { this.tripNext = true; }
     // Sliding: carried along faster than his feet are going (after a landing, or on ice).
     const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
     this.sliding = sliding;
@@ -228,7 +228,7 @@ export class Player {
     this.prevSpeed = hs;
     if (this.load > 0) {
       let gain = (moving && run ? 0.55 : moving ? 0.1 : 0) + Math.min(4, turnRate) * 0.07;
-      if (moving && depth > 0.25) gain += 0.12;
+      if (moving && depth > 0.3) gain += 0.12;
       if (onIce && hsp > 1) gain += 0.3;
       if (this.sliding) gain += 0.35;
       if (moving && this.L.onStair(this.pos.x, this.pos.y)) gain += run ? 0.4 : 0.15;

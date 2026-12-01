@@ -688,12 +688,12 @@ export function buildLayout(town) {
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
     const t = cellType(x, y);
-    if (t === 1) return 0.1;
-    if (t === 2) return 0.12;
+    if (t === 1) return 0.2;    // streets: trampled snow you sink into a little
+    if (t === 2) return 0.2;
     if (t === 3) return 0.07;
     let tw = false; towerHeights(x, y, () => { tw = true; }); if (tw) return 0.07;
     if (L.slopeAt(x, y) > 1.3) return 0.12;
-    return 0.34;
+    return 0.4;
   };
 
   // ---------- the Crumpit trail ----------

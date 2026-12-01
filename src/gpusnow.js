@@ -1,0 +1,176 @@
+// Snow for the WebGPU renderer, redesigned around the GPU:
+//
+//   SNOW MAP     baked once at load: for every metre of town, the surface height, how deep the
+//                snow lies, how far across a street you are (for wheel tracks), and steepness.
+//   SNOW COVER   one camera-following mesh (fine near the player, coarse far away) whose vertex
+//                shader lifts it to ground + snow depth, pressed down by footprints from the
+//                trail map. It covers streets and open snow alike out to ~90 m, so the snow
+//                looks the same near and far, and nothing is rebuilt on the CPU as you walk.
+//   SNOWFALL     tens of thousands of flakes simulated by a compute shader: carried by the wind,
+//                tossed by swirling turbulence and gusts, each with its own fall speed; they land
+//                on the snow surface and are reborn above. (Where compute isn't available the
+//                sprite flakes from gpufx.js stay.)
+import * as THREE from 'three/webgpu';
+import {
+  Fn, vec2, vec3, vec4, float, int, ivec2, uniform, reference, attribute, texture, textureLoad, positionLocal, positionWorld, cameraPosition,
+  mix, smoothstep, floor, fract, clamp, max, min, abs, exp, length, normalize, step, dot, cross, dFdx, dFdy, varying, If, Discard,
+  transformNormalToView, instancedArray, instanceIndex, hash, time, mx_noise_vec3, uv, sin, select,
+} from 'three/tsl';
+import { snowAO, nightLight, sparkle, prints, slush, noise2, hash2 } from './gpumats.js';
+import { SNOW_UNIFORMS } from './snow/look.js';
+import { mod, textureLevel } from 'three/tsl';
+
+// ---------- the snow map ----------
+export function bakeSnowMap(L) {
+  const G = L.grid, nx = G.nx, ny = G.ny, data = new Float32Array(nx * ny * 4);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = G.x0 + i * G.s, y = G.y0 + j * G.s, k = (j * nx + i) * 4;
+    data[k] = L.topSurface(x, y);
+    data[k + 1] = L.snowDepthAt(x, y);
+    const ns = L.nearestStreet(x, y, 14);
+    data[k + 2] = ns ? Math.min(3, ns.d / ns.s.halfW) : 3;
+    data[k + 3] = L.slopeAt(x, y);
+  }
+  const tex = new THREE.DataTexture(data, nx, ny, THREE.RGBAFormat, THREE.FloatType);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return { tex, x0: G.x0, y0: G.y0, s: G.s, nx, ny };
+}
+
+// Bilinear sample of the map at three.js (x, z) (world y = -z), by hand (float textures need
+// not be filterable everywhere).
+function mapSampler(map) {
+  return (xz) => {
+    const fx = clamp(xz.x.sub(map.x0).div(map.s), 0, map.nx - 1.001), fy = clamp(xz.y.negate().sub(map.y0).div(map.s), 0, map.ny - 1.001);
+    const i = floor(fx), j = floor(fy), u = fx.sub(i), v = fy.sub(j);
+    const at = (di, dj) => textureLoad(map.tex, ivec2(int(i).add(di), int(j).add(dj)));
+    return mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v);
+  };
+}
+
+// ---------- the snow cover ----------
+export function makeSnowCover(map, trail, { lite = false } = {}) {
+  const N = lite ? 150 : 220, R = 95, A = 0.15;
+  // A grid warped so spacing is ~13 cm under the player and a few metres at the rim.
+  const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
+  const P = g.attributes.position;
+  for (let k = 0; k < P.count; k++) for (const c of [0, 2]) { const u = c === 0 ? P.getX(k) : P.getZ(k), w = R * (A * u + (1 - A) * u * u * u); c === 0 ? P.setX(k, w) : P.setZ(k, w); }
+  g.computeBoundingSphere(); g.boundingSphere.radius = 1e5;
+  const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
+  const sample = mapSampler(map);
+  const size = trail.size, tex = trail.texture;
+  const trailAt = (xz) => textureLevel(tex, vec2(xz.x.div(size), float(1).sub(xz.y.div(size))), 0);
+  const xzOf = (lp) => lp.xz.add(center);
+  const fadeFar = (xz) => smoothstep(60, 90, length(xz.sub(center)));
+  const fadeTrail = (xz) => float(1).sub(smoothstep(22, 30, length(xz.sub(player))));
+  const heightAt = (xz) => {
+    const m = sample(xz), t = trailAt(xz), ft = fadeTrail(xz);
+    const depth = m.y;
+    const h = m.x.add(depth.mul(float(1).sub(clamp(t.r, 0, 1).mul(0.85).mul(ft)))).add(clamp(t.g, 0, 1.5).mul(0.22).mul(ft));
+    return h.sub(fadeFar(xz).mul(depth.add(0.35)));   // far away it tucks under the ground's own snow
+  };
+  const xz = xzOf(positionLocal);
+  const e = 0.18;
+  const hC = heightAt(xz), hL = heightAt(xz.sub(vec2(e, 0))), hR = heightAt(xz.add(vec2(e, 0))), hD = heightAt(xz.sub(vec2(0, e))), hU = heightAt(xz.add(vec2(0, e)));
+  const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
+  const m0 = sample(xz), t0 = trailAt(xz), ft0 = fadeTrail(xz);
+  const vPress = varying(t0.r.mul(ft0)), vRim = varying(t0.g.mul(ft0)), vDepth = varying(m0.y), vStreet = varying(m0.z), vSlope = varying(m0.w);
+
+  const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
+  mat.positionNode = vec3(xz.x, hC, xz.y);
+  mat.normalNode = transformNormalToView(varying(objN));
+  const wp = positionWorld;
+  const pr = clamp(vPress, 0, 1);
+  // Streets: trampled, with wheel tracks and the odd cobble peeking through; slush at the edges.
+  const onStreet = float(1).sub(smoothstep(0.9, 1.05, vStreet));
+  const track = max(exp(vStreet.sub(0.45).div(0.2).pow(2).negate()), exp(vStreet.div(0.25).pow(2).negate()).mul(0.6)).mul(onStreet);
+  const trampled = max(onStreet, float(1).sub(smoothstep(0.22, 0.3, vDepth)));
+  const wet = slush(wp.xz, smoothstep(0.6, 0.95, vStreet).mul(onStreet)).mul(trampled);
+  const pp = max(prints(wp.xz, 0), prints(wp.xz.add(0.23), 11).mul(0.8)).mul(trampled);
+  let col = vec3(0.97, 0.98, 1.0).mul(mix(0.55, 1.0, snowAO(wp)));
+  col = col.mul(mix(vec3(1), vec3(0.86, 0.88, 0.94), trampled.mul(0.6)));
+  col = col.mul(mix(vec3(1), vec3(0.88, 0.91, 0.97), pp.mul(0.7)));
+  const cobble = mix(vec3(0.5, 0.45, 0.42), vec3(0.6, 0.55, 0.5), hash2(floor(wp.xz.mul(vec2(2.4, 2.8)))));
+  const bare = track.mul(smoothstep(0.55, 0.8, noise2(wp.xz.mul(0.8)))).mul(0.75);
+  col = mix(col, cobble, bare);
+  col = mix(col, col.mul(vec3(0.5, 0.5, 0.53)), wet);
+  col = mix(col, vec3(0.62, 0.72, 0.9), pr.mul(0.7)).mul(float(1).sub(pr.mul(0.18))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
+  // Prints and lumps in the light; snow cut away where it would hang down a wall.
+  mat.colorNode = Fn(() => {
+    const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
+    If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
+    return col;
+  })();
+  mat.roughnessNode = mix(float(0.9), 0.16, wet);
+  if (new URLSearchParams(location.search).has('snowdbg')) { mat.colorNode = vec3(vPress, vRim, varying(fadeTrail(xz))); mat.emissiveNode = mat.colorNode; }
+  const nl = nightLight(wp);
+  mat.emissiveNode = sparkle(wp, pr.oneMinus().mul(wet.oneMinus()).mul(mix(float(1), dot(nl, vec3(0.33)).mul(3).add(0.25), reference('value', 'float', SNOW_UNIFORMS.uNight)))).add(col.mul(nl).mul(1.15));
+  mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2;
+
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.frustumCulled = false; mesh.receiveShadow = true;
+  const step0 = R * A * 2 / N * 4;   // snap to a few grid steps so the near snow never swims
+  return {
+    mesh,
+    update(camX, camZ, px, pz) {
+      center.value.set(Math.round(camX / step0) * step0, Math.round(camZ / step0) * step0);
+      player.value.set(px, pz);
+    },
+  };
+}
+
+// ---------- snowfall on the GPU ----------
+// U: the uniforms of the game's main flake set (time, wind, gust, camera, box, how much is falling).
+export function makeComputeSnow(map, U, { count = 60000 } = {}) {
+  const pos = instancedArray(count, 'vec3'), vel = instancedArray(count, 'vec3');
+  const uTime = reference('value', 'float', U.uTime), uGust = reference('value', 'float', U.uGust), uFall = reference('value', 'float', U.uFall);
+  const uCam = reference('value', 'vec3', U.uCam), uWind = reference('value', 'vec3', U.uWind);
+  const box = vec3(80, 46, 80), dt = uniform(0.016);
+  const sample = mapSampler(map);
+  const idx = float(instanceIndex);
+  const rnd = (k) => hash(idx.mul(1.37).add(k));
+  const init = Fn(() => {
+    pos.element(instanceIndex).assign(uCam.add(vec3(rnd(1), rnd(2), rnd(3)).sub(0.5).mul(box)));
+    vel.element(instanceIndex).assign(vec3(0));
+  })().compute(count);
+  const update = Fn(() => {
+    const p = pos.element(instanceIndex), v = vel.element(instanceIndex);
+    const h0 = rnd(0), fall = h0.mul(0.9).add(0.55);
+    // Swirling turbulence that drifts with the wind, stronger in gusts.
+    const turb = mx_noise_vec3(p.mul(0.09).add(vec3(uTime.mul(0.15), uTime.mul(0.05), 0)).sub(uWind.mul(uTime.mul(0.02)))).mul(uGust.mul(2.2).add(0.7));
+    const target = uWind.mul(rnd(7).mul(0.35).add(0.7)).add(turb).add(vec3(0, fall.negate(), 0));
+    v.assign(v.add(target.sub(v).mul(float(1).sub(exp(dt.mul(-2.5))))));
+    p.assign(p.add(v.mul(dt)));
+    // Keep each flake within the box round the camera (wrap sideways).
+    const rel = p.sub(uCam);
+    p.x.assign(uCam.x.add(mod(rel.x.add(box.x.mul(0.5)), box.x).sub(box.x.mul(0.5))));
+    p.z.assign(uCam.z.add(mod(rel.z.add(box.z.mul(0.5)), box.z).sub(box.z.mul(0.5))));
+    // Landed on the snow (or fell out of the box): born again up top.
+    const m = sample(p.xz), ground = m.x.add(m.y);
+    If(p.y.lessThan(ground).or(p.y.lessThan(uCam.y.sub(box.y.mul(0.5)))), () => {
+      p.assign(vec3(uCam.x.add(rnd(fract(uTime.mul(0.37)).mul(977).add(11)).sub(0.5).mul(box.x)), uCam.y.add(box.y.mul(0.5)), uCam.z.add(rnd(fract(uTime.mul(0.29)).mul(911).add(23)).sub(0.5).mul(box.z))));
+      v.assign(vec3(0));
+    });
+  })().compute(count);
+
+  const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
+  mat.positionNode = pos.toAttribute();
+  const k = hash(float(instanceIndex).add(31));
+  mat.scaleNode = float(0.035).add(k.mul(0.05)).add(k.pow(8).mul(0.09));
+  const d = length(uv().sub(0.5));
+  const shown = step(hash(float(instanceIndex).add(53)), uFall);
+  const depthCam = length(positionWorld.sub(cameraPosition));
+  mat.colorNode = vec3(1);
+  mat.opacityNode = smoothstep(0.5, 0.12, d).mul(shown).mul(0.9).mul(smoothstep(0.3, 1.5, depthCam));
+  const sprite = new THREE.Sprite(mat);
+  sprite.count = count; sprite.frustumCulled = false;
+  let inited = false;
+  return {
+    mesh: sprite,
+    update(renderer, delta) {
+      if (!inited) { renderer.compute(init); inited = true; }
+      dt.value = Math.min(delta, 0.05);
+      renderer.compute(update);
+    },
+  };
+}

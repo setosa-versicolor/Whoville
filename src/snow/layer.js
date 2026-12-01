@@ -67,7 +67,7 @@ float snowH(vec2 xz, float depth, float fade) {
   vec3 fN = normalize(cross(dFdx(vSnowWorld), dFdy(vSnowWorld)));
   if (abs(fN.y) < 0.4) discard;`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-  float packedSnow = 1.0 - smoothstep(0.08, 0.25, vDepth);
+  float packedSnow = 1.0 - smoothstep(0.22, 0.32, vDepth);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.88, 0.88, 0.93), packedSnow);
   // Pressed snow is denser and bluer.
   float pr = clamp(vPress, 0.0, 1.0);
@@ -75,7 +75,7 @@ float snowH(vec2 xz, float depth, float fade) {
   diffuseColor.rgb *= 1.0 - 0.18 * pr;                      // compacted snow scatters less light
   diffuseColor.rgb *= 1.0 + 0.06 * clamp(vRim, 0.0, 1.0);   // fresh rims catch the light`)
       // Shared snow look: relief (flattened where pressed), blue shadows, contact darkening, sparkle.
-      patchSnowFragment(sh, { sparkle: '1.0 - clamp(vPress, 0.0, 1.0)', relief: '1.0 - clamp(vPress, 0.0, 1.0)', trample: 'smoothstep(0.2, 0.11, vDepth)' });
+      patchSnowFragment(sh, { sparkle: '1.0 - clamp(vPress, 0.0, 1.0)', relief: '1.0 - clamp(vPress, 0.0, 1.0)', trample: 'smoothstep(0.3, 0.22, vDepth)' });
     };
     return mat;
   }
