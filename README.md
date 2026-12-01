@@ -127,15 +127,18 @@ two in, and **G** summons one on demand.
 
 - **WebGPU renderer (in progress):** `?gpu=1` runs the game on three.js's WebGPU renderer
   (`src/gpu.js`), falling back to WebGL 2 where WebGPU isn't available. It has its own node-based
-  post-processing graph: GTAO, bloom, tone mapping and the storybook grade. The custom shaders
-  are being ported to the node system one at a time:
-  - not yet ported: walls, glass, snow shading, the light map, snow layer and footprints,
-    distant-building impostors, flakes, smoke, fur and the lamp glow;
-  - distant-building impostors are ported (`src/impostors-gpu.js`): the atlas is shot view by
-    view into a small target and copied into place, with a separate window mask, and the cards
-    are a node material. For now cards and buildings swap without the dither cross-fade;
-  - until a part is ported, it's drawn with plain materials, or hidden.
+  post-processing: ambient occlusion, bloom, tone mapping and the storybook grade. Everything
+  custom is ported to the node system (TSL), reading the game's own uniforms, so the game code
+  is unchanged:
+  - snow shading and night light pools, and walls and glass windows (`src/gpumats.js`);
+  - the deformable snow layer and footprint map (`TrailMap.toGPU`);
+  - the Grinch's fur and snow coat;
+  - flakes, spindrift, puffs, chimney smoke, lamp glows and the beacon (`src/gpufx.js`),
+    drawn as instanced sprites because WebGPU can't size points;
+  - distant-building impostors (`src/impostors-gpu.js`).
 
+  Still to come: the soft cross-fade between impostor cards and buildings (they swap
+  instantly for now), and the blue tint in shadowed snow.
   The default renderer is unchanged until the WebGPU path matches or beats it.
 
 ![The town at night, with bloom](docs/night-bloom.png)

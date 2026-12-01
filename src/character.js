@@ -46,6 +46,7 @@ function strandGeometry() {
 
 function furMaterial(uniforms) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1 });
+  m.userData.fur = uniforms;   // the WebGPU path rebuilds this as nodes (gpumats.js)
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
@@ -353,6 +354,7 @@ export class CharacterRig {
           '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, uCover * 0.9) * 0.9);');
       };
       m.customProgramCacheKey = () => 'grinch-skin-snow';
+      m.userData.skinSnow = this.coverU;
     }
     // Clumps of snow stuck on him, each dropping off at its own point as the coat fades.
     const clumpMat = new THREE.MeshStandardMaterial({ color: '#f6f9ff', roughness: 0.9 });

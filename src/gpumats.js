@@ -283,3 +283,49 @@ export function snowLayerNodeMaterial(layer) {
   m.__setCenter = (v) => center.value.copy(v);
   return m;
 }
+
+// ---------- the Grinch's fur and his snow coat ----------
+// Strands sway downwind, flutter in gusts and catch snow on their tips (as in character.js).
+// Per-strand values the GLSL took from instanceMatrix are precomputed into instanced attributes.
+import { cameraProjectionMatrix, cameraViewMatrix, cos } from 'three/tsl';
+export function prepFurMesh(mesh) {
+  if (!mesh.isInstancedMesh || mesh.geometry.attributes.aLen) return;
+  mesh.geometry = mesh.geometry.clone();
+  const n = mesh.count, len = new Float32Array(n), up = new Float32Array(n), patch = new Float32Array(n);
+  const m4 = new THREE.Matrix4(), e = m4.elements, h = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i < n; i++) {
+    mesh.getMatrixAt(i, m4);
+    const l = Math.hypot(e[4], e[5], e[6]); len[i] = l; up[i] = e[5] / (l || 1);
+    const px = e[12] * 4, py = e[13] * 4, pz = e[14] * 4;
+    patch[i] = h(Math.floor(px), Math.floor(py), Math.floor(pz)) * 0.6 + h(Math.floor(px * 2.3), Math.floor(py * 2.3), Math.floor(pz * 2.3)) * 0.4;
+  }
+  mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(len, 1));
+  mesh.geometry.setAttribute('aUp', new THREE.InstancedBufferAttribute(up, 1));
+  mesh.geometry.setAttribute('aPatch', new THREE.InstancedBufferAttribute(patch, 1));
+}
+export function furNodeMaterial(src) {
+  const U = src.userData.fur, m = new THREE.MeshStandardNodeMaterial();
+  copyBasics(m, src);
+  const uWind = reference('value', 'vec3', U.uWind), uTime = reference('value', 'float', U.uTime), uGust = reference('value', 'float', U.uGust);
+  const uSnow = reference('value', 'float', U.uSnow), uCover = reference('value', 'float', U.uCover);
+  const aT = attribute('aT', 'float'), hairLen = attribute('aLen', 'float'), upness = attribute('aUp', 'float'), patchK = attribute('aPatch', 'float');
+  const wp = positionWorld, tip = aT.mul(aT);
+  const ph = dot(wp, vec3(13.1, 7.7, 5.3));
+  const ws = length(uWind), wd = uWind.div(max(ws, 0.01)).mul(step(0.01, ws)), strength = min(ws.div(12), 1);
+  let sway = wd.mul(strength).mul(0.55).mul(sin(uTime.mul(uGust.mul(5).add(6)).add(ph)).mul(0.25).add(0.75));
+  sway = sway.add(vec3(sin(uTime.mul(2.1).add(ph)), 0, cos(uTime.mul(1.7).add(ph.mul(1.3)))).mul(0.06)).sub(vec3(0, strength.mul(0.12), 0));
+  m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp.add(sway.mul(tip).mul(hairLen)), 1)));
+  let snowy = uSnow.mul(smoothstep(-0.2, 0.7, upness)).mul(smoothstep(0.35, 0.9, aT));
+  const frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1));
+  snowy = max(snowy, frost.mul(mix(0.55, 0.97, smoothstep(0.1, 0.9, aT))));
+  m.colorNode = mix(vertexColor().rgb, vec3(0.97, 0.98, 1.0), clamp(varying(snowy), 0, 1));
+  return m;
+}
+export function skinSnowNodeMaterial(src) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  copyBasics(m, src);
+  const cover = reference('value', 'float', src.userData.skinSnow);
+  const pk = fract(sin(dot(floor(positionGeometry.mul(14)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+  m.colorNode = mix(materialColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, cover.mul(0.9)).mul(0.9));
+  return m;
+}

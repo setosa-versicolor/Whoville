@@ -85,10 +85,13 @@ export async function convertMaterials(scene) {
     if (mat.userData?.snowLook) out = M.snowNodeMaterial(mat);
     else if (mat.userData?.building === 'body' && M.wallNodeMaterial) out = M.wallNodeMaterial(mat);
     else if (mat.userData?.building === 'glass' && M.glassNodeMaterial) out = M.glassNodeMaterial(mat);
+    else if (mat.userData?.fur) out = M.furNodeMaterial(mat);
+    else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
     if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;
     cache.set(key, out);
     return out;
   };
+  scene.traverse((o) => { if (o.material?.userData?.fur) M.prepFurMesh(o); });
   scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map((x) => conv(x, !!o.isInstancedMesh)) : conv(o.material, !!o.isInstancedMesh); });
   return cache.size;
 }
