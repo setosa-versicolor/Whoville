@@ -51,7 +51,7 @@ function flakes(pts) {
     const k = fract(seed.x.mul(13.7).add(seed.w.mul(3.1)));
     size = NEAR ? seed.y.mul(0.22).add(0.14) : seed.y.mul(0.035).add(0.025).add(pow(k, 6).mul(0.07));
     const shown = step(fract(seed.z.mul(7.31).add(seed.y.mul(2.7))), uFall);
-    alpha = edge.mul(NEAR ? 0.28 : 0.9).mul(shown);
+    alpha = edge.mul(NEAR ? 0.16 : 0.9).mul(shown);
   }
   // Flakes passing near a lamp glint warm.
   const lamps = uniformArray(U.uLamps.value, 'vec3'), count = R(U, 'uLampCount');

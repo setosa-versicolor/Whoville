@@ -21,12 +21,13 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
   const pipe = new Pipeline(renderer);
   pipe.outputColorTransform = false;   // tone mapping is done in the graph, before the grade
   const scenePass = pass(scene, camera);
-  scenePass.setMRT(mrt({ output, normal: normalView }));
   const color = scenePass.getTextureNode('output');
   let lit = color;
   let aoPass = null;
   if (!lite) {
-    aoPass = ao(scenePass.getTextureNode('depth'), scenePass.getTextureNode('normal'), camera);
+    // Normals rebuilt from depth: transparent sprites (flakes, smoke) write no depth, so they
+    // can't cast AO (a normal buffer would take their square outlines).
+    aoPass = ao(scenePass.getTextureNode('depth'), null, camera);
     aoPass.radius.value = 1.4; aoPass.thickness.value = 1.2; aoPass.distanceExponent.value = 1.6;
     lit = vec4(color.rgb.mul(mix(float(1), aoPass.getTextureNode().r, 0.85)), color.a);
   }
@@ -121,7 +122,7 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
   scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uLamps && !('NEAR' in (o.material.defines ?? {})) && !('DRIFT' in (o.material.defines ?? {}))) mainFlakes.push(o); });
   if (mainFlakes[0] && !new URLSearchParams(location.search).has('nocompute')) {
     try {
-      fall = S.makeComputeSnow(map, mainFlakes[0].material.uniforms, { count: lite ? 16000 : 60000 });
+      fall = S.makeComputeSnow(map, mainFlakes[0].material.uniforms, { count: lite ? 9000 : 22000 });
       scene.add(fall.mesh);
       if (mainFlakes[0].userData.portedTo) mainFlakes[0].userData.portedTo.visible = false;
     } catch (e) { console.warn('compute snow unavailable:', e); fall = null; }
@@ -133,3 +134,5 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
     },
   };
 }
+
+export function noAOWrites() {}   // (no longer needed: AO reads depth only)

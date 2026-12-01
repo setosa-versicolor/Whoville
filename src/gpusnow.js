@@ -50,8 +50,8 @@ function mapSampler(map) {
 
 // ---------- the snow cover ----------
 export function makeSnowCover(map, trail, { lite = false } = {}) {
-  const N = lite ? 150 : 220, R = 95, A = 0.15;
-  // A grid warped so spacing is ~13 cm under the player and a few metres at the rim.
+  const N = lite ? 180 : 256, R = 95, A = 0.1;
+  // A grid warped so spacing is ~7-10 cm under the player and a few metres at the rim.
   const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
   const P = g.attributes.position;
   for (let k = 0; k < P.count; k++) for (const c of [0, 2]) { const u = c === 0 ? P.getX(k) : P.getZ(k), w = R * (A * u + (1 - A) * u * u * u); c === 0 ? P.setX(k, w) : P.setZ(k, w); }
@@ -74,11 +74,21 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
   const hC = heightAt(xz), hL = heightAt(xz.sub(vec2(e, 0))), hR = heightAt(xz.add(vec2(e, 0))), hD = heightAt(xz.sub(vec2(0, e))), hU = heightAt(xz.add(vec2(0, e)));
   const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
   const m0 = sample(xz), t0 = trailAt(xz), ft0 = fadeTrail(xz);
-  const vPress = varying(t0.r.mul(ft0)), vRim = varying(t0.g.mul(ft0)), vDepth = varying(m0.y), vStreet = varying(m0.z), vSlope = varying(m0.w);
+  // Packed into one varying: GPUs allow only ~16 values between the vertex and pixel stages, and
+  // with the shadow lookups five separate ones overflowed it (the cover then silently didn't draw).
+  const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, min(m0.z, 2.9).add(floor(clamp(m0.w, 0, 3).mul(10)).mul(3))));
+  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = mod(vPack.w, 3), vSlope = floor(vPack.w.div(3)).div(10);
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
   mat.positionNode = vec3(xz.x, hC, xz.y);
-  mat.normalNode = transformNormalToView(varying(objN));
+  // Footprints shade per pixel: the trail's slope read straight from the map, added to the
+  // smooth terrain normal from the vertices (crisp prints, whatever the mesh density).
+  const pxH = (q) => { const t = texture(tex, vec2(q.x.div(size), float(1).sub(q.y.div(size)))); return clamp(t.g, 0, 1.5).mul(0.22).sub(clamp(t.r, 0, 1).mul(0.85).mul(vPack.z)); };
+  const pe = 0.04, wq = positionWorld.xz, ftp = fadeTrail(wq);
+  const gx = pxH(wq.add(vec2(pe, 0))).sub(pxH(wq.sub(vec2(pe, 0)))).div(2 * pe).mul(ftp);
+  const gz = pxH(wq.add(vec2(0, pe))).sub(pxH(wq.sub(vec2(0, pe)))).div(2 * pe).mul(ftp);
+  const vN = varying(objN);
+  mat.normalNode = transformNormalToView(normalize(vN.div(vN.y.max(0.2)).sub(vec3(gx, 0, gz))));
   const wp = positionWorld;
   const pr = clamp(vPress, 0, 1);
   // Streets: trampled, with wheel tracks and the odd cobble peeking through; slush at the edges.
@@ -94,7 +104,7 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
   const bare = track.mul(smoothstep(0.55, 0.8, noise2(wp.xz.mul(0.8)))).mul(0.75);
   col = mix(col, cobble, bare);
   col = mix(col, col.mul(vec3(0.5, 0.5, 0.53)), wet);
-  col = mix(col, vec3(0.62, 0.72, 0.9), pr.mul(0.7)).mul(float(1).sub(pr.mul(0.18))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
+  col = mix(col, vec3(0.52, 0.62, 0.86), pr.mul(0.85)).mul(float(1).sub(pr.mul(0.25))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
   // Prints and lumps in the light; snow cut away where it would hang down a wall.
   mat.colorNode = Fn(() => {
     const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
@@ -156,12 +166,12 @@ export function makeComputeSnow(map, U, { count = 60000 } = {}) {
   const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
   mat.positionNode = pos.toAttribute();
   const k = hash(float(instanceIndex).add(31));
-  mat.scaleNode = float(0.035).add(k.mul(0.05)).add(k.pow(8).mul(0.09));
+  mat.scaleNode = float(0.03).add(k.mul(0.035)).add(k.pow(10).mul(0.05));
   const d = length(uv().sub(0.5));
   const shown = step(hash(float(instanceIndex).add(53)), uFall);
   const depthCam = length(positionWorld.sub(cameraPosition));
   mat.colorNode = vec3(1);
-  mat.opacityNode = smoothstep(0.5, 0.12, d).mul(shown).mul(0.9).mul(smoothstep(0.3, 1.5, depthCam));
+  mat.opacityNode = smoothstep(0.5, 0.12, d).mul(shown).mul(0.75).mul(smoothstep(0.3, 1.5, depthCam));
   const sprite = new THREE.Sprite(mat);
   sprite.count = count; sprite.frustumCulled = false;
   let inited = false;
