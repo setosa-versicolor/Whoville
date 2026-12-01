@@ -11,15 +11,22 @@ export const SNOW_UNIFORMS = {
   uSnowAO: { value: null },                       // top-down occlusion map (set by world.js)
   uAOBox: { value: new THREE.Vector4(0, 0, 1, 1) }, // three.js x0, z0, width, depth
   uWindXZ: { value: new THREE.Vector2(-0.94, 0.34) }, // prevailing wind (toward the SSW), three.js xz
+  uLightMap: { value: null },                     // top-down night light: lamp pools, window spill
+  uNight: { value: 0 },                           // 0 by day, ~1 at night (flickers a little)
 };
 {
   const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   white.needsUpdate = true;
   SNOW_UNIFORMS.uSnowAO.value = white;
+  const black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  black.needsUpdate = true;
+  SNOW_UNIFORMS.uLightMap.value = black;
 }
 
 export const SNOW_GLSL = /* glsl */ `
 uniform sampler2D uSnowAO;
+uniform sampler2D uLightMap;
+uniform float uNight;
 uniform vec4 uAOBox;
 uniform vec2 uWindXZ;
 float snowHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -47,6 +54,11 @@ vec3 snowSparkle(vec3 wp, float amount) {
   float fade = 1.0 - smoothstep(10.0, 45.0, length(cameraPosition - wp));
   return vec3(1.0, 0.97, 0.9) * step(0.991, h) * step(0.5, tw) * 2.2 * fade * amount;
 }
+vec3 nightLight(vec3 wp) {
+  vec2 uv = (wp.xz - uAOBox.xy) / uAOBox.zw;
+  if (uNight < 0.01 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
+  return texture(uLightMap, uv).rgb * uNight;
+}
 float snowAO(vec3 wp) {
   vec2 uv = (wp.xz - uAOBox.xy) / uAOBox.zw;
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
@@ -56,7 +68,7 @@ float snowAO(vec3 wp) {
 
 // Patch an already-prepared standard-material shader (vSnowWorld must be set in the vertex
 // shader). sparkle: a GLSL float expression for the sparkle amount.
-export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false } = {}) {
+export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false, street = false, lights = true } = {}) {
   Object.assign(sh.uniforms, SNOW_UNIFORMS);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -72,6 +84,28 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
   }`)
     .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   ${ao ? 'diffuseColor.rgb *= mix(0.55, 1.0, snowAO(vSnowWorld));' : ''}
+  ${street ? `{
+    // Cobblestones under packed snow: they show through in two worn tracks and in scuffed
+    // patches; mortar lines between, each stone its own shade.
+    vec2 q = vec2(vStreetUV.x, vStreetUV.y) * vec2(1.0 / 0.42, 1.0 / 0.36);
+    float row = floor(q.y); q.x += fract(row * 0.5) * 1.0;
+    vec2 cell = floor(q), f = fract(q);
+    float h = snowHash(cell + row * 3.1);
+    float edge = min(min(f.x, 1.0 - f.x) * 0.42, min(f.y, 1.0 - f.y) * 0.36);
+    float mortar = 1.0 - smoothstep(0.012, 0.045, edge);
+    vec3 stone = mix(vec3(0.47, 0.42, 0.40), vec3(0.62, 0.56, 0.50), h) * (0.9 + 0.2 * snowNoise(vSnowWorld.xz * 2.0));
+    stone = mix(stone, vec3(0.30, 0.28, 0.28), mortar);
+    float hw = max(1.0, vStreetHalfW);
+    float a = abs(vStreetUV.x);
+    // Two worn tracks (and a trodden middle), patchy where the snow drifts back.
+    float track = max(exp(-pow((a - hw * 0.45) / 0.85, 2.0)), 0.6 * exp(-pow(a / 0.9, 2.0)));
+    float patches = smoothstep(0.5, 0.78, snowNoise(vSnowWorld.xz * 0.35 + 11.0));
+    float bare = clamp(track * (0.65 + 0.35 * snowNoise(vSnowWorld.xz * 0.9)) + patches * 0.6, 0.0, 1.0) * (1.0 - smoothstep(hw * 0.8, hw, a));
+    // Far away the stones blur into their average colour instead of shimmering.
+    float far = smoothstep(25.0, 90.0, length(cameraPosition - vSnowWorld));
+    stone = mix(stone, vec3(0.55, 0.5, 0.47), far);
+    diffuseColor.rgb = mix(diffuseColor.rgb * 0.96, stone, bare * 0.9);
+  }` : ''}
   ${wall ? `{
     // Steep banks and retaining walls: rough-coursed stone, a little snow clinging to the ledges.
     vec3 q = vSnowWorld * vec3(1.25, 2.6, 1.25);
@@ -93,16 +127,23 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.76, 0.87, 1.2), shade);
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.025, 0.045, 0.085) * shade;
   }`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''});`);
-  sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + (wall ? 'varying float vWall;\n' : '') + SNOW_GLSL + sh.fragmentShader;
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''});${lights ? `
+  {
+    // Lamplight and window light pooled on the ground at night (up-facing surfaces only).
+    vec3 nW2 = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    totalEmissiveRadiance += diffuseColor.rgb * nightLight(vSnowWorld) * smoothstep(0.2, 0.7, nW2.y) * 1.6;
+  }` : ''}`);
+  sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + (wall ? 'varying float vWall;\n' : '') + (street ? 'varying vec2 vStreetUV;\nvarying float vStreetHalfW;\n' : '') + SNOW_GLSL + sh.fragmentShader;
 }
 
 // Give an ordinary MeshStandardMaterial the snow look.
 export function applySnowLook(mat, opts = {}) {
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec3 vSnowWorld;\n' + (opts.wall ? 'attribute float aWall;\nvarying float vWall;\n' : '') + sh.vertexShader.replace(
+    sh.vertexShader = 'varying vec3 vSnowWorld;\n' + (opts.wall ? 'attribute float aWall;\nvarying float vWall;\n' : '') +
+      (opts.street ? 'attribute vec2 aStreetUV;\nvarying vec2 vStreetUV;\nuniform float uStreetHalfW;\nvarying float vStreetHalfW;\n' : '') + sh.vertexShader.replace(
       '#include <project_vertex>',
-      (opts.wall ? '  vWall = aWall;\n' : '') + '#include <project_vertex>\n  #ifdef USE_INSTANCING\n    vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n  #else\n    vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  #endif');
+      (opts.wall ? '  vWall = aWall;\n' : '') + (opts.street ? '  vStreetUV = aStreetUV; vStreetHalfW = uStreetHalfW;\n' : '') + '#include <project_vertex>\n  #ifdef USE_INSTANCING\n    vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n  #else\n    vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  #endif');
+    if (opts.street) sh.uniforms.uStreetHalfW = { value: opts.halfW ?? 3 };
     patchSnowFragment(sh, opts);
   };
   mat.customProgramCacheKey = () => 'snow-' + JSON.stringify(opts);

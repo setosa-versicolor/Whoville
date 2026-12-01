@@ -11,6 +11,7 @@ import { Flakes } from './snow/flakes.js';
 import { Particles } from './snow/particles.js';
 import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
 import { Heist } from './heist.js';
+import { SNOW_UNIFORMS } from './snow/look.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -57,6 +58,7 @@ function applyMode() {
   player?.rig.setNight(mode === 'night');
   houses?.setNight(mode === 'night');
   if (window.__nightLights) window.__nightLights.visible = mode === 'night';
+  SNOW_UNIFORMS.uNight.value = mode === 'night' ? 1 : 0;
 }
 applyMode();
 
@@ -87,6 +89,33 @@ const trail = new TrailMap(64, lite ? 512 : 1024);
 const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 : 64 });
 const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500, near: 200 } : {});
 flakes.lamps = lampGlobes;
+
+// Real lights from the street lamps nearest the Grinch, so he, the walls and the house fronts
+// catch warm lamplight as he passes (the rest of the town uses the baked light map).
+const lampLights = [];
+for (let i = 0; i < (lite ? 2 : 4); i++) {
+  const pl = new THREE.PointLight('#ffc27a', 0, 16, 1.6);
+  scene.add(pl); lampLights.push(pl);
+}
+const nearLamps = [], lampTmp = new THREE.Vector3();
+function updateLampLights(time) {
+  const night = mode === 'night';
+  nearLamps.length = 0;
+  if (night) {
+    const p = V(player.pos.x, player.pos.y, player.pos.z);
+    for (const g of lampGlobes) { const d = g.distanceToSquared(p); if (d < 45 * 45) nearLamps.push([d, g]); }
+    nearLamps.sort((a, b) => a[0] - b[0]);
+  }
+  lampLights.forEach((pl, i) => {
+    const hit = nearLamps[i];
+    if (!hit) { pl.intensity = 0; return; }
+    pl.position.copy(lampTmp.copy(hit[1]));
+    const flick = 0.92 + 0.08 * Math.sin(time * 13 + i * 2.1) * Math.sin(time * 7.3 + i);
+    pl.intensity = 26 * flick * Math.max(0, 1 - Math.sqrt(hit[0]) / 45);
+  });
+  // The baked pools breathe a touch too.
+  if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
+}
 if (params.has('snow')) wind.snowOverride = +params.get('snow');
 const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
@@ -318,6 +347,7 @@ function frame() {
   player.update(dt);
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   houses.updateLOD(camera, t);
+  updateLampLights(t);
   heist.update(dt);
   $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
   $('balance').classList.toggle('on', player.load > 0);

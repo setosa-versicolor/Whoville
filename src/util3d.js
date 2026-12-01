@@ -35,7 +35,7 @@ export function clean(geom) {
 
 // A flat strip following a polyline (world coords), at heights from hFn.
 export function ribbon(points, width, hFn, lift = 0.05) {
-  const pos = [];
+  const pos = [], suv = [];   // suv: metres across the ribbon (signed) and along it, for patterns
   const pts = [];
   for (let i = 1; i < points.length; i++) {
     const [x0, y0] = points[i - 1], [x1, y1] = points[i];
@@ -43,15 +43,20 @@ export function ribbon(points, width, hFn, lift = 0.05) {
     for (let k = 0; k < n; k++) pts.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n]);
   }
   pts.push(points.at(-1));
+  let along = 0;
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
     const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / len) * width / 2, ny = ((x1 - x0) / len) * width / 2;
     const a = V(x0 + nx, y0 + ny, hFn(x0 + nx, y0 + ny) + lift), b = V(x0 - nx, y0 - ny, hFn(x0 - nx, y0 - ny) + lift);
     const c = V(x1 + nx, y1 + ny, hFn(x1 + nx, y1 + ny) + lift), d = V(x1 - nx, y1 - ny, hFn(x1 - nx, y1 - ny) + lift);
     pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...b.toArray(), ...d.toArray(), ...c.toArray());
+    const hw = width / 2, s0 = along, s1 = along + len;
+    suv.push(hw, s0, -hw, s0, hw, s1, -hw, s0, -hw, s1, hw, s1);
+    along = s1;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aStreetUV', new THREE.Float32BufferAttribute(suv, 2));
   g.computeVertexNormals();
   return g;
 }

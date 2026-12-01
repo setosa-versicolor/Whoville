@@ -96,6 +96,15 @@ two in, and **G** summons one on demand.
   whirls of snow chase down the streets, snow settles on the Grinch's fur while he stands
   still (he shakes it off when he moves), and his breath puffs in the cold.
 
+- **Light at night:** pools of lamplight and the glow spilling from shop and house windows are
+  baked into a light map that every snow, street and hillside surface picks up at night, so
+  the light follows slopes and steps. The street lamps nearest the Grinch are real lights (four,
+  or two on phones), so he, the walls and the house fronts catch warm light as he passes. The
+  lamps flicker a little and have soft halos.
+- **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
+  scuffed patches, so streets stand out from the snow, even from far away.
+
+![Main Street by lamplight](docs/main-street-lamplight.png)
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 

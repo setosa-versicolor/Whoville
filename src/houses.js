@@ -9,7 +9,7 @@ import { chimneySmoke } from './smoke.js';
 
 // Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
 
-const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }));
+const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }), { lights: false });
 
 // Seuss-inspired palette: warm reds, pinks and oranges, with the odd green or yellow.
 const WALLS = ['#d8433a', '#e65a48', '#f07a55', '#e2507a', '#f2994a', '#c93a3a', '#ec6f8e', '#f4b04f'];

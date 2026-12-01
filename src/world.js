@@ -7,27 +7,74 @@ import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
 import { inLot, angDist } from './layout.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
-// Streets are packed snow over cobbles, so they blend into the deformable snow layer.
-const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9 });
-const LANE = new THREE.MeshStandardMaterial({ color: '#e6e4ec', roughness: 0.9 });
+// Streets are packed snow over cobbles: the stones show through in worn tracks (see look.js).
+const STREET_MATS = new Map();
+const streetMat = (kind, width) => {
+  const key = kind + width;
+  if (!STREET_MATS.has(key)) STREET_MATS.set(key, applySnowLook(new THREE.MeshStandardMaterial({ color: kind === 'lane' ? '#e9e7ee' : '#e2e0e8', roughness: 0.9 }), { street: true, halfW: width / 2, sparkle: '0.45', relief: '0.5' }));
+  return STREET_MATS.get(key);
+};
+// Squares: cobbles laid across the whole disk (local x, y as the pattern coordinates).
+const withPlazaUV = (g) => {
+  const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[i * 2] = p.getX(i); uv[i * 2 + 1] = p.getZ(i); }
+  g.setAttribute('aStreetUV', new THREE.BufferAttribute(uv, 2));
+  return g;
+};
 const HILL = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }), { wall: true });
 
 // Street-lamp positions, collected by the dressing functions; warm light pools go under them.
 const LAMP_POOLS = [];
 const TREE_SPOTS = [];
 const FENCE_TOPS = [];  // [x, y, z] along fences at the top of banks and walls   // [three x, three z, ground y, scale] for trees that shed snow
+// Night lights. Pools of lamplight and the glow spilling from windows are baked into a top-down
+// light map that every snow, street and hillside surface adds at night (so the light follows
+// slopes and steps). The lamps themselves get soft halos.
+function lampHeight(L, p) { return p[2] ?? Math.max(0, L.topSurface(p[0], p[1])); }
 function lampPools(L) {
-  const tex = canvasTexture(128, 128, (c, w) => {
+  const tex = canvasTexture(64, 64, (c, w) => {
     const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
-    g.addColorStop(0, 'rgba(255, 214, 140, 0.85)'); g.addColorStop(0.45, 'rgba(255, 190, 110, 0.35)'); g.addColorStop(1, 'rgba(255, 170, 90, 0)');
+    g.addColorStop(0, 'rgba(255, 236, 190, 1)'); g.addColorStop(0.18, 'rgba(255, 205, 130, 0.55)'); g.addColorStop(0.5, 'rgba(255, 170, 90, 0.12)'); g.addColorStop(1, 'rgba(255, 160, 80, 0)');
     c.fillStyle = g; c.fillRect(0, 0, w, w);
   });
-  const geo = new THREE.PlaneGeometry(9, 9); geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), LAMP_POOLS.length);
-  const m = new THREE.Matrix4();
-  LAMP_POOLS.forEach(([x, y], i) => mesh.setMatrixAt(i, m.makeTranslation(x, Math.max(0, L.topSurface(x, y)) + 0.45, -y)));
-  mesh.renderOrder = 2;
-  return mesh;
+  const pos = [];
+  for (const p of LAMP_POOLS) pos.push(p[0], lampHeight(L, p) + 4.25, -p[1]);
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const halos = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: 3.2, sizeAttenuation: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
+  halos.renderOrder = 3;
+  const g = new THREE.Group(); g.add(halos);
+  return g;
+}
+function bakeNightLight(L) {
+  const X0 = -640, X1 = 260, Y0 = -340, Y1 = 340;   // same box as the snow AO map
+  const W = 1536, H = Math.round((W * (Y1 - Y0)) / (X1 - X0)), sc = W / (X1 - X0);
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'lighter';
+  const px = (x, y) => [(x - X0) * sc, (Y1 - y) * sc];
+  const pool = (x, y, r, rgb, a) => {
+    const [cx, cy] = px(x, y), R = r * sc, gr = g.createRadialGradient(cx, cy, 0, cx, cy, R);
+    gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.35, `rgba(${rgb},${a * 0.55})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
+  };
+  for (const p of LAMP_POOLS) pool(p[0], p[1], 7.5, '255,196,120', 0.75);
+  // Window light spilling onto the snow in front of every building (shops and marquees brighter).
+  for (const b of [...L.houses, ...(L.fillers ?? [])]) {
+    const f = (b.d ?? b.size) / 2 + 1.6, big = b.marquee ? 1.7 : 1;
+    const fx = b.x + Math.cos(b.facing) * f, fy = b.y + Math.sin(b.facing) * f;
+    pool(fx, fy, ((b.w ?? b.size) * 0.55 + 1.5) * big, b.kind === 'shop' ? '255,180,95' : '255,170,85', b.kind === 'shop' ? 0.42 : 0.3);
+    pool(b.x, b.y, ((b.w ?? b.size) * 0.7 + 2) * big, '255,160,80', 0.1);
+  }
+  // Coloured twinkle round the plaza trees.
+  for (const pz of L.plazas) if (pz.kind === 'square' || pz.kind === 'court' || pz.kind === 'townsquare') {
+    const r = pz.kind === 'townsquare' ? 16 : 5;
+    ['255,80,80', '80,200,255', '255,220,90', '120,255,150'].forEach((col, i) => { const a = i * 1.57 + 0.5; pool(pz.x + Math.cos(a) * r * 0.35, pz.y + Math.sin(a) * r * 0.35, r, col, 0.22); });
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.flipY = false; tex.colorSpace = THREE.NoColorSpace;
+  tex.minFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  SNOW_UNIFORMS.uLightMap.value = tex;
 }
 
 // Everything except the 223 houses and the Grinch.
@@ -114,13 +161,13 @@ export function buildWorld(L, { lite = false } = {}) {
   // Packed snow over cobbles, laid on the carved shelves. Avenues a touch darker than lanes.
   for (const s of L.streets) {
     const g = ribbon(s.pts.filter((_, i) => i % 2 === 0 || i === s.len), s.width, (x, y) => L.terrainHeight(x, y), 0.05);
-    const m = new THREE.Mesh(g, s.kind === 'lane' ? LANE : COBBLE);
+    const m = new THREE.Mesh(g, streetMat(s.kind === 'lane' ? 'lane' : 'street', s.width));
     m.receiveShadow = true; world.add(m);
   }
   for (const pz of L.plazas) {
     if (pz.kind === 'townsquare') continue;     // drawn with the giant tree
     const disk = new THREE.CircleGeometry(pz.r, 48); disk.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(disk, COBBLE); m.position.copy(V(pz.x, pz.y, pz.z + 0.045)); m.receiveShadow = true; world.add(m);
+    const m = new THREE.Mesh(withPlazaUV(disk), streetMat('plaza', 2000)); m.position.copy(V(pz.x, pz.y, pz.z + 0.045)); m.receiveShadow = true; world.add(m);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(pz.r, 0.18, 5, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#cfc6bd' }));
     rim.position.copy(V(pz.x, pz.y, pz.z + 0.06)); world.add(rim);
   }
@@ -206,7 +253,8 @@ export function buildWorld(L, { lite = false } = {}) {
   const nightLights = lampPools(L);
   world.add(nightLights);
   // Lamp globes (for flakes catching their light): just above each pool, roughly lamp height.
-  const lampGlobes = LAMP_POOLS.map(([x, y]) => V(x, y, Math.max(0, L.topSurface(x, y)) + 4.3));
+  bakeNightLight(L);
+  const lampGlobes = LAMP_POOLS.map((p) => V(p[0], p[1], lampHeight(L, p) + 4.3));
   // Points along the tops of walls and banks, for snow streaming off in strong wind.
   const wallTops = FENCE_TOPS.filter((_, i) => i % 2 === 0).map(([x, y, z]) => [x, -y, z]);
   return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops };
@@ -271,7 +319,7 @@ function giantTree(L, colliders, animated) {
   const [x, y] = L.landmarks.tree.pos;
   const g = new THREE.Group();
   const plaza = new THREE.CircleGeometry(L.square.radius, 64); plaza.rotateX(-Math.PI / 2);
-  const pm = new THREE.Mesh(plaza, COBBLE); pm.position.copy(V(x, y, 0.05)); pm.receiveShadow = true; g.add(pm);
+  const pm = new THREE.Mesh(withPlazaUV(plaza), streetMat('plaza', 2000)); pm.position.copy(V(x, y, 0.05)); pm.receiveShadow = true; g.add(pm);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(12, 0.6, 6, 40).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#b9505a' }));
   ring.position.copy(V(x, y, 0.4)); g.add(ring);
   const tiers = [[11, 10, 4], [9, 9, 11], [7, 8, 17.5], [5, 7, 23.5], [3, 5, 28.5]];
@@ -444,6 +492,7 @@ function buildStairs(L, colliders) {
   const STONE = ['#a19a95', '#8d8f98', '#b3aaa2'], IRON = '#2d2d2d';
   const lamp = curlyLamp();
   const putLamp = (x, y, z, face) => {
+    LAMP_POOLS.push([x, y, z]);
     const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), face), new THREE.Vector3(1, 1, 1));
     for (const g of lamp.body) body.push(g.clone().applyMatrix4(m));
     for (const g of lamp.glow) glow.push(g.clone().applyMatrix4(m));
