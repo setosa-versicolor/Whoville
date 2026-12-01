@@ -116,3 +116,39 @@ export class TrailMap {
     renderer.setClearColor(prevColor, prevAlpha);
   }
 }
+
+// The WebGPU renderer's version: the same passes rebuilt with node materials. T is three/webgpu,
+// N is three/tsl (passed in, so the WebGL path never loads them).
+TrailMap.prototype.toGPU = function (T, N) {
+  const { uv, uniform, vec2, vec4, float, length, smoothstep, select } = N;
+  this.rt = new T.RenderTarget(this.res, this.res, {
+    type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping,
+  });
+  this.texture = this.rt.texture;
+  const uK = uniform(0);
+  this.decayMat = new T.MeshBasicNodeMaterial({
+    blending: T.CustomBlending, blendEquation: T.AddEquation, blendSrc: T.ZeroFactor, blendDst: T.OneMinusSrcColorFactor,
+    blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false,
+  });
+  this.decayMat.colorNode = vec4(uK); this.decayMat.uniforms = { uK };
+  this.decayScene.children[0].material = this.decayMat;
+  const geo = this.pool[0].geometry;
+  for (const m of this.pool) {
+    const u = { uPress: uniform(0), uRim: uniform(0), uMode: uniform(0) };
+    const mat = new T.MeshBasicNodeMaterial({
+      blending: T.CustomBlending, blendEquation: T.MaxEquation, blendEquationAlpha: T.MaxEquation,
+      blendSrc: T.OneFactor, blendDst: T.OneFactor, depthTest: false, depthWrite: false,
+    });
+    const q0 = uv().sub(0.5).mul(2 * 1.7);
+    const q = vec2(q0.x, q0.y.mul(q0.x.mul(0.18).add(1)));
+    const d = length(q);
+    const press = float(1).sub(smoothstep(0.72, 1.0, d)).mul(u.uPress);
+    const rim = smoothstep(0.85, 1.05, d).mul(float(1).sub(smoothstep(1.05, 1.6, d))).mul(u.uRim);
+    const mound = float(1).sub(smoothstep(0, 1, length(q0).div(1.6))).mul(u.uRim);
+    mat.colorNode = select(u.uMode.lessThan(0.5), vec4(press, rim, 0, 1), vec4(0, mound, 0, 1));
+    mat.uniforms = u;   // same shape as the GLSL version: .uniforms.uPress.value etc.
+    m.material = mat; m.geometry = geo;
+  }
+  this.needsClear = true;
+  this.gpu = true;
+};

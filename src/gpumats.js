@@ -42,15 +42,16 @@ const slush = (xz, edge) => smoothstep(0.62, 0.78, noise2(xz.mul(0.45).add(3)).m
 
 // ---------- snow ----------
 // Ground, hill, drifts, roofs and streets (opts as given to applySnowLook in look.js).
-export function snowNodeMaterial(src) {
-  const o = src.userData.snowLook ?? {};
+export function snowNodeMaterial(src, extra = {}) {
+  const o = { ...(src.userData.snowLook ?? {}), ...extra };
   const m = new THREE.MeshStandardNodeMaterial();
   copyBasics(m, src);
   const wp = positionWorld;
   let col = materialColor.rgb;
   if (o.ao !== false) col = col.mul(mix(0.55, 1.0, snowAO(wp)));
   let wet = float(0), bare = float(0);
-  const street = !!o.street, trample = street || o.trample;
+  const street = !!o.street, trample = street || !!o.trample;
+  const tw = o.trampleW ?? float(1);
   if (street) {
     // Cobbles under packed snow, showing through in two worn tracks and scuffed patches.
     const su = attribute('aStreetUV', 'vec2'), hw = float(Math.max(1, o.halfW ?? 3));
@@ -69,7 +70,8 @@ export function snowNodeMaterial(src) {
     wet = slush(wp.xz, edgeF);
   }
   if (trample) {
-    const pr = max(prints(wp.xz, 0), prints(wp.xz.add(0.23), 11).mul(0.8));
+    if (!street) wet = slush(wp.xz, float(0)).mul(tw);
+    const pr = max(prints(wp.xz, 0), prints(wp.xz.add(0.23), 11).mul(0.8)).mul(tw);
     col = col.mul(mix(vec3(1), vec3(0.88, 0.91, 0.97), pr.mul(0.7)));
     col = mix(col, col.mul(vec3(0.5, 0.5, 0.53)), wet);
     // Prints and lumps in the light, fading with distance.
@@ -94,11 +96,12 @@ export function snowNodeMaterial(src) {
     stone = mix(stone, vec3(0.36, 0.33, 0.32), mortar.mul(0.8));
     col = mix(col, mix(stone, vec3(0.95), smoothstep(0.75, 0.95, fract(q.y)).mul(0.6)), wallMix);
   }
+  if (o.colorHook) col = o.colorHook(col);
   m.colorNode = col;
   // Sparkle (mostly where lamplight falls at night) and the pooled night light on up-facing snow.
   const nl = nightLight(wp);
   const spAmt = wallMix.oneMinus().mul(wet.oneMinus()).mul(mix(float(1), dot(nl, vec3(0.33)).mul(3).add(0.25), uNight));
-  let emit = sparkle(wp, spAmt);
+  let emit = sparkle(wp, spAmt.mul(o.sparkleW ?? float(1)));
   if (o.lights !== false) emit = emit.add(col.mul(nl).mul(smoothstep(0.2, 0.7, normalWorld.y)).mul(1.15));
   m.emissiveNode = emit;
   return m;
@@ -238,5 +241,45 @@ export function glassNodeMaterial(src) {
   // Bulbs, lanterns and signs (aWin < 0): their own colour, shining at night.
   const glowOnly = warm.mul(uN.mul(2.6).mul(smoothstep(5, 16, camDist)).add(1));
   m.colorNode = vWin.greaterThanEqual(0).select(col, glowOnly);
+  return m;
+}
+
+// ---------- the deformable snow layer round the Grinch ----------
+import { positionLocal, textureLevel, transformNormalToView, Discard, dFdx, dFdy, cross } from 'three/tsl';
+export function snowLayerNodeMaterial(layer) {
+  const src = new THREE.MeshStandardMaterial({ color: '#f7faff', roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const U = layer.uniforms, tex = layer.trail.texture, size = U.uTrailSize.value, res = U.uTrailRes.value;
+  const center = uniform(U.uCenter.value), fadeR = U.uFadeR.value;
+  const depthA = attribute('aDepth', 'float');
+  // The trail map is written with y up and read top-down on WebGPU: flip v.
+  const tuv = (xz) => vec2(xz.x.div(size), float(1).sub(xz.y.div(size)));
+  const trailAt = (xz) => textureLevel(tex, tuv(xz), 0);
+  const p = positionLocal.xz;
+  const fade = float(1).sub(smoothstep(fadeR * 0.7, fadeR, length(p.sub(center))));
+  const snowH = (xz) => { const t = trailAt(xz); return fade.mul(depthA.mul(float(1).sub(clamp(t.r, 0, 1).mul(0.85))).add(clamp(t.g, 0, 1.5).mul(0.22))); };
+  const e = size / res * 1.5;
+  const hL = snowH(p.sub(vec2(e, 0))), hR = snowH(p.add(vec2(e, 0))), hD = snowH(p.sub(vec2(0, e))), hU = snowH(p.add(vec2(0, e)));
+  const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
+  const tr = trailAt(p);
+  const vPress = varying(tr.r.mul(fade)), vRim = varying(tr.g.mul(fade)), vDepth = varying(depthA);
+  const pr = clamp(vPress, 0, 1);
+  const m = snowNodeMaterial(src, {
+    trample: true, trampleW: smoothstep(0.2, 0.11, vDepth), sparkleW: pr.oneMinus(),
+    colorHook: (c) => {
+      let col = c.mul(mix(vec3(1), vec3(0.88, 0.88, 0.93), float(1).sub(smoothstep(0.08, 0.25, vDepth))));
+      col = mix(col, vec3(0.62, 0.72, 0.9), pr.mul(0.7)).mul(float(1).sub(pr.mul(0.18)));
+      return col.mul(clamp(vRim, 0, 1).mul(0.06).add(1));
+    },
+  });
+  m.positionNode = positionLocal.add(vec3(0, snowH(p), 0));
+  m.normalNode = transformNormalToView(varying(objN));
+  // Where the blanket would stretch down a wall, there is no snow.
+  const base = m.colorNode;
+  m.colorNode = Fn(() => {
+    const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
+    If(abs(fN.y).lessThan(0.4), () => { Discard(); });
+    return base;
+  })();
+  m.__setCenter = (v) => center.value.copy(v);
   return m;
 }

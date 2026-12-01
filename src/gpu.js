@@ -92,3 +92,14 @@ export async function convertMaterials(scene) {
   scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map((x) => conv(x, !!o.isInstancedMesh)) : conv(o.material, !!o.isInstancedMesh); });
   return cache.size;
 }
+
+// The footprint map and the deformable snow layer round the Grinch.
+export async function portSnow(trail, layer) {
+  const N = await import('three/tsl');
+  const M = await import('./gpumats.js');
+  trail.toGPU(THREE, N);
+  layer.uniforms.uTrail.value = trail.texture;
+  const mat = M.snowLayerNodeMaterial(layer);
+  layer.material = mat;
+  for (const t of layer.tiles) t.mesh.material = mat;
+}
