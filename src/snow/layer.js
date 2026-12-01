@@ -92,6 +92,11 @@ float snowH(vec2 xz, float depth, float fade) {
         const wy = -z;                                        // world north
         let base = L.topSurface(x, wy), d = L.snowDepthAt(x, wy);
         if (d === 0) base = -3;                               // under the river: hide
+        // Stair towers and flying stair decks: the snow lies on the ground beneath them.
+        const ground = L.terrainHeight(x, wy);
+        if (base > ground + 0.3 && !L.onBridge(x, wy) && !L.onBalcony(x, wy)) base = ground;
+        // Walls and steep banks hold no blanket of snow: tuck it out of sight inside the hill.
+        if (L.slopeAt(x, wy) > 0.9) { base -= 1.5; d = 0; }
         pos.setXYZ(k, x, base, z);
         dep.setX(k, d);
       }

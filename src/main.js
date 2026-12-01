@@ -134,7 +134,7 @@ const SPOTS = {
   Digit1: [L.overlook.pos[0], L.overlook.pos[1] - 10, -90],
   Digit2: [L.bridge.x, L.bridge.y1 + 8, -90],
   Digit3: [L.square.pos[0] + 30, L.square.pos[1] - 30, 135],
-  Digit4: [0, -26, 90],
+  Digit4: [0, -26, -90],
 };
 // Test-only free camera: &cam=x,y,z&look=x,y,z in world coords (x east, y north, z up).
 const freeCam = params.has('cam') ? [params.get('cam'), params.get('look') ?? '0,0,0'].map((v) => { const [x, y, z] = v.split(',').map(Number); return V(x, y, z); }) : null;

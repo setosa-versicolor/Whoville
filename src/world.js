@@ -63,7 +63,7 @@ export function buildWorld(L, { lite = false } = {}) {
       const x = -HB + i * st, y = -HB + j * st, k = j * (n + 1) + i;
       pos[k * 3] = x; pos[k * 3 + 1] = L.terrainHeight(x, y); pos[k * 3 + 2] = -y;
       const sl = L.slopeAt(x, y);
-      wall[k] = (sl < 0.95 ? 0 : Math.min(1, (sl - 0.95) / 0.6)) * Math.min(1, Math.max(0, (L.cutAt(x, y) - 0.6) / 1.2));
+      wall[k] = sl < 0.85 ? 0 : Math.min(1, (sl - 0.85) / 0.5);
     }
     const idx = new Uint32Array(n * n * 6);
     let q = 0;
@@ -128,6 +128,9 @@ export function buildWorld(L, { lite = false } = {}) {
 
   // Stairs: long straight flights cut into the hillside, and spiral towers.
   world.add(buildStairs(L, colliders));
+
+  // Stoops: steps from front doors that stand above the ground, down along the front.
+  world.add(stoops(L));
 
   // ---------- drifts and banks ----------
   world.add(driftsAndBanks(L));
@@ -529,8 +532,17 @@ function buildStairs(L, colliders) {
       // Lanterns at the top and bottom of a swoop stair.
       // Lanterns beside the top and bottom of the flight.
       const t = P[0], b = P.at(-1), dx = b[0] - t[0], dy = b[1] - t[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl, o = st.w / 2 + 0.9;
-      putLamp(t[0] + sx * o, t[1] + sy * o, t[2], Math.atan2(-sy, -sx));
-      putLamp(b[0] - sx * o, b[1] - sy * o, b[2], Math.atan2(sy, sx));
+      // Pushed a little way onto the flight (the stair's own bank) if the spot is out in a street.
+      const offStreet = (p, side, into) => {
+        for (let push = 0; push < 4; push += 0.4) {
+          const x = p[0] + sx * o * side + (dx / dl) * into * push, y = p[1] + sy * o * side + (dy / dl) * into * push, ns = L.nearestStreet(x, y, 12);
+          if (!(ns && ns.d < ns.s.halfW + 0.4) && !L.plazaAt(x, y, -0.5)) return [x, y, p[2] + (into > 0 ? -1 : 1) * 0];
+        }
+        return null;
+      };
+      const lt = offStreet(t, 1, 1), lb = offStreet(b, -1, -1);
+      if (lt) putLamp(lt[0], lt[1], L.terrainHeight(lt[0], lt[1]), Math.atan2(-sy, -sx));
+      if (lb) putLamp(lb[0], lb[1], L.terrainHeight(lb[0], lb[1]), Math.atan2(sy, sx));
     }
   }
   const g = new THREE.Group();
@@ -779,9 +791,17 @@ function townProps(L, colliders, animated) {
   for (const st of L.stairPaths) {
     const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0], bot = st.kind === 'spiral' ? st.pts[0] : st.pts.at(-1);
     const dx = bot[0] - top[0], dy = bot[1] - top[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl;
-    for (const [p, text, dir] of [[bot, `↑ ${st.hiName ?? 'Up'}`, -1], [top, `↓ ${st.loName ?? 'Down'}`, 1]]) {
-      const x = p[0] + sx * (st.w / 2 + 2.2) * dir, y = p[1] + sy * (st.w / 2 + 2.2) * dir, z = L.terrainHeight(x, y);
-      if (Math.abs(z - p[2]) > 0.8 || L.nearStair(x, y, 0.6)) continue;
+    for (const [p, text, dir, into] of [[bot, `↑ ${st.hiName ?? 'Up'}`, -1, -1], [top, `↓ ${st.loName ?? 'Down'}`, 1, 1]]) {
+      // Beside the stair's mouth, just off the street: never out in the roadway.
+      const ix = (dx / dl) * into, iy = (dy / dl) * into;
+      let x = 0, y = 0, ok = false;
+      for (let push = 0.6; push < 4 && !ok; push += 0.4) {
+        x = p[0] + ix * push + sx * (st.w / 2 + 0.6) * dir; y = p[1] + iy * push + sy * (st.w / 2 + 0.6) * dir;
+        const ns = L.nearestStreet(x, y, 12);
+        ok = !(ns && ns.d < ns.s.halfW + 0.4) && !L.plazaAt(x, y, -0.5);
+      }
+      const z = L.terrainHeight(x, y);
+      if (!ok || Math.abs(z - p[2]) > 1.2) continue;
       const post = new THREE.CylinderGeometry(0.09, 0.11, 3.2, 6); post.translate(x, z + 1.6, -y); body.push(clean(tint(post, '#5b3d27')));
       colliders.push({ x, y, r: 0.3, zMin: z - 1, zMax: z + 3 });
       signs.push({ text, x, y, z: z + 2.5, face: Math.atan2(dy, dx) * 0 + Math.atan2(-(dx), -(dy)) });
@@ -797,7 +817,7 @@ function townProps(L, colliders, animated) {
       put(bench(), x, y, pz.z, a + Math.PI);
       colliders.push({ x, y, r: 1.0, zMin: pz.z - 1, zMax: pz.z + 1.2 });
     }
-    const sa = 2.2, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);
+    const sa = 0.4 + Math.PI / nb, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);   // between two benches
     if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
     if (pz.kind === 'court' || pz.kind === 'square') {
       const fir = [];
@@ -813,8 +833,12 @@ function townProps(L, colliders, animated) {
   bm.castShadow = true; bm.receiveShadow = true;
   g.add(bm, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   for (const sg of signs) {
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), new THREE.MeshStandardMaterial({ map: signTexture(sg.text), side: THREE.DoubleSide, roughness: 0.9 }));
-    board.position.copy(V(sg.x, sg.y, sg.z)); board.rotation.y = sg.face; g.add(board);
+    // Two single-sided boards back to back, so the lettering reads the right way from both sides.
+    const mat = new THREE.MeshStandardMaterial({ map: signTexture(sg.text), roughness: 0.9 });
+    for (const flip of [0, Math.PI]) {
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.8), mat);
+      board.position.copy(V(sg.x, sg.y, sg.z)); board.rotation.y = sg.face + flip; g.add(board);
+    }
     const cap = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.15, 0.25), SNOW); cap.position.copy(V(sg.x, sg.y, sg.z + 0.45)); cap.rotation.y = sg.face; g.add(cap);
   }
   return g;
@@ -876,12 +900,18 @@ function driftsAndBanks(L) {
 
   // Street banks: both edges of each street.
   const bankAlong = (pts) => {   // pts: [x, y, z, nx, ny] along a street edge (n points outward)
-    const rows = pts.map(([x, y, z, nx, ny], k) => {
+    // The bank sits at street level, and breaks off wherever the ground beside the street isn't
+    // level with it (a wall up or a drop down), so it never drapes up a wall face.
+    let run = [];
+    const flush = () => { if (run.length > 1) ridge(run); run = []; };
+    pts.forEach(([x, y, z, nx, ny], k) => {
+      const level = [-0.9, 0.15, 0.8].every((o) => Math.abs(L.terrainHeight(x + nx * o, y + ny * o) - z) < 0.35);
+      if (!level || L.inRiver(x, y)) { flush(); return; }
       let h = 0.32 * (0.6 + 0.7 * noise(k * 0.23 + x * 0.01));
-      if (blockedAt(x, y) || L.inRiver(x, y) || L.plazaAt(x, y, 0.5) || L.slopeAt(x, y) > 0.8) h = 0;
-      return [[-0.9, 0], [-0.35, h * 0.8], [0.15, h], [0.8, 0]].map(([o, hh]) => [x + nx * o, y + ny * o, z + hh - 0.05]);
+      if (blockedAt(x, y) || L.plazaAt(x, y, 0.5)) h = 0;
+      run.push([[-0.9, 0], [-0.35, h * 0.8], [0.15, h], [0.8, 0]].map(([o, hh]) => [x + nx * o, y + ny * o, z + hh - 0.05]));
     });
-    ridge(rows);
+    flush();
   };
   for (const st of L.streets) {
     for (const side of [-1, 1]) {
@@ -889,7 +919,7 @@ function driftsAndBanks(L) {
       for (let i = 1; i <= st.len; i++) {
         const [x0, y0] = st.pts[i - 1], [x1, y1] = st.pts[i], tl = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / tl) * side, ny = ((x1 - x0) / tl) * side;
         const x = x1 + nx * (st.halfW + 1.0), y = y1 + ny * (st.halfW + 1.0);
-        pts.push([x, y, L.terrainHeight(x, y), nx, ny]);
+        pts.push([x, y, st.z[i], nx, ny]);
       }
       if (pts.length > 1) bankAlong(pts);
     }
@@ -897,6 +927,35 @@ function driftsAndBanks(L) {
   const m = new THREE.Mesh(mergeGeometries(strips), SNOW);
   m.receiveShadow = true;
   return m;
+}
+
+function stoops(L) {
+  const body = [], snow = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const STONE = ['#a19a95', '#978f8a', '#aca39b'];
+  for (const l of L.lots) {
+    if (!(l.stoop > 0.4) || l.marquee || l.unique) continue;
+    const n = Math.ceil(l.stoop / 0.24), rise = l.stoop / n, c = Math.cos(l.facing), sn = Math.sin(l.facing);
+    // Run the steps toward whichever end of the front the ground is lower.
+    const groundAt = (u, v) => L.terrainHeight(l.x + c * u - sn * v, l.y + sn * u + c * v);
+    const side = groundAt(l.d / 2 + 0.7, l.w / 2) < groundAt(l.d / 2 + 0.7, -l.w / 2) ? 1 : -1;
+    m.compose(V(l.x, l.y, l.z), q.setFromAxisAngle(up, l.facing), new THREE.Vector3(1, 1, 1));
+    const piece = (u, v, top, lx, lz, k) => {
+      const low = Math.min(top - 0.25, groundAt(u, v) - l.z - 0.3), h = top - low;
+      const b = new THREE.BoxGeometry(lx, h, lz); b.translate(u, low + h / 2, v);
+      body.push(clean(tint(b, STONE[k % 3])).applyMatrix4(m));
+      const sw = new THREE.BoxGeometry(lx * 0.92, 0.07, lz * 0.9); sw.translate(u, top + 0.035, v); snow.push(clean(sw).applyMatrix4(m));
+    };
+    piece(l.d / 2 + 0.65, 0, -0.02, 1.3, 1.5, 0);   // the landing at the door
+    for (let k = 1; k <= n; k++) piece(l.d / 2 + 0.65, side * (0.75 + (k - 0.5) * 0.34), -0.02 - k * rise, 1.2, 0.34, k);
+  }
+  const g = new THREE.Group();
+  if (body.length) {
+    const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    bm.castShadow = bm.receiveShadow = true;
+    for (const sg of snow) sg.deleteAttribute?.('color');
+    g.add(bm, new THREE.Mesh(mergeGeometries(snow), SNOW));
+  }
+  return g;
 }
 
 function caveMouth(L) {

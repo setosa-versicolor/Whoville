@@ -104,7 +104,8 @@ export function buildLayout(town) {
     return z;
   };
   // The natural ground everywhere (hill + land).
-  L.baseHeight = (x, y) => (Math.hypot(x, y) < HILL_R1 + 8 ? Math.max(hillBase(x, y), 0) : 0) + L.landHeight(x, y);
+  // The hill eases down to the riverbank instead of dropping straight into the water.
+  L.baseHeight = (x, y) => (Math.hypot(x, y) < HILL_R1 + 8 ? Math.max(hillBase(x, y), 0) * smooth(riverSpec.half + 1, riverSpec.half + 30, L.riverDist(x, y)) : 0) + L.landHeight(x, y);
 
   // ---------- the street network ----------
   const rnd = seeded('whoville-plan');
@@ -530,6 +531,8 @@ export function buildLayout(town) {
     if (sc <= plat) H[k] = zp;
     else if (sc <= plat + BANK) H[k] = zp + (b - zp) * smooth(plat, plat + BANK, sc);
     else H[k] = b;
+    // A street's downhill side never rises into a ridge above the street.
+    if (plat === HILL_DOWN && sc > plat && sc <= plat + BANK) H[k] = Math.min(H[k], zp + 0.15);
     const id = id1[k];
     type[k] = id >= 20000 ? 3 : id >= 10000 ? (sc <= 0 ? 2 : 0) : sc <= 0 ? 1 : 0;
   }
@@ -552,7 +555,17 @@ export function buildLayout(town) {
   for (let k = 0; k < N; k++) cut[k] = Math.abs(H[k] - base[k]);
   L.grid = { ...G, H, slope, type, cut };
   L.cutAt = (x, y) => sample(cut, x, y) ?? 0;
-  L.terrainHeight = (x, y) => sample(H, x, y) ?? L.landHeight(x, y);
+  // Heights use the same two triangles per cell as the rendered hill mesh (split along the
+  // diagonal from (i+1, j) to (i, j+1)), so what you stand on is exactly what you see; on a
+  // wall that drops many metres inside one cell, bilinear blending would disagree by metres.
+  const sampleTri = (x, y) => {
+    const fx = (x - G.x0) / G.s, fy = (y - G.y0) / G.s;
+    if (!(fx >= 0 && fy >= 0 && fx < G.nx - 1 && fy < G.ny - 1)) return null;
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * G.nx + i;
+    const h00 = H[k], h10 = H[k + 1], h01 = H[k + G.nx], h11 = H[k + G.nx + 1];
+    return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
+  };
+  L.terrainHeight = (x, y) => sampleTri(x, y) ?? L.landHeight(x, y);
   L.slopeAt = (x, y) => sample(slope, x, y) ?? 0;
   L.cellType = cellType;
   L.streets = streets; L.plazas = plazas;
@@ -706,6 +719,11 @@ function placeLots(L) {
     const top = Math.max(...hs), low = Math.min(...hs);
     if ((!free && top - lot.z > 0.7) || top - low > 10) return false;
     lot.z = top;
+    // The front door must meet the ground: if the ground drops away too far in front of it,
+    // turn the house round to face uphill; a smaller drop gets a stoop of steps.
+    const frontDrop = (f) => lot.z - L.terrainHeight(lot.x + Math.cos(f) * (lot.d / 2 + 0.8), lot.y + Math.sin(f) * (lot.d / 2 + 0.8));
+    if (!lot.marquee && frontDrop(lot.facing) > 2.8 && frontDrop(lot.facing + Math.PI) < frontDrop(lot.facing)) lot.facing += Math.PI;
+    lot.stoop = Math.max(0, frontDrop(lot.facing));
     if (overlaps(lot)) return false;
     for (const [x, y] of checkPoints(lot)) {
       if (L.riverDist(x, y) < L.river.half + 3 || L.onBridge(x, y)) return false;
@@ -829,7 +847,7 @@ function placeLots(L) {
   {
     const r = seeded('infill');
     const R = L.hillRadius;
-    for (let gy = -R; gy <= R; gy += 6.5) for (let gx = -R; gx <= R; gx += 6.5) {
+    for (let gy = -R; gy <= R; gy += 7.2) for (let gx = -R; gx <= R; gx += 7.2) {
       const x = gx + (r() - 0.5) * 3, y = gy + (r() - 0.5) * 3, rad = Math.hypot(x, y);
       if (rad > R - 2 || rad < L.summit.r + 6) continue;
       if (L.terrainHeight(x, y) < 2) continue;
