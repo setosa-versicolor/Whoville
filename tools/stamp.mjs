@@ -17,9 +17,12 @@ const hash = createHash('sha256');
 for (const f of [...files, join(ROOT, 'layout/town.json')]) hash.update(relative(ROOT, f)).update(readFileSync(f));
 const v = hash.digest('hex').slice(0, 10);
 
+const THREE_V = '0.187.0';
 const imports = {
-  three: 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
-  'three/addons/': 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/',
+  three: `https://cdn.jsdelivr.net/npm/three@${THREE_V}/build/three.module.js`,
+  'three/webgpu': `https://cdn.jsdelivr.net/npm/three@${THREE_V}/build/three.webgpu.js`,
+  'three/tsl': `https://cdn.jsdelivr.net/npm/three@${THREE_V}/build/three.tsl.js`,
+  'three/addons/': `https://cdn.jsdelivr.net/npm/three@${THREE_V}/examples/jsm/`,
 };
 for (const f of files) { const rel = './' + relative(ROOT, f); imports[rel] = `${rel}?v=${v}`; }
 const map = `<script type="importmap">\n${JSON.stringify({ imports }, null, 2)}\n</script>`;
