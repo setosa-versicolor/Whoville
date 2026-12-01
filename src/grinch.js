@@ -137,8 +137,17 @@ export class Player {
       let done = false;
       for (const [mx, my, kx, ky] of [[nx, ny, 1, 1], [nx, this.pos.y, 1, 0], [this.pos.x, ny, 0, 1]]) {
         const gNext = this.groundAt(mx, my, this.pos.z);
-        // Ledge guard: walking won't take you off a big drop; jumping will.
-        if (gNext !== null && !(this.onGround && gNext < this.pos.z - 2.5)) {
+        if (gNext === null) continue;
+        const stepLen = Math.hypot(mx - this.pos.x, my - this.pos.y) || 1e-6;
+        // Too steep to climb (banks and walls), unless he's on stairs.
+        if (this.onGround && gNext - this.pos.z > 0.12 + stepLen * 1.25 && !this.L.onStair(mx, my)) continue;
+        // Ledge guard: walking won't take you off a big drop (look a little ahead); jumping will.
+        if (this.onGround) {
+          const ux = (mx - this.pos.x) / stepLen, uy = (my - this.pos.y) / stepLen;
+          const ahead = Math.max(...this.L.surfaces(mx + ux * 0.9, my + uy * 0.9).filter((h) => h <= this.pos.z + 1.1), -50);
+          if (gNext < this.pos.z - 2.5 || ahead < this.pos.z - 2.5) continue;
+        }
+        {
           this.pos.x = mx; this.pos.y = my; this.hv.x *= kx; this.hv.y *= ky; done = true; break;
         }
       }

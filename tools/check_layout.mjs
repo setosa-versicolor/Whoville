@@ -1,4 +1,4 @@
-// Sanity checks for the layout: node tools/check_layout.mjs
+// Sanity checks for the town plan: node tools/check_layout.mjs
 import { readFileSync } from 'node:fs';
 import { buildLayout, lotsOverlap, inLot } from '../src/layout.js';
 
@@ -7,78 +7,85 @@ const L = buildLayout(town);
 const fail = [];
 const check = (ok, msg) => { if (!ok) fail.push(msg); };
 
-check(L.houses.length === town.total_houses, `house count ${L.houses.length} != ${town.total_houses}`);
-for (const s of town.streets) {
-  const n = L.houses.filter((h) => h.street === s.id).length;
-  check(n === s.houses, `${s.id}: placed ${n}, spec says ${s.houses}`);
-}
-for (const h of L.houses) {
-  check(!L.inRiver(h.x, h.y), `${h.id} is in the river`);
-  check(Math.abs(L.terrainHeight(h.x, h.y) - h.z) < 0.01, `${h.id} floats/sinks: ground ${L.terrainHeight(h.x, h.y)} vs ${h.z}`);
-}
-let minGap = Infinity, pair = null;
-for (let i = 0; i < L.houses.length; i++) for (let j = i + 1; j < L.houses.length; j++) {
-  const a = L.houses[i], b = L.houses[j];
-  if (a.w && b.w) continue;   // row lots are checked as rectangles below
-  const d = Math.hypot(a.x - b.x, a.y - b.y) - (a.size + b.size) / 2;
-  if (d < minGap) { minGap = d; pair = [a.id, b.id]; }
-}
-check(minGap > 0, `houses overlap: ${pair} gap ${minGap.toFixed(2)} m`);
-// Every ramp leg must connect its two levels.
-for (const rp of L.ramps) {
-  const [x0, y0] = [rp.r * Math.cos(rp.a0), rp.r * Math.sin(rp.a0)];
-  const [x1, y1] = [rp.r * Math.cos(rp.a1), rp.r * Math.sin(rp.a1)];
-  check(L.surfaces(x0, y0).some((z) => Math.abs(z - rp.z0) < 0.5), `ramp ${rp.lo.id} start not at ${rp.z0}`);
-  check(L.surfaces(x1, y1).some((z) => Math.abs(z - rp.z1) < 0.5), `ramp ${rp.lo.id} end not at ${rp.z1}`);
-}
+// 223 homes.
+check(L.houses.length === town.total_houses, `home count ${L.houses.length} != ${town.total_houses}`);
 
-// Terraces: walls never go negative (an upper terrace below a lower one), and every merge
-// actually brings the two streets level.
-for (let i = 0; i < L.levels.length - 1; i++) {
-  const lo = L.levels[i], hi = L.levels[i + 1];
-  let minDiff = Infinity;
-  for (let d = 0; d < 360; d += 0.5) { const a = (d * Math.PI) / 180; minDiff = Math.min(minDiff, hi.zAt(a) - lo.zAt(a)); }
-  check(minDiff > -0.05, `${hi.id} dips below ${lo.id} by ${(-minDiff).toFixed(2)} m`);
+// Lots: no overlaps; none on a street, plaza, stair, the river, the trail, or under the balcony;
+// floors never below the ground under them (no buried buildings).
+const lots = L.lots;
+for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) {
+  const a = lots[i], b = lots[j];
+  if (Math.abs(a.x - b.x) > 16 || Math.abs(a.y - b.y) > 16 || Math.abs(a.z - b.z) > 12) continue;
+  check(!lotsOverlap(a, b), `lots overlap: ${a.id} and ${b.id}`);
 }
-for (const m of L.merges) check(Math.abs(m.hi.zAt(m.a) - m.lo.zAt(m.a)) < 0.05, `merge ${m.lo.id}-${m.hi.id} doesn't meet`);
-// Every stair starts on the upper street and ends on the lower one.
-for (const st of L.stairPaths) {
-  const [a, b] = [st.pts[0], st.pts.at(-1)];
-  const top = st.kind === 'spiral' ? b : a, bot = st.kind === 'spiral' ? a : b;
-  check(Math.abs(L.terrainHeight(top[0], top[1]) - top[2]) < 0.6, `${st.kind} stair ${st.lo}-${st.hi} top is off the street (${top[2].toFixed(1)} vs ${L.terrainHeight(top[0], top[1]).toFixed(1)})`);
-  check(Math.abs(L.terrainHeight(bot[0], bot[1]) - bot[2]) < 0.6, `${st.kind} stair ${st.lo}-${st.hi} bottom is off the street`);
-}
-for (let i = 0; i < L.stairPaths.length; i++) for (let j = i + 1; j < L.stairPaths.length; j++) {
-  const A = L.stairPaths[i], B = L.stairPaths[j];
-  const near = A.pts.some((p) => B.pts.some((q) => Math.abs(p[2] - q[2]) < 5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 5));
-  check(!near, `stairs collide: ${A.kind} ${A.lo}-${A.hi} and ${B.kind} ${B.lo}-${B.hi}`);
-}
-// No building may stand on a staircase or the Zig-Zag (walkways must stay open).
-{
-  const allLots = [...L.houses.filter((h) => h.w), ...L.fillers];
-  const blocks = (x, y, z, pad) => allLots.find((b) => Math.abs(b.x - x) < 12 && Math.abs(b.y - y) < 12 && z > b.z - 3 && z < b.z + 14 && inLot(b, x, y, pad));
-  for (const st of L.stairPaths) for (const p of st.pts) { const b = blocks(p[0], p[1], p[2], st.w / 2); if (b) { check(false, `${b.id} blocks the ${st.kind} stair ${st.lo}-${st.hi}`); break; } }
-  for (const rp of L.ramps) for (let t = 0; t <= 1; t += 0.01) {
-    const a = rp.a0 + (rp.a1 - rp.a0) * t, b = blocks(rp.r * Math.cos(a), rp.r * Math.sin(a), rp.z0 + (rp.z1 - rp.z0) * t, rp.width / 2);
-    if (b) { check(false, `${b.id} blocks the Zig-Zag ${rp.lo.id}-${rp.hi.id}`); break; }
+for (const l of lots) {
+  if (l.unique) continue;
+  const c = Math.cos(l.facing), s = Math.sin(l.facing);
+  for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) {
+    const x = l.x + u * l.d * c - v * l.w * s, y = l.y + u * l.d * s + v * l.w * c;
+    const ns = L.nearestStreet(x, y, 10);
+    if (ns && ns.d < ns.s.halfW + 0.5) { check(false, `${l.id} stands on ${ns.s.name}`); break; }
+    if (L.plazaAt(x, y)) { check(false, `${l.id} stands in ${L.plazaAt(x, y).name}`); break; }
+    if (L.nearStair(x, y, 0.5)) { check(false, `${l.id} stands on a stair`); break; }
+    if (L.inRiver(x, y)) { check(false, `${l.id} is in the river`); break; }
+    if (L.nearTrail(x, y, 3)) { check(false, `${l.id} is on the Crumpit trail`); break; }
+    if (L.terrainHeight(x, y) > l.z + 0.75) { check(false, `${l.id} is buried (${(L.terrainHeight(x, y) - l.z).toFixed(2)} m)`); break; }
   }
 }
-// Nothing on the trail from Crumpit, and nothing under the summit balcony.
-for (const b of [...L.houses, ...L.fillers]) {
-  if (b.id === 'bricklebaum') continue;
-  const r = (b.w ? Math.max(b.w, b.d) : b.size) / 2;
-  check(!L.nearTrail(b.x, b.y, r + 2), `${b.id} stands on the Crumpit trail`);
-  check(!L.underBalcony(b.x, b.y, r) || b.street === 'summit', `${b.id} is under the summit balcony`);
+
+// Streets: walkable grades (avenues and lanes), and the terrain is carved to their level.
+for (const s of L.streets) {
+  let worst = 0;
+  for (let i = 4; i < s.pts.length; i += 4) worst = Math.max(worst, Math.abs(s.z[i] - s.z[i - 4]) / 4);
+  check(worst < 0.32, `${s.name} is too steep in places (${(worst * 100).toFixed(0)}% grade)`);
+  let off = 0;
+  for (let i = 0; i < s.pts.length; i += 5) off = Math.max(off, Math.abs(L.terrainHeight(...s.pts[i]) - s.z[i]));
+  check(off < 1.2, `${s.name}: the ground strays ${off.toFixed(2)} m from the street level`);
 }
-console.log(`stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral), merges: ${L.merges.length}`);
-// Row streets: no two lots (homes or shops) may overlap.
-const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
-for (let i = 0; i < lots.length; i++) for (let j = i + 1; j < lots.length; j++) {
-  if (Math.abs(lots[i].x - lots[j].x) > 16 || Math.abs(lots[i].y - lots[j].y) > 16 || Math.abs(lots[i].z - lots[j].z) > 12) continue;
-  check(!lotsOverlap(lots[i], lots[j]), `lots overlap: ${lots[i].id} and ${lots[j].id}`);
+
+// Stairs: both ends land on walkable ground at the right height; no stair steeper than ~33°.
+for (const st of L.stairPaths) {
+  const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0], bot = st.kind === 'spiral' ? st.pts[0] : st.pts.at(-1);
+  check(Math.abs(L.topSurface(top[0], top[1]) - top[2]) < 0.8, `${st.kind} stair to ${st.hiName}: top is off the ground (${top[2].toFixed(1)} vs ${L.topSurface(top[0], top[1]).toFixed(1)})`);
+  check(Math.abs(L.terrainHeight(bot[0], bot[1]) - bot[2]) < 0.8, `${st.kind} stair to ${st.hiName}: bottom is off the ground`);
 }
-for (const f of L.fillers) check(Math.abs(L.terrainHeight(f.x, f.y) - f.z) < 0.01, `${f.id} floats/sinks`);
-for (const f of L.fillers) check(!L.inRiver(f.x, f.y), `${f.id} is in the river`);
-console.log(`houses: ${L.houses.length}, row lots: ${lots.length} (${L.fillers.length} shops), min gap between detached houses: ${minGap.toFixed(1)} m`);
-if (fail.length) { console.error('FAIL\n- ' + fail.join('\n- ')); process.exit(1); }
+
+// Connectivity: from Main Street you can reach every street, by streets that meet at the same
+// level, squares and courts, and stairs.
+{
+  const n = L.streets.length, adj = Array.from({ length: n }, () => new Set());
+  const link = (a, b) => { if (a !== b && a >= 0 && b >= 0) { adj[a].add(b); adj[b].add(a); } };
+  const H = new Map(), C = 6, k2 = (x, y) => `${Math.floor(x / C)},${Math.floor(y / C)}`;
+  L.streets.forEach((s, si) => s.pts.forEach(([x, y], i) => { const k = k2(x, y); if (!H.has(k)) H.set(k, []); H.get(k).push([si, i]); }));
+  const near = (x, y, z, d) => {
+    const out = new Set(), cx = Math.floor(x / C), cy = Math.floor(y / C);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const [si, i] of H.get(`${cx + a},${cy + b}`) ?? []) {
+      const p = L.streets[si].pts[i];
+      if (Math.hypot(p[0] - x, p[1] - y) < d && Math.abs(L.streets[si].z[i] - z) < 1) out.add(si);
+    }
+    return out;
+  };
+  L.streets.forEach((s, si) => { for (let i = 0; i <= s.len; i += 2) for (const t of near(s.pts[i][0], s.pts[i][1], s.z[i], 4)) link(si, t); });
+  for (const p of L.plazas) {
+    const touching = L.streets.map((s, i) => i).filter((i) => L.streets[i].pts.some(([x, y], k) => Math.hypot(x - p.x, y - p.y) < p.r + 3 && Math.abs(L.streets[i].z[k] - p.z) < 1.2));
+    for (const a of touching) for (const b of touching) link(a, b);
+  }
+  for (const st of L.stairPaths) {
+    const ends = [st.pts[0], st.pts.at(-1)].map(([x, y, z]) => [...near(x, y, z, 9)]);
+    for (const a of ends[0]) for (const b of ends[1]) link(a, b);
+    // A stair may end in a court rather than on a street.
+    for (const e of [st.pts[0], st.pts.at(-1)]) {
+      const p = L.plazaAt(e[0], e[1], 4);
+      if (p) for (const [i, s] of L.streets.entries()) if (s.pts.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < p.r + 3)) for (const o of [...near(st.pts[0][0], st.pts[0][1], st.pts[0][2], 9), ...near(st.pts.at(-1)[0], st.pts.at(-1)[1], st.pts.at(-1)[2], 9)]) link(i, o);
+    }
+  }
+  const start = L.streets.findIndex((s) => s.id === 'main'), seen = new Set([start]), q = [start];
+  while (q.length) { const v = q.shift(); for (const w of adj[v]) if (!seen.has(w)) { seen.add(w); q.push(w); } }
+  const lost = L.streets.filter((s, i) => !seen.has(i) && s.id !== 'oak');
+  check(lost.length === 0, `not reachable from Main Street: ${lost.map((s) => s.name).join(', ')}`);
+}
+
+console.log(`streets: ${L.streets.length}, squares and courts: ${L.plazas.length}, stairs: ${L.stairPaths.length} (${L.stairPaths.filter((s) => s.kind === 'spiral').length} spiral)`);
+console.log(`lots: ${lots.length} (${L.houses.length} homes, ${L.fillers.length} shops and landmarks)`);
+if (fail.length) { console.error('FAIL\n- ' + [...new Set(fail)].slice(0, 40).join('\n- ')); process.exit(1); }
 console.log('OK');

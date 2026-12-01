@@ -56,7 +56,7 @@ float snowAO(vec3 wp) {
 
 // Patch an already-prepared standard-material shader (vSnowWorld must be set in the vertex
 // shader). sparkle: a GLSL float expression for the sparkle amount.
-export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true } = {}) {
+export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false } = {}) {
   Object.assign(sh.uniforms, SNOW_UNIFORMS);
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <normal_fragment_maps>', /* glsl */ `#include <normal_fragment_maps>
@@ -71,7 +71,20 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     }
   }`)
     .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-  ${ao ? 'diffuseColor.rgb *= mix(0.55, 1.0, snowAO(vSnowWorld));' : ''}`)
+  ${ao ? 'diffuseColor.rgb *= mix(0.55, 1.0, snowAO(vSnowWorld));' : ''}
+  ${wall ? `{
+    // Steep banks and retaining walls: rough-coursed stone, a little snow clinging to the ledges.
+    vec3 q = vSnowWorld * vec3(1.25, 2.6, 1.25);
+    float row = floor(q.y), off = fract(row * 0.5) * 2.0;
+    vec3 cid = floor(q + vec3(off * 0.5, 0.0, off * 0.5));
+    float h = snowHash(cid.xz + cid.y * 7.13);
+    vec3 fq = fract(q + vec3(off * 0.5, 0.0, off * 0.5));
+    float mortar = step(fq.y, 0.09) + step(max(abs(fq.x - 0.5), abs(fq.z - 0.5)), 0.035) * 0.0 + step(0.93, max(fq.x, fq.z));
+    vec3 stone = mix(vec3(0.55, 0.47, 0.44), vec3(0.66, 0.6, 0.55), h) * (0.85 + 0.3 * snowNoise(vSnowWorld.xz * 0.7 + vSnowWorld.y));
+    stone = mix(stone, vec3(0.36, 0.33, 0.32), clamp(mortar, 0.0, 1.0) * 0.8);
+    float ledge = smoothstep(0.75, 0.95, fract(q.y)) * 0.6;
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(stone, vec3(0.95), ledge), vWall);
+  }` : ''}`)
     .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
   {
     // Shadowed snow turns cool blue and glows a little from light scattered inside it.
@@ -80,16 +93,16 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.76, 0.87, 1.2), shade);
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.025, 0.045, 0.085) * shade;
   }`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, ${sparkle});`);
-  sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + SNOW_GLSL + sh.fragmentShader;
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''});`);
+  sh.fragmentShader = 'varying vec3 vSnowWorld;\n' + (wall ? 'varying float vWall;\n' : '') + SNOW_GLSL + sh.fragmentShader;
 }
 
 // Give an ordinary MeshStandardMaterial the snow look.
 export function applySnowLook(mat, opts = {}) {
   mat.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec3 vSnowWorld;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'varying vec3 vSnowWorld;\n' + (opts.wall ? 'attribute float aWall;\nvarying float vWall;\n' : '') + sh.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n  #ifdef USE_INSTANCING\n    vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n  #else\n    vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  #endif');
+      (opts.wall ? '  vWall = aWall;\n' : '') + '#include <project_vertex>\n  #ifdef USE_INSTANCING\n    vSnowWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n  #else\n    vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  #endif');
     patchSnowFragment(sh, opts);
   };
   mat.customProgramCacheKey = () => 'snow-' + JSON.stringify(opts);

@@ -1,7 +1,7 @@
 # Whoville
 
 A walkable, Seuss-inspired Whoville that you explore as the Grinch, in third-person 3D in the
-browser. It's based on the town layout in the 2018 animated film: 223 houses on a terraced hill,
+browser. It's based on the town layout in the 2018 animated film: 223 houses on a hill town,
 with Mount Crumpit to the north. All art is original and procedural.
 
 ![Day](docs/screenshot-day.png)
@@ -74,7 +74,7 @@ two in, and **G** summons one on demand.
   snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows the Grinch
   and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
   Pressed snow is bluer. Fresh snowfall fills prints back in over a few minutes. The depth
-  varies: deep powder in the open, packed on streets, thin on ramps and the bridge. He sinks
+  varies: deep powder in the open, packed on streets, thin on stairs and the bridge. He sinks
   into it, and deep snow slows him down.
 - **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get
   shoved together by gusts. **Spindrift** streams along the ground when it blows hard.
@@ -99,33 +99,56 @@ two in, and **G** summons one on demand.
 ![Footprints](docs/snow-footprints.png)
 ![Gale](docs/snow-gale.png)
 
-## The hill
+## The town plan
 
-The terraces aren't flat rings. Each one **rises and falls** as it goes round the hill (by up
-to about 3 m either way), so the streets climb and dip and the retaining walls change height.
-For each pair of neighbouring terraces there's one **meeting point** where the lower street
-rises and the upper one dips until they're level, so you can walk straight up. The four meeting
-points are staggered round the hill (southwest, southeast, west, southeast again), so the
-easy way up spirals. Everywhere else, **whimsical staircases** link the terraces:
+Whoville is laid out like a real hill town that grew up a steep hill, not as rings of terraces.
+The plan is generated in `src/layout.js`:
 
-- **Swoop stairs:** leave the upper edge, curl out over the wall and wind down its face in
-  an S-curve, on stone piers, with curly iron railings and a lantern at each end.
-- **Spiral stair towers:** steps corkscrew round a stone column with a snowy pointed cap
-  and a lantern, then a short bridge leads back to the upper street. The summit is reached
-  this way.
+- **Corkscrew Way** winds twice round the hill from the **Hill Gate** to **Summit Plaza**. It
+  bulges out round knolls and ducks into hollows, and it climbs steadily all the way, never
+  steeper than about 11%.
+- **The Zig-Zag** switchbacks up the north face from the bridge. Where it crosses Corkscrew Way
+  there's a square: **Crossroads Square** and **Lantern Square**, with benches, a snowman and
+  a lit fir.
+- **Lanes** branch off along the contours between the loops and end in little **courts**.
+  **Hem Lane** follows the river side of the hill foot from the Hill Gate to the bridge.
+- **Stairs** climb between the loops, straight up where the slope allows and slanting across
+  it where it doesn't, with railings, lanterns and signposts at both ends. **Spiral stair
+  towers** drop from ledge lanes to the loop below.
+- **Houses climb the hillside.** Each street cuts a narrow ledge into the hill. In places
+  there's a deeper shelf on the uphill side for a row of houses at street level, and elsewhere
+  the houses perch on the bank above. Behind the street front, more houses step up and down
+  the natural slope on tall stone foundations. Retaining walls only appear where the ground
+  was cut, and clumps of fir fill the steep bits in between.
+- **Squares and courts are ringed by buildings** facing in, with gaps where streets and stairs
+  come in.
+- **The lower town:** Main Street meanders west from the Hill Gate to the **Town Square**.
+  From there, six crooked streets wander out into the countryside, branching into lanes and
+  courts, and are joined by bowed cross streets, so the town has blocks and loops rather than
+  spokes. The houses thin out as you go.
 
-The north face stays flat so the Zig-Zag ramp still works. It's all configured under
-`terrace_shape` in `layout/town.json`, and `npm run check` verifies that walls never go
-negative, merges meet, stairs land on streets and no two stairs collide.
+`npm run check` verifies the plan:
 
-![The undulating hill](docs/hill-undulating.png)
-![A swoop stair and a spiral tower](docs/hill-stairs.png)
+- exactly 223 homes;
+- no overlapping lots, and none on a street, square, stair, the river or the trail;
+- walkable street grades;
+- the ground matches every street's level;
+- every stair lands on the ground at both ends;
+- every street can be reached from Main Street.
+
+`node tools/render_plan.mjs` redraws the top-down plan in `docs/plan.svg`.
+
+![The hill town](docs/hill-town.png)
+![The hill town at night](docs/hill-town-night.png)
+![A street on the hill](docs/hill-street.png)
+![A long stair between the loops](docs/hill-stair.png)
+![Plan](docs/plan.png)
 
 ## Storybook streets
 
-Main Street and Holly Lane are **row streets** (`"row": true` in `town.json`). Rectangular
-lots of random width and depth are packed shoulder to shoulder along both sides, with gaps of
-half a metre to a metre and a half. The street's homes are spread evenly among the lots, and
+Along every street, rectangular lots of random width and depth are packed shoulder to
+shoulder on both sides, with gaps of half a metre to a metre and a half (wider
+out in the countryside). The 223 homes are spread evenly among all the lots, and
 the rest become shops (`L.fillers`): not pilferable, and set apart by awnings and glowing
 signs. The town still has exactly 223 homes. The layout check verifies that no two lots
 overlap, and the Grinch collides with each lot's rectangle, so he can't cut through the gaps
@@ -147,14 +170,12 @@ Every building is assembled from **reusable, randomised building blocks** in
   (main body plus a taller side tower) and stacked (a narrower storey set back on top). Each
   is sized to fit its lot.
 
-To make another street a row street, set `"row": true` on it in `layout/town.json`.
-
-![Holly Lane](docs/holly-lane.png)
+![A lower-town street](docs/holly-lane.png)
 ![Main Street at night](docs/main-street-night.png)
 
 ## Distant buildings (impostors)
 
-The terraces are row streets too, so the town has about 600 lot buildings. To keep full detail
+The town has about 770 lot buildings. To keep full detail
 without melting phones:
 
 - **Prototypes:** lot buildings are instances of about 110 prototype designs. Each lot uses
@@ -171,7 +192,7 @@ without melting phones:
   second, using complementary dither patterns on the card and the 3D building.
 
 ![The town from the Overlook](docs/overlook-night.png)
-![A terrace street up close](docs/terrace-street.png)
+![A street up close](docs/terrace-street.png)
 
 ## The character
 
@@ -192,17 +213,14 @@ three-fingered hands and a knitted mustard-and-plum scarf.
 
 ## Layout
 
-- `docs/layout-spec.md`: the layout spec, with source facts, terraces, streets, landmarks and
-  heist timing
-- `layout/town.json`: the layout as data. **The game reads this file directly**, so edit it to
-  change the town.
-- `src/layout.js`: turns `town.json` into terrain rules and the 223 house placements (pure JS)
+- `docs/layout-spec.md`: the layout spec, with source facts, landmarks and heist timing
+- `layout/town.json`: the fixed data (house count, river, bridge, Oak Street, landmarks, heist
+  timing). The game reads it directly.
+- `src/layout.js`: generates the street plan, the carved terrain and the building lots from
+  it (pure JS, runs in Node)
 - `src/world.js`, `src/houses.js`, `src/grinch.js`, `src/main.js`: the three.js game
-- `npm run check` (`node tools/check_layout.mjs`): checks for exactly 223 houses, no overlaps,
-  none in the river, and that every ramp connects its levels
-- `python3 tools/render_plan.py`: redraws `docs/plan.svg` from `town.json`
+- `npm run check` (`node tools/check_layout.mjs`): checks the plan (see above)
+- `node tools/render_plan.mjs`: redraws `docs/plan.svg`
 - `npm run stamp` (`node tools/stamp.mjs`): **run before every commit that changes code or
   `town.json`.** It writes a version hash into `index.html`, so GitHub Pages visitors never get a
   mix of new and cached files. `npm run check` fails if you forget.
-
-![Plan](docs/plan.png)

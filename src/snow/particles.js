@@ -99,7 +99,7 @@ export class Particles {
     }
   }
 
-  // Strong wind streams powder off the tops of the terrace walls. pts: [x, z, y] (three.js)
+  // Strong wind streams powder off the tops of the retaining walls. pts: [x, z, y] (three.js)
   walls(pts, dt) {
     const g = this.wind.gust;
     if (g < 0.4) return;

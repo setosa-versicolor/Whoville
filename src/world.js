@@ -9,10 +9,13 @@ import { inLot, angDist } from './layout.js';
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles, so they blend into the deformable snow layer.
 const COBBLE = new THREE.MeshStandardMaterial({ color: '#dcdae3', roughness: 0.9 });
+const LANE = new THREE.MeshStandardMaterial({ color: '#e6e4ec', roughness: 0.9 });
+const HILL = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }), { wall: true });
 
 // Street-lamp positions, collected by the dressing functions; warm light pools go under them.
 const LAMP_POOLS = [];
-const TREE_SPOTS = [];   // [three x, three z, ground y, scale] for trees that shed snow
+const TREE_SPOTS = [];
+const FENCE_TOPS = [];  // [x, y, z] along fences at the top of banks and walls   // [three x, three z, ground y, scale] for trees that shed snow
 function lampPools(L) {
   const tex = canvasTexture(128, 128, (c, w) => {
     const g = c.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2);
@@ -29,13 +32,17 @@ function lampPools(L) {
 
 // Everything except the 223 houses and the Grinch.
 export function buildWorld(L, { lite = false } = {}) {
-  LAMP_POOLS.length = 0; TREE_SPOTS.length = 0;
+  LAMP_POOLS.length = 0; TREE_SPOTS.length = 0; FENCE_TOPS.length = 0;
   const world = new THREE.Group();
   const colliders = []; // {x, y, r, zMin, zMax}
   const animated = [];
   const rand = rng('whoville');
 
   // ---------- land ----------
+  // The hill and its carved shelves come from the layout's 1 m terrain grid: a fine mesh over
+  // the hill (stone where it's steep, snow elsewhere). A coarse mesh covers the rest of the
+  // world, tucked under the fine one inside the hill's box.
+  const HB = 214, inHB = (x, y) => Math.abs(x) < HB && Math.abs(y) < HB;
   const size = 4600, segs = lite ? 300 : 460;
   const ground = new THREE.PlaneGeometry(size, size, segs, segs);
   ground.rotateX(-Math.PI / 2);
@@ -43,12 +50,31 @@ export function buildWorld(L, { lite = false } = {}) {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = -p.getZ(i);
     const rd = L.riverDist(x, y);
-    p.setY(i, Math.hypot(x, y) < L.hillRadius ? 0 : rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.landHeight(x, y));
+    const z = Math.abs(x) < HB - 10 && Math.abs(y) < HB - 10 ? L.terrainHeight(x, y) - 4 : rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y);
+    p.setY(i, z);
   }
   ground.computeVertexNormals();
   const groundMesh = new THREE.Mesh(ground, SNOW);
   groundMesh.receiveShadow = true;
   world.add(groundMesh);
+  {
+    const st = lite ? 1.5 : 1, n = Math.round((2 * HB) / st), pos = new Float32Array((n + 1) * (n + 1) * 3), wall = new Float32Array((n + 1) * (n + 1));
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = -HB + i * st, y = -HB + j * st, k = j * (n + 1) + i;
+      pos[k * 3] = x; pos[k * 3 + 1] = L.terrainHeight(x, y); pos[k * 3 + 2] = -y;
+      const sl = L.slopeAt(x, y);
+      wall[k] = (sl < 0.95 ? 0 : Math.min(1, (sl - 0.95) / 0.6)) * Math.min(1, Math.max(0, (L.cutAt(x, y) - 0.6) / 1.2));
+    }
+    const idx = new Uint32Array(n * n * 6);
+    let q = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; idx.set([k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1], q); q += 6; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(wall, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+    const hill = new THREE.Mesh(g, HILL);
+    hill.receiveShadow = true; hill.castShadow = true;
+    world.add(hill);
+  }
 
   // River: icy water in its channel.
   // The coarse ground grid can't draw smooth banks, so the river gets its own fine mesh:
@@ -62,21 +88,21 @@ export function buildWorld(L, { lite = false } = {}) {
     }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const q = j * (n + 1) + i, quad = [q, q + 1, q + n + 1, q + n + 2];
-      if (!quad.some((k) => ok[k])) continue;
+      if (!quad.every((k) => ok[k])) continue;
       idx.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1);   // wound to face up
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
     return g;
   };
-  const banks = new THREE.Mesh(fine((x, y) => L.landHeight(x, y) + 0.01, (x, y) => L.riverDist(x, y) < BANK && Math.hypot(x, y) > L.hillRadius - 1), SNOW);
+  const banks = new THREE.Mesh(fine((x, y) => L.landHeight(x, y) + 0.01, (x, y) => L.riverDist(x, y) < BANK && !inHB(x - 1, y - 1) && !inHB(x + 1, y + 1)), SNOW);
   banks.receiveShadow = true; world.add(banks);
   const ice = canvasTexture(256, 256, (c, w) => {
     c.fillStyle = '#bfe0f2'; c.fillRect(0, 0, w, w);
     for (let k = 0; k < 40; k++) { c.strokeStyle = `rgba(255,255,255,${0.25 + Math.random() * 0.4})`; c.lineWidth = 1 + Math.random() * 1.5; c.beginPath(); let x = Math.random() * w, y = Math.random() * w; c.moveTo(x, y); for (let s = 0; s < 4; s++) { x += (Math.random() - 0.5) * 60; y += (Math.random() - 0.5) * 60; c.lineTo(x, y); } c.stroke(); }
   });
   ice.wrapS = ice.wrapT = THREE.RepeatWrapping; ice.repeat.set(30, 30);
-  const iceGeo = fine(() => -0.7, (x, y) => L.riverDist(x, y) < rv.half + 1.5, 2);
+  const iceGeo = fine(() => -0.7, (x, y) => L.riverDist(x, y) < rv.half + 3, 2);
   const uv = []; const ip = iceGeo.attributes.position;
   for (let i = 0; i < ip.count; i++) uv.push(ip.getX(i) / 400, ip.getZ(i) / 400);
   iceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -84,107 +110,28 @@ export function buildWorld(L, { lite = false } = {}) {
   waterMesh.receiveShadow = true;
   world.add(waterMesh);
 
-  // ---------- the terraced hill ----------
-  // Built from the layout's height functions, so it undulates exactly like the physics:
-  // a snowy top surface per terrace, a cobbled street on it, and a brick retaining wall at
-  // each boundary whose height follows the gap between the two terraces (zero where they meet).
-  const brick = brickTexture();
-  brick.wrapS = brick.wrapT = THREE.RepeatWrapping;
-  const wallMat = new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, side: THREE.DoubleSide });
-  const ANG = 360;
-  const annulus = (r0, r1, zFn, lift = 0, rings = 4) => {
-    const pos = [], idx = [];
-    for (let i = 0; i <= ANG; i++) {
-      const a = (i / ANG) * Math.PI * 2, z = zFn(a) + lift;
-      for (let j = 0; j <= rings; j++) { const r = r0 + ((r1 - r0) * j) / rings; pos.push(...V(r * Math.cos(a), r * Math.sin(a), z).toArray()); }
-      if (i < ANG) for (let j = 0; j < rings; j++) { const q = i * (rings + 1) + j; idx.push(q, q + 1, q + rings + 1, q + 1, q + rings + 2, q + rings + 1); }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-    return g;
-  };
-  for (let i = 0; i < L.levels.length; i++) {
-    const lv = L.levels[i];
-    const top = new THREE.Mesh(annulus(Math.max(0.01, lv.inner), lv.outer, lv.zAt, 0, lv.id === 'summit' ? 2 : 6), SNOW);
-    top.receiveShadow = true; world.add(top);
-    if (lv.id !== 'summit') {
-      const st = new THREE.Mesh(annulus(lv.R - 4, lv.R + 4, lv.zAt, 0.04, 2), COBBLE);
-      st.receiveShadow = true; world.add(st);
-    } else {
-      const plaza = new THREE.Mesh(annulus(0.01, lv.outer - 2, lv.zAt, 0.04, 2), COBBLE); plaza.receiveShadow = true; world.add(plaza);
-    }
-    if (i === 0) continue;
-    // Retaining wall between this terrace and the one below it.
-    const lo = L.levels[i - 1], rb = lv.outer, pos = [], uv = [], idx = [], lip = [];
-    for (let k = 0; k <= ANG; k++) {
-      const a = (k / ANG) * Math.PI * 2, zt = lv.zAt(a), zb = lo.zAt(a) - 0.2;
-      pos.push(...V(rb * Math.cos(a), rb * Math.sin(a), zt).toArray(), ...V((rb + 0.5) * Math.cos(a), (rb + 0.5) * Math.sin(a), zb).toArray());
-      uv.push((a * rb) / 7, zt / 3.5, (a * rb) / 7, zb / 3.5);
-      if (k < ANG) { const q = k * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); }
-      if (k % 3 === 0) lip.push(V(rb * Math.cos(a), rb * Math.sin(a), zt + 0.05));
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx); g.computeVertexNormals();
-    const wall = new THREE.Mesh(g, wallMat); wall.castShadow = true; wall.receiveShadow = true; world.add(wall);
-    // Snow lip along the wall top, thinning to nothing where the terraces meet.
-    const gapAt = (t) => { const a = t * Math.PI * 2; return lv.zAt(a) - lo.zAt(a); };
-    world.add(new THREE.Mesh(sweep(lip, (t) => 0.5 * Math.min(1, Math.max(0, gapAt(t) - 0.3) / 1.5) + 0.01, '#ffffff', { radial: 6, tubular: 240 }), SNOW));
+  // ---------- streets, squares and courts ----------
+  // Packed snow over cobbles, laid on the carved shelves. Avenues a touch darker than lanes.
+  for (const s of L.streets) {
+    const g = ribbon(s.pts.filter((_, i) => i % 2 === 0 || i === s.len), s.width, (x, y) => L.terrainHeight(x, y), 0.05);
+    const m = new THREE.Mesh(g, s.kind === 'lane' ? LANE : COBBLE);
+    m.receiveShadow = true; world.add(m);
+  }
+  for (const pz of L.plazas) {
+    if (pz.kind === 'townsquare') continue;     // drawn with the giant tree
+    const disk = new THREE.CircleGeometry(pz.r, 48); disk.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(disk, COBBLE); m.position.copy(V(pz.x, pz.y, pz.z + 0.045)); m.receiveShadow = true; world.add(m);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(pz.r, 0.18, 5, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#cfc6bd' }));
+    rim.position.copy(V(pz.x, pz.y, pz.z + 0.06)); world.add(rim);
   }
   world.add(wallFences(L));
 
-  // Zig-zag ramps: a deck on brick arches, climbing along each wall.
-  const deckParts = [], wallParts = [], parapetParts = [], rampGlow = [];
-  for (const rp of L.ramps) {
-    const n = 60;
-    const deck = [], face = [], para = [];
-    for (let i = 0; i <= n; i++) {
-      const t = i / n, a = rp.a0 + (rp.a1 - rp.a0) * t, h = rp.z0 + (rp.z1 - rp.z0) * t;
-      const ri = rp.r - rp.width / 2, ro = rp.r + rp.width / 2;
-      deck.push([V(ri * Math.cos(a), ri * Math.sin(a), h + 0.02), V(ro * Math.cos(a), ro * Math.sin(a), h + 0.02)]);
-      face.push([V(ro * Math.cos(a), ro * Math.sin(a), h), V(ro * Math.cos(a), ro * Math.sin(a), rp.z0 - 0.1)]);
-      para.push([V(ro * Math.cos(a), ro * Math.sin(a), h + 1.1), V(ro * Math.cos(a), ro * Math.sin(a), h)]);
-    }
-    deckParts.push(strip(deck)); wallParts.push(strip(face, true)); parapetParts.push(strip(para, true));
-    // Arches: dark openings under the deck.
-    for (let i = 4; i < n - 2; i += 6) {
-      const t = i / n, a = rp.a0 + (rp.a1 - rp.a0) * t, h = rp.z0 + (rp.z1 - rp.z0) * t;
-      if (h - rp.z0 < 4) continue;
-      const archH = Math.min(h - rp.z0 - 1.5, 9), aw = 2.6;
-      const shape = new THREE.Shape();
-      shape.moveTo(-aw / 2, 0); shape.lineTo(-aw / 2, archH - aw / 2); shape.absarc(0, archH - aw / 2, aw / 2, Math.PI, 0, true); shape.lineTo(aw / 2, 0); shape.lineTo(-aw / 2, 0);
-      const arch = new THREE.ShapeGeometry(shape, 10);
-      const ring = new THREE.Shape(); ring.absarc(0, archH - aw / 2, aw / 2 + 0.35, 0, Math.PI, false); ring.absarc(0, archH - aw / 2, aw / 2, Math.PI, 0, true);
-      const o = new THREE.Object3D();
-      const ro = rp.r + rp.width / 2 + 0.05;
-      o.position.copy(V(ro * Math.cos(a), ro * Math.sin(a), rp.z0));
-      o.lookAt(V((ro + 10) * Math.cos(a), (ro + 10) * Math.sin(a), rp.z0));
-      o.updateMatrix();
-      parapetParts.push(clean(tint(arch, '#3a1c18')).applyMatrix4(o.matrix));
-      parapetParts.push(clean(tint(new THREE.ShapeGeometry(ring, 10), '#e7dfd6')).applyMatrix4(o.matrix.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.03))));
-      // A lantern on the parapet above each arch.
-      const lp = V((ro - 0.1) * Math.cos(a), (ro - 0.1) * Math.sin(a), h + 1.35);
-      const lan = new THREE.SphereGeometry(0.2, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lp.x, lp.y, lp.z);
-      rampGlow.push(clean(tint(lan, '#ffd27a')));
-    }
-  }
-  world.add(new THREE.Mesh(mergeGeometries(deckParts.map((g) => clean(tint(g, '#d9d2d6')))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-  world.add(new THREE.Mesh(mergeGeometries(wallParts), new THREE.MeshStandardMaterial({ color: '#8f6a5e', roughness: 0.95, side: THREE.DoubleSide })));
-  if (rampGlow.length) world.add(new THREE.Mesh(mergeGeometries(rampGlow), new THREE.MeshBasicMaterial({ vertexColors: true })));
-  world.add(new THREE.Mesh(mergeGeometries(parapetParts.map((g) => g.attributes.color ? g : clean(tint(g, '#f6f2ef')))), new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide })));
-
-  // Whimsical staircases between terraces.
+  // Stairs: long straight flights cut into the hillside, and spiral towers.
   world.add(buildStairs(L, colliders));
 
   // ---------- drifts and banks ----------
   world.add(driftsAndBanks(L));
 
-  // ---------- flat streets ----------
-  const flat = (x, y) => Math.max(0, L.landHeight(x, y));
-  for (const s of L.town.streets.filter((s) => s.path)) {
-    const m = new THREE.Mesh(ribbon(s.path.map((q) => [q[0], q[1]]), 9, flat, 0.06), COBBLE);
-    m.receiveShadow = true; world.add(m);
-  }
   // Trail: bridge -> Overlook -> Crumpit.
   const trail = L.cave.trail.map((q) => [q[0], q[1]]).reverse();
   world.add(new THREE.Mesh(ribbon(trail, 5, (x, y) => L.landHeight(x, y), 0.15), new THREE.MeshStandardMaterial({ color: '#e3dccf' })));
@@ -232,7 +179,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(caveMouth(L));
   world.add(townProps(L, colliders, animated));
   {
-    const lamp = curlyLamp(), sb = [], sg = [], sz = L.levelById.summit.z;
+    const lamp = curlyLamp(), sb = [], sg = [], sz = L.summit.z;
     for (let k = 0; k < 9; k++) {
       const ang = (k / 9) * Math.PI * 2 + 0.2, rr = 22.5, x = rr * Math.cos(ang), y = rr * Math.sin(ang);
       const m = new THREE.Matrix4().compose(V(x, y, sz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang), new THREE.Vector3(1, 1, 1));
@@ -257,12 +204,8 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(nightLights);
   // Lamp globes (for flakes catching their light): just above each pool, roughly lamp height.
   const lampGlobes = LAMP_POOLS.map(([x, y]) => V(x, y, Math.max(0, L.topSurface(x, y)) + 4.3));
-  // Points along the top of every retaining wall, for snow streaming off in strong wind.
-  const wallTops = [];
-  for (let i = 1; i < L.levels.length; i++) {
-    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer, steps = Math.ceil((2 * Math.PI * rb) / 4);
-    for (let k = 0; k < steps; k++) { const a = (k / steps) * Math.PI * 2; if (lv.zAt(a) - lo.zAt(a) > 2) wallTops.push([rb * Math.cos(a), -rb * Math.sin(a), lv.zAt(a)]); }
-  }
+  // Points along the tops of walls and banks, for snow streaming off in strong wind.
+  const wallTops = FENCE_TOPS.filter((_, i) => i % 2 === 0).map(([x, y, z]) => [x, -y, z]);
   return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops };
 }
 
@@ -280,7 +223,7 @@ function strip(pairs, double = false) {
 }
 
 function clockTower(L, colliders) {
-  const z = L.levelById.summit.z;
+  const z = L.summit.z;
   const g = new THREE.Group();
   const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
   const add = (geom, color, y, x = 0) => { const m = new THREE.Mesh(geom, mat(color)); m.position.set(x, z + y, 0); m.castShadow = true; g.add(m); return m; };
@@ -357,55 +300,59 @@ function giantTree(L, colliders, animated) {
 }
 
 function whoFoods(L, colliders) {
-  const [x, y] = L.landmarks.who_foods.pos;
-  const g = new THREE.Group();
+  const lot = L.whoFoods, g = new THREE.Group();
+  if (!lot) return g;
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.fillStyle = '#7a2d2a'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff3c4'; c.font = 'bold 76px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText('WHO FOODS', w / 2, h / 2 + 4);
   });
   // A big painted board on two posts in front of the shop, facing the street.
+  const fx = Math.cos(lot.facing), fy = Math.sin(lot.facing), out = lot.d / 2 + 1.0;
+  const cx = lot.x + fx * out, cy = lot.y + fy * out;
+  const face = new THREE.Group(); face.position.copy(V(cx, cy, lot.z)); face.rotation.y = lot.facing + Math.PI / 2; g.add(face);
   const s = new THREE.Mesh(new THREE.PlaneGeometry(7, 1.75), new THREE.MeshBasicMaterial({ map: sign, side: THREE.DoubleSide }));
-  s.position.copy(V(x, y + 4.75, 4.6)); s.rotation.y = Math.PI;
-  g.add(s);
+  s.position.set(0, 4.6, 0.09); face.add(s);
   const back = new THREE.Mesh(new THREE.BoxGeometry(7.4, 2.1, 0.15), new THREE.MeshStandardMaterial({ color: '#4a2a1a' }));
-  back.position.copy(V(x, y + 4.68, 4.6)); g.add(back);
+  back.position.set(0, 4.6, 0); face.add(back);
   for (const dx of [-3.2, 3.2]) {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 3.6, 6), new THREE.MeshStandardMaterial({ color: '#4a2a1a' }));
-    p.position.copy(V(x + dx, y + 4.7, 1.8)); g.add(p);
-    colliders.push({ x: x + dx, y: y + 4.7, r: 0.3, zMin: -1, zMax: 6 });
+    p.position.set(dx, 1.8, 0); face.add(p);
+    colliders.push({ x: cx - fy * dx, y: cy + fx * dx, r: 0.3, zMin: lot.z - 1, zMax: lot.z + 6 });
   }
-  const snowTop = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.25, 0.5), SNOW); snowTop.position.copy(V(x, y + 4.68, 5.75)); g.add(snowTop);
+  const snowTop = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.25, 0.5), SNOW); snowTop.position.set(0, 5.75, 0); face.add(snowTop);
   return g;
 }
 
 // Lamp posts and garlands strung across Main Street (as in the film's street shot).
 function mainStreetDressing(L, colliders) {
   const g = new THREE.Group();
-  const path = L.streets.main.path;
-  const [x0, y0] = path[0], [x1, y1] = path.at(-1);
-  const len = Math.hypot(x1 - x0, y1 - y0);
+  const st = L.streetById.main;
+  if (!st) return g;
   const bulbColors = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585'];
-  const bulbs = [];
-  for (let d = 12; d < len - 5; d += 14) {
-    const t = d / len, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+  const bulbs = [], off = st.halfW + 1.2;
+  for (let d = 10; d < st.len - 6; d += 14) {
+    const [x, y] = st.pts[d], [px, py] = st.pts[d - 1], tl = Math.hypot(x - px, y - py) || 1, nx = -(y - py) / tl, ny = (x - px) / tl;
+    const ends = [];
     for (const side of [-1, 1]) {
-      const px = x, py = y + side * 5.2;
+      const qx = x + nx * off * side, qy = y + ny * off * side;
+      if ((L.lots ?? []).some((l) => inLot(l, qx, qy, 0.3))) { ends.push(null); continue; }
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5, 8), new THREE.MeshStandardMaterial({ color: '#2d3a2e' }));
-      post.position.copy(V(px, py, 2.5)); g.add(post);
-      LAMP_POOLS.push([px, py]);
+      post.position.copy(V(qx, qy, 2.5)); g.add(post);
+      LAMP_POOLS.push([qx, qy]);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: '#fff1b8' }));
-      lamp.position.copy(V(px, py, 5.2)); g.add(lamp);
+      lamp.position.copy(V(qx, qy, 5.2)); g.add(lamp);
       const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 6, 14), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
-      wreath.position.copy(V(px, py, 3.8)); wreath.rotation.y = Math.PI / 2; g.add(wreath);
-      colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 6 });
+      wreath.position.copy(V(qx, qy, 3.8)); wreath.rotation.y = Math.atan2(ny, nx); g.add(wreath);
+      colliders.push({ x: qx, y: qy, r: 0.4, zMin: -1, zMax: 6 });
+      ends.push([qx, qy]);
     }
+    if (!ends[0] || !ends[1]) continue;
     // Garland across the street with a sag.
     const pts = [];
-    for (let k = 0; k <= 16; k++) { const s = k / 16; pts.push(V(x, y - 5.2 + 10.4 * s, 4.9 - 1.0 * Math.sin(Math.PI * s))); }
+    for (let k = 0; k <= 16; k++) { const s = k / 16; pts.push(V(ends[0][0] + (ends[1][0] - ends[0][0]) * s, ends[0][1] + (ends[1][1] - ends[0][1]) * s, 4.9 - 1.0 * Math.sin(Math.PI * s))); }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const garland = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
-    g.add(garland);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#2f7d46' })));
     for (let k = 1; k < 8; k++) bulbs.push({ p: curve.getPoint(k / 8), c: bulbColors[k % bulbColors.length] });
     const bow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshStandardMaterial({ color: '#d62828' }));
     bow.position.copy(curve.getPoint(0.5)); g.add(bow);
@@ -429,47 +376,49 @@ function whimsyDressing(L, colliders) {
   const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
   const clearOfHouses = (x, y, d) => lots.every((h) => !inLot(h, x, y, d)) && L.houses.every((h) => h.w || Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
   const lampSpots = [];
-  for (const sid of ['holly', 'fir']) {
-    const path = L.streets[sid].path;
+  const clearSpot = (x, y, d) => clearOfHouses(x, y, d) && !L.plazaAt(x, y, 0.5) && !L.nearStair(x, y, 1.2) && (() => { const ns = L.nearestStreet(x, y, 9); return !ns || ns.d > ns.s.halfW + 0.4; })();
+  L.streets.forEach((st, si) => {
+    if (st.id === 'main') return;
+    // Each street gets a theme: curly lamps everywhere; lanes add topiaries or candy canes.
+    const theme = st.kind === 'lane' ? (si % 2 ? 'topiary' : 'candy') : 'lamps';
     let side = 1;
-    for (let i = 1; i < path.length; i++) {
-      const [x0, y0] = path[i - 1], [x1, y1] = path[i], len = Math.hypot(x1 - x0, y1 - y0);
-      const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty, ny = tx;
-      for (let d = 10; d < len - 6; d += 16) {
-        // Lamps stand on the pavement between the street and the shop fronts (6 m out).
-        const px = x0 + tx * d + nx * 4.6 * side, py = y0 + ty * d + ny * 4.6 * side;
-        if (clearOfHouses(px, py, 0.3)) {
-          // The lamp's arm curls out over the street.
-          place(lamp.body, px, py, 0, Math.atan2(-ny * side, -nx * side), body);
-          place(lamp.glow, px, py, 0, Math.atan2(-ny * side, -nx * side), glow);
-          colliders.push({ x: px, y: py, r: 0.4, zMin: -1, zMax: 5 });
-          lampSpots.push([px - nx * side * 1.5, py - ny * side * 1.5]);
-        }
-        // Holly Lane has potted spiral topiaries; Fir Lane has giant candy canes.
-        const qx = x0 + tx * (d + 8) - nx * 4.8 * side, qy = y0 + ty * (d + 8) - ny * 4.8 * side;
-        if (clearOfHouses(qx, qy, 0.4)) {
-          place(sid === 'holly' ? topiary(r) : candyCane(r), qx, qy, 0, sid === 'holly' ? r() * 6 : Math.atan2(ny * side, nx * side), body);
-          colliders.push({ x: qx, y: qy, r: 0.6, zMin: -1, zMax: 3.5 });
-        }
-        side = -side;
+    for (let d = 8; d < st.len - 5; d += 17) {
+      const [x, y] = st.pts[d], [px, py] = st.pts[d - 1], tl = Math.hypot(x - px, y - py) || 1, nx = -(y - py) / tl, ny = (x - px) / tl;
+      const z = st.z[d], off = st.halfW + 0.9;
+      const lx = x + nx * off * side, ly = y + ny * off * side;
+      if (clearSpot(lx, ly, 0.3) && Math.abs(L.terrainHeight(lx, ly) - z) < 0.5) {
+        place(lamp.body, lx, ly, z, Math.atan2(-ny * side, -nx * side), body);
+        place(lamp.glow, lx, ly, z, Math.atan2(-ny * side, -nx * side), glow);
+        colliders.push({ x: lx, y: ly, r: 0.4, zMin: z - 1, zMax: z + 5 });
+        lampSpots.push([lx - nx * side * 1.5, ly - ny * side * 1.5]);
       }
+      if (theme !== 'lamps') {
+        const e = Math.min(st.len, d + 8), [qx0, qy0] = st.pts[e];
+        const qx = qx0 - nx * (off + 0.2) * side, qy = qy0 - ny * (off + 0.2) * side, qz = st.z[e];
+        if (clearSpot(qx, qy, 0.4) && Math.abs(L.terrainHeight(qx, qy) - qz) < 0.5) {
+          place(theme === 'topiary' ? topiary(r) : candyCane(r), qx, qy, qz, theme === 'topiary' ? r() * 6 : Math.atan2(ny * side, nx * side), body);
+          colliders.push({ x: qx, y: qy, r: 0.6, zMin: qz - 1, zMax: qz + 3.5 });
+        }
+      }
+      side = -side;
     }
-  }
+  });
   // Arches over Main Street, each with a hanging lantern.
   const archColors = ['#7b2d5e', '#2d6b7b'];
-  [-291, -207].forEach((ax, k) => {
+  const mst = L.streetById.main;
+  if (mst) [0.25, 0.8].forEach((frac, k) => {
+    const d = Math.floor(mst.len * frac), [ax, ay] = mst.pts[d], [px, py] = mst.pts[d - 1];
+    const tl = Math.hypot(ax - px, ay - py) || 1, tx = (ax - px) / tl, ty = (ay - py) / tl, nx = -ty, ny = tx, half = mst.halfW + 1.6;
     const pts = [];
     for (let i = 0; i <= 16; i++) {
-      const t = i / 16, a = Math.PI * t;
-      pts.push(V(ax + Math.sin(a * 3) * 0.4, -5.6 * Math.cos(a), 7.6 * Math.sin(a) + 0.2 * Math.sin(a * 5)));
+      const t = i / 16, a = Math.PI * t, w = Math.sin(a * 3) * 0.4;
+      pts.push(V(ax - nx * half * Math.cos(a) + tx * w, ay - ny * half * Math.cos(a) + ty * w, 7.6 * Math.sin(a) + 0.2 * Math.sin(a * 5)));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
     body.push(clean(tint(new THREE.TubeGeometry(curve, 48, 0.38, 8), archColors[k])));
     const snowPts = pts.map((p) => p.clone().add(new THREE.Vector3(0, 0.32, 0))).slice(3, 14);
-    glow.length; // keep glow list for the lantern below
-    const snowGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snowPts), 32, 0.26, 6);
-    body.push(clean(tint(snowGeo, '#ffffff')));
-    for (const s of [-1, 1]) colliders.push({ x: ax, y: s * 5.6, r: 0.5, zMin: -1, zMax: 8 });
+    body.push(clean(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snowPts), 32, 0.26, 6), '#ffffff')));
+    for (const s of [-1, 1]) colliders.push({ x: ax + nx * half * s, y: ay + ny * half * s, r: 0.5, zMin: -1, zMax: 8 });
     const top = curve.getPoint(0.5);
     const chain = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 4); chain.translate(top.x, top.y - 0.9, top.z);
     body.push(clean(tint(chain, '#2d2d2d')));
@@ -515,14 +464,14 @@ function buildStairs(L, colliders) {
       }
       // Railings on both edges.
       for (const side of [0, 1]) {
-        if (st.kind === 'swoop' && j === 1) continue;   // no rail across the top landing
+        if (st.kind !== 'spiral' && j === 1) continue;   // no rail across the top landing
         const s = side ? 1 : -1, nx = -Math.sin(heading) * s * (hw - 0.1), ny = Math.cos(heading) * s * (hw - 0.1);
         if (st.kind === 'spiral' && side === 0 && j > 1 && j < P.length - 2) continue;   // inner edge hugs the column
         rails[side].push(V(mx + nx, my + ny, zTread + 1.0));
         if (j % 4 === 0) { const post = new THREE.CylinderGeometry(0.04, 0.04, 1.0, 4); post.translate(mx + nx, zTread + 0.5, -(my + ny)); body.push(clean(tint(post, IRON))); }
       }
       // Swoop stairs stand on stone piers.
-      if (st.kind === 'swoop' && j % 16 === 8) {
+      if (st.kind !== 'spiral' && j % 16 === 8) {
         const ground = L.terrainHeight(mx, my);
         const h = zTread - ground;
         if (h > 0.8) { const pier = new THREE.CylinderGeometry(0.28, 0.4, h, 8); pier.translate(mx, ground + h / 2 - 0.2, -my); body.push(clean(tint(pier, '#8d8f98'))); }
@@ -551,9 +500,10 @@ function buildStairs(L, colliders) {
       colliders.push({ x: cx, y: cy, r: 0.6, zMin: st.zBot - 1, zMax: st.zTop + 4 });
     } else {
       // Lanterns at the top and bottom of a swoop stair.
-      const t = P[0], b = P.at(-1);
-      putLamp(t[0] - Math.sin(Math.atan2(t[1], t[0])) * 1.6, t[1] + Math.cos(Math.atan2(t[1], t[0])) * 1.6, t[2], Math.atan2(t[1], t[0]) + Math.PI);
-      putLamp(b[0] + Math.cos(Math.atan2(b[1], b[0])) * 2.7, b[1] + Math.sin(Math.atan2(b[1], b[0])) * 2.7, b[2], Math.atan2(b[1], b[0]));
+      // Lanterns beside the top and bottom of the flight.
+      const t = P[0], b = P.at(-1), dx = b[0] - t[0], dy = b[1] - t[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl, o = st.w / 2 + 0.9;
+      putLamp(t[0] + sx * o, t[1] + sy * o, t[2], Math.atan2(-sy, -sx));
+      putLamp(b[0] - sx * o, b[1] - sy * o, b[2], Math.atan2(sy, sx));
     }
   }
   const g = new THREE.Group();
@@ -569,46 +519,59 @@ const pick = (r, a) => a[Math.floor(r() * a.length)];
 function wallFences(L) {
   const body = [], glow = [], fairy = [];
   const IRON = '#2d2d2d';
-  const gaps = [];   // [level id, angle, half-width in metres] where the fence must stay open
-  for (const st of L.stairPaths) {
-    const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0];
-    gaps.push([st.hi, Math.atan2(top[1], top[0]), 4.5]);
-  }
-  for (const rp of L.ramps) gaps.push([rp.hi.id, rp.a1, 9]);
-  for (let i = 1; i < L.levels.length; i++) {
-    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer - 0.35;
-    const step = 2.4 / rb;
-    let prev = null, n = 0;
-    for (let a = -Math.PI; a < Math.PI; a += step) {
-      const open = lv.zAt(a) - lo.zAt(a) < 1.4 || gaps.some(([id, ga, hw]) => id === lv.id && angDist(a, ga) < hw / rb);
-      if (open) { prev = null; continue; }
-      const z = lv.zAt(a), x = rb * Math.cos(a), y = rb * Math.sin(a);
-      const post = new THREE.CylinderGeometry(0.06, 0.08, 1.0, 5); post.translate(x, z + 0.5, -y);
-      body.push(clean(tint(post, IRON)));
-      if (prev) {
-        body.push(sweep([V(prev[0], prev[1], prev[2] + 1.02), V(x, y, z + 1.02)], 0.07, '#ffffff', { radial: 5, tubular: 1 }));
-        for (const h of [0.45, 0.95]) {
-          const rail = sweep([V(prev[0], prev[1], prev[2] + h), V(x, y, z + h)], 0.035, IRON, { radial: 4, tubular: 1 });
-          body.push(rail);
+  const lots = L.lots ?? [];
+  // Walk each side of each street, 2.4 m at a time, at the edge of its shelf (or of the
+  // street itself where buildings don't line it). Fence wherever the ground beyond drops away.
+  for (const st of [...L.streets, ...L.plazas.map((p) => ({ plaza: p }))]) {
+    const runs = [];
+    if (st.plaza) {
+      const p = st.plaza, n = Math.ceil((2 * Math.PI * (p.r + 0.6)) / 2.4), run = [];
+      for (let k = 0; k <= n; k++) { const a = (k / n) * Math.PI * 2; run.push([p.x + (p.r + 0.6) * Math.cos(a), p.y + (p.r + 0.6) * Math.sin(a), p.z, Math.cos(a), Math.sin(a)]); }
+      runs.push(run);
+    } else for (const side of [-1, 1]) {
+      const run = [];
+      for (let d = 1; d < st.len; d += 2.4) {
+        const i = Math.round(d), [x, y] = st.pts[i], [px, py] = st.pts[Math.max(0, i - 1)], tl = Math.hypot(x - px, y - py) || 1;
+        const nx = (-(y - py) / tl) * side, ny = ((x - px) / tl) * side;
+        run.push([x + nx * (st.halfW + 0.5), y + ny * (st.halfW + 0.5), st.z[i], nx, ny]);
+      }
+      runs.push(run);
+    }
+    for (const run of runs) {
+      let prev = null, n = 0;
+      for (const [x, y, z, nx, ny] of run) {
+        const drop = z - L.terrainHeight(x + nx * 2.2, y + ny * 2.2);
+        const open = drop < 1.6 || lots.some((l) => Math.abs(l.x - x) < 9 && Math.abs(l.y - y) < 9 && inLot(l, x + nx, y + ny, 0.6)) ||
+          L.nearStair(x, y, 2.2) || L.onBridge(x, y) || L.inRiver(x + nx * 2, y + ny * 2) ||
+          (!st.plaza && L.plazaAt(x, y, 0.5)) || (() => { const ns = L.nearestStreet(x + nx * 1.2, y + ny * 1.2, 8); return ns && ns.s !== st && ns.d < ns.s.halfW + 0.5; })() ||
+          Math.abs(L.terrainHeight(x, y) - z) > 0.5;
+        if (open) { prev = null; continue; }
+        const post = new THREE.CylinderGeometry(0.06, 0.08, 1.0, 5); post.translate(x, z + 0.5, -y);
+        body.push(clean(tint(post, IRON)));
+        FENCE_TOPS.push([x, y, z]);
+        if (prev) {
+          body.push(sweep([V(prev[0], prev[1], prev[2] + 1.02), V(x, y, z + 1.02)], 0.07, '#ffffff', { radial: 5, tubular: 1 }));
+          for (const h of [0.45, 0.95]) body.push(sweep([V(prev[0], prev[1], prev[2] + h), V(x, y, z + h)], 0.035, IRON, { radial: 4, tubular: 1 }));
+          // Coloured fairy lights along the top rail, so the hill twinkles from afar at night.
+          for (let q = 1; q <= 2; q++) { const u = q / 3; fairy.push([prev[0] + (x - prev[0]) * u, prev[1] + (y - prev[1]) * u, prev[2] + (z - prev[2]) * u + 0.98]); }
         }
+        if (n++ % 5 === 0) {
+          const lan = new THREE.SphereGeometry(0.17, 8, 6); lan.scale(1, 1.3, 1); lan.translate(x, z + 1.22, -y);
+          glow.push(clean(tint(lan, '#ffd27a')));
+          const cap = new THREE.ConeGeometry(0.2, 0.22, 6); cap.translate(x, z + 1.5, -y);
+          body.push(clean(tint(cap, IRON)));
+        }
+        prev = [x, y, z];
       }
-      // Coloured fairy lights along the top rail, so the hill twinkles from afar at night.
-      if (prev) for (let q = 1; q <= 2; q++) { const u = q / 3; fairy.push([prev[0] + (x - prev[0]) * u, prev[1] + (y - prev[1]) * u, prev[2] + (z - prev[2]) * u + 0.98]); }
-      if (n++ % 5 === 0) {
-        const lan = new THREE.SphereGeometry(0.17, 8, 6); lan.scale(1, 1.3, 1); lan.translate(x, z + 1.22, -y);
-        glow.push(clean(tint(lan, '#ffd27a')));
-        const cap = new THREE.ConeGeometry(0.2, 0.22, 6); cap.translate(x, z + 1.5, -y);
-        body.push(clean(tint(cap, IRON)));
-      }
-      prev = [x, y, z];
     }
   }
   const g = new THREE.Group();
   if (body.length) g.add(new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 })));
   if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
-  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshBasicMaterial(), fairy.length);
+  const bulbs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09), new THREE.MeshBasicMaterial(), Math.max(1, fairy.length));
   const BULB = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'], mm = new THREE.Matrix4();
   fairy.forEach(([x, y, z], i) => { bulbs.setMatrixAt(i, mm.makeTranslation(x, z, -y)); bulbs.setColorAt(i, new THREE.Color(BULB[i % 6])); });
+  bulbs.count = fairy.length;
   g.add(bulbs);
   return g;
 }
@@ -670,7 +633,8 @@ function reindeerField(L, colliders, animated) {
 }
 
 // Props that make places feel lived in: the summit balcony and plaza furniture, the Town
-// Square's stalls and light strings, and a snowman and signpost at each terrace meeting point.
+// Square's stalls and light strings, benches and snowmen in the squares and courts, and
+// signposts at the ends of stairs.
 function signTexture(text) {
   return canvasTexture(512, 160, (c, w, h) => {
     c.fillStyle = '#6b4426'; c.fillRect(0, 0, w, h);
@@ -748,7 +712,7 @@ function townProps(L, colliders, animated) {
   { const [lx, ly] = at(B.r1 - 0.25, 0); const lan = new THREE.SphereGeometry(0.25, 8, 6); lan.scale(1, 1.3, 1); lan.translate(lx, B.z + 1.5, -ly); glow.push(clean(tint(lan, '#ffd27a'))); LAMP_POOLS.push(at(B.r1 - 2, 0)); }
 
   // --- Summit plaza: benches facing out, a snowman, and a little decorated fir.
-  const sz = L.levelById.summit.z;
+  const sz = L.summit.z;
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + 0.55, rr = 20;
     put(bench(), rr * Math.cos(a), rr * Math.sin(a), sz, a + Math.PI);
@@ -784,16 +748,37 @@ function townProps(L, colliders, animated) {
     for (let q = 1; q < 22; q++) { const p = curve.getPoint(q / 22); const b = new THREE.OctahedronGeometry(0.13); b.translate(p.x, p.y - 0.12, p.z); glow.push(clean(tint(b, BULB[(q + k) % 6]))); }
   }
 
-  // --- Meeting points: a snowman and a signpost pointing up to the next terrace.
-  const names = Object.fromEntries(L.town.streets.map((st) => [st.id, st.name]));
-  for (const m of L.merges) {
-    const lo = m.lo, rr = lo.R + 7.5;
-    for (const [da, what] of [[-1, 'sign'], [1, 'snowman']]) {
-      const a = m.a + (da * 9) / rr, x = rr * Math.cos(a), y = rr * Math.sin(a), z = lo.zAt(a);
-      if (what === 'snowman') { put(snowman(r), x, y, z, a + Math.PI); colliders.push({ x, y, r: 0.8, zMin: z - 1, zMax: z + 3.5 }); continue; }
+  // --- Signposts at the ends of every stair, pointing where it leads.
+  for (const st of L.stairPaths) {
+    const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0], bot = st.kind === 'spiral' ? st.pts[0] : st.pts.at(-1);
+    const dx = bot[0] - top[0], dy = bot[1] - top[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl;
+    for (const [p, text, dir] of [[bot, `↑ ${st.hiName ?? 'Up'}`, -1], [top, `↓ ${st.loName ?? 'Down'}`, 1]]) {
+      const x = p[0] + sx * (st.w / 2 + 2.2) * dir, y = p[1] + sy * (st.w / 2 + 2.2) * dir, z = L.terrainHeight(x, y);
+      if (Math.abs(z - p[2]) > 0.8 || L.nearStair(x, y, 0.6)) continue;
       const post = new THREE.CylinderGeometry(0.09, 0.11, 3.2, 6); post.translate(x, z + 1.6, -y); body.push(clean(tint(post, '#5b3d27')));
       colliders.push({ x, y, r: 0.3, zMin: z - 1, zMax: z + 3 });
-      signs.push({ text: `↑ ${names[m.hi.id] ?? 'Summit'}`, x, y, z: z + 2.5, face: m.a + (da * Math.PI) / 2 });
+      signs.push({ text, x, y, z: z + 2.5, face: Math.atan2(dy, dx) * 0 + Math.atan2(-(dx), -(dy)) });
+    }
+  }
+  // --- Squares and courts: benches round the edge, a snowman, and in courts a little lit fir.
+  for (const pz of L.plazas) {
+    if (pz.kind === 'townsquare' || pz.kind === 'summit') continue;
+    const nb = pz.kind === 'court' ? 3 : 5;
+    for (let k = 0; k < nb; k++) {
+      const a = (k / nb) * Math.PI * 2 + 0.4, rr = pz.r - 1.8, x = pz.x + rr * Math.cos(a), y = pz.y + rr * Math.sin(a);
+      if (L.nearestStreet(x, y, 6)?.d < 4.6) continue;
+      put(bench(), x, y, pz.z, a + Math.PI);
+      colliders.push({ x, y, r: 1.0, zMin: pz.z - 1, zMax: pz.z + 1.2 });
+    }
+    const sa = 2.2, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);
+    if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
+    if (pz.kind === 'court' || pz.kind === 'square') {
+      const fir = [];
+      [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 8); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(clean(tint(c, '#2f7d46'))); });
+      put(fir, pz.x, pz.y, pz.z, 0);
+      const k2 = pz.kind === 'square' ? 1.6 : 1;
+      for (let q = 0; q < 16; q++) { const t = r(), h = (0.5 + t * 2.6) * k2, rad = (1.3 * (1 - t * 0.75) + 0.05) * k2, a = r() * 6.28; const bb = new THREE.OctahedronGeometry(0.09 * k2); bb.translate(pz.x + Math.cos(a) * rad, pz.z + h, -(pz.y + Math.sin(a) * rad)); glow.push(clean(tint(bb, BULB[q % 6]))); }
+      colliders.push({ x: pz.x, y: pz.y, r: 1.3 * k2, zMin: pz.z - 1, zMax: pz.z + 5 });
     }
   }
   const g = new THREE.Group();
@@ -811,7 +796,7 @@ function townProps(L, colliders, animated) {
 // Contact darkening for snow: a top-down map of the town where snow meets buildings, walls,
 // posts and props, softened with blur. Snow shaders sample it by world position.
 function bakeSnowAO(L, colliders) {
-  const X0 = -500, X1 = 260, Y0 = -300, Y1 = 300;          // world x and y (north)
+  const X0 = -640, X1 = 260, Y0 = -340, Y1 = 340;          // world x and y (north)
   const W = 1536, H = Math.round((W * (Y1 - Y0)) / (X1 - X0)), sc = W / (X1 - X0);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -819,13 +804,6 @@ function bakeSnowAO(L, colliders) {
   // Canvas row 0 is three.js z = z0 = -Y1 (the north edge), so world y maps to row (Y1 - y).
   const px = (x, y) => [(x - X0) * sc, (Y1 - y) * sc];
   g.globalCompositeOperation = 'multiply';
-  // Walls: darker snow along the foot of every retaining wall (on the lower terrace).
-  for (let i = 1; i < L.levels.length; i++) {
-    const rb = L.levels[i].outer, [cx, cy] = px(0, 0);
-    const grad = g.createRadialGradient(cx, cy, rb * sc, cx, cy, (rb + 4) * sc);
-    grad.addColorStop(0, 'rgb(120,120,120)'); grad.addColorStop(1, 'rgb(255,255,255)');
-    g.fillStyle = grad; g.beginPath(); g.arc(cx, cy, (rb + 4) * sc, 0, Math.PI * 2); g.arc(cx, cy, rb * sc, 0, Math.PI * 2, true); g.fill();
-  }
   // Buildings and props: blurred shadows of their footprints (drawn off-canvas, shadow only).
   const OFF = 100000;
   g.shadowOffsetX = OFF; g.shadowColor = 'rgba(0,0,0,0.42)'; g.shadowBlur = 4.5 * sc;
@@ -869,46 +847,24 @@ function driftsAndBanks(L) {
   const nearDoor = (x, y) => doors.some(([dx, dy]) => Math.abs(dx - x) < 2.4 && Math.abs(dy - y) < 2.4 && Math.hypot(dx - x, dy - y) < 2.2);
   const blockedAt = (x, y) => L.nearStair(x, y, 2.5) || nearDoor(x, y);
 
-  // Wall-foot drifts on the lower terrace.
-  for (let i = 1; i < L.levels.length; i++) {
-    const lv = L.levels[i], lo = L.levels[i - 1], rb = lv.outer, rows = [];
-    const steps = Math.ceil((2 * Math.PI * rb) / 0.8);
-    for (let k = 0; k <= steps; k++) {
-      const a = (k / steps) * Math.PI * 2 - Math.PI, ca = Math.cos(a), sa = Math.sin(a);
-      const gap = lv.zAt(a) - lo.zAt(a), zl = lo.zAt(a);
-      let h = Math.min(1.1, gap / 3) * (0.55 + 0.6 * noise(k * 0.11 + i * 9));
-      if (L.ramps.some((rp) => rp.lo.id === lo.id && L.angleIn(a, Math.min(rp.a0, rp.a1) - 0.05, Math.max(rp.a0, rp.a1) + 0.05))) h = 0;
-      if (blockedAt((rb + 1) * ca, (rb + 1) * sa)) h = 0;
-      rows.push([[rb + 0.4, h * 1.0], [rb + 1.2, h * 0.8], [rb + 2.2, h * 0.4], [rb + 3.4, 0]].map(([r, hh]) => [r * ca, r * sa, zl + hh - 0.06]));
-    }
-    ridge(rows);
-  }
   // Street banks: both edges of each street.
   const bankAlong = (pts) => {   // pts: [x, y, z, nx, ny] along a street edge (n points outward)
     const rows = pts.map(([x, y, z, nx, ny], k) => {
       let h = 0.32 * (0.6 + 0.7 * noise(k * 0.23 + x * 0.01));
-      if (blockedAt(x, y) || L.inRiver(x, y)) h = 0;
+      if (blockedAt(x, y) || L.inRiver(x, y) || L.plazaAt(x, y, 0.5) || L.slopeAt(x, y) > 0.8) h = 0;
       return [[-0.9, 0], [-0.35, h * 0.8], [0.15, h], [0.8, 0]].map(([o, hh]) => [x + nx * o, y + ny * o, z + hh - 0.05]);
     });
     ridge(rows);
   };
-  for (const st of L.town.streets.filter((s) => s.path)) {
+  for (const st of L.streets) {
     for (const side of [-1, 1]) {
       const pts = [];
-      for (let i = 1; i < st.path.length; i++) {
-        const [x0, y0] = st.path[i - 1], [x1, y1] = st.path[i], len = Math.hypot(x1 - x0, y1 - y0);
-        const tx = (x1 - x0) / len, ty = (y1 - y0) / len, nx = -ty * side, ny = tx * side;
-        for (let d = 0; d < len; d += 1) { const x = x0 + tx * d + nx * 4.7, y = y0 + ty * d + ny * 4.7; pts.push([x, y, Math.max(0, L.landHeight(x, y)), nx, ny]); }
+      for (let i = 1; i <= st.len; i++) {
+        const [x0, y0] = st.pts[i - 1], [x1, y1] = st.pts[i], tl = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / tl) * side, ny = ((x1 - x0) / tl) * side;
+        const x = x1 + nx * (st.halfW + 1.0), y = y1 + ny * (st.halfW + 1.0);
+        pts.push([x, y, L.terrainHeight(x, y), nx, ny]);
       }
-      bankAlong(pts);
-    }
-  }
-  for (const lv of L.levels) {
-    if (lv.id === 'summit') continue;
-    for (const side of [-1, 1]) {
-      const r = lv.R + side * 4.4, steps = Math.ceil((2 * Math.PI * r) / 1), pts = [];
-      for (let k = 0; k <= steps; k++) { const a = (k / steps) * Math.PI * 2 - Math.PI; pts.push([r * Math.cos(a), r * Math.sin(a), lv.zAt(a), Math.cos(a) * side, Math.sin(a) * side]); }
-      bankAlong(pts);
+      if (pts.length > 1) bankAlong(pts);
     }
   }
   const m = new THREE.Mesh(mergeGeometries(strips), SNOW);
@@ -1003,8 +959,8 @@ function forest(L, rand, count) {
     const x = Math.cos(a) * r, y = Math.sin(a) * r;
     if (rand() < Math.max(0, (r - 700) / 1400) * 0.6) continue;   // thinner toward the horizon
     if (clearing(x, y)) continue;
-    if (x < -140 && x > -480 && Math.abs(y) < 250) continue;      // Lower Town
-    if (y > 205 && y < 270 && x > -60 && x < 200) continue;       // Oak Street
+    if (Math.hypot(x, y) < L.hillRadius + 4) continue;              // the hill
+    if (L.nearestStreet(x, y, 22) || L.plazaAt(x, y, 12)) continue;  // the town
     if (L.riverDist(x, y) < L.river.half + 18) continue;
     if (Math.hypot(x - rf[0], y - rf[1]) < 45) continue;
     if (Math.hypot(x - L.cave.pos[0], y - L.cave.pos[1]) < 120) continue;
@@ -1014,13 +970,27 @@ function forest(L, rand, count) {
     if (r < 700) TREE_SPOTS.push([x, -y, L.landHeight(x, y), keep[k].at(-1)[2]]);
     n++;
   }
+  // Clumps of firs on the hillside, wherever the slope is left natural between the houses.
+  const hillLots = L.lots.filter((l) => l.z > 2);
+  const clump = (x, y) => Math.sin(x * 0.07 + 2.1) * Math.sin(y * 0.06 - 0.4) + 0.5 * Math.sin((x + y) * 0.13) > 0.15;
+  for (let i = 0, tries = Math.round(count * 0.9); i < tries; i++) {
+    const a = rand() * Math.PI * 2, r = 30 + Math.sqrt(rand()) * (L.hillRadius - 26);
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (!clump(x, y) || L.slopeAt(x, y) > 1.3 || L.cutAt(x, y) > 0.8) continue;
+    const ns = L.nearestStreet(x, y, 12);
+    if ((ns && ns.d < ns.s.halfW + 3.5) || L.plazaAt(x, y, 4) || L.nearStair(x, y, 3) || L.inRiver(x, y)) continue;
+    if (hillLots.some((l) => Math.abs(l.x - x) < 12 && Math.abs(l.y - y) < 12 && inLot(l, x, y, 2.2))) continue;
+    const k = rand() < 0.55 ? 1 : rand() < 0.5 ? 0 : 2, sc = 0.45 + rand() * 0.55;
+    keep[k].push([x, y, sc, L.terrainHeight(x, y)]);
+    TREE_SPOTS.push([x, -y, L.terrainHeight(x, y), sc]);
+  }
   const g = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   keep.forEach((list, k) => {
     const mesh = new THREE.InstancedMesh(kinds[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), list.length);
-    list.forEach(([x, y, s], i) => {
+    list.forEach(([x, y, s, zg], i) => {
       e.set((rand() - 0.5) * 0.08, rand() * 6.28, (rand() - 0.5) * 0.08); q.setFromEuler(e);
-      m.compose(V(x, y, L.landHeight(x, y) - 0.2), q, new THREE.Vector3(s * (0.9 + rand() * 0.2), s * (0.85 + rand() * 0.6), s * (0.9 + rand() * 0.2)));
+      m.compose(V(x, y, (zg ?? L.landHeight(x, y)) - 0.2), q, new THREE.Vector3(s * (0.9 + rand() * 0.2), s * (0.85 + rand() * 0.6), s * (0.9 + rand() * 0.2)));
       mesh.setMatrixAt(i, m);
       const sh = 0.88 + rand() * 0.2; mesh.setColorAt(i, new THREE.Color(sh, sh * (0.97 + rand() * 0.06), sh));
     });

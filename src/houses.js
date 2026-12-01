@@ -112,7 +112,7 @@ function dithered(base) {
   return m;
 }
 
-// Lot buildings (on row streets and terraces) are drawn as instances of a library of
+// Lot buildings (along streets, round squares and stepping up the hill) are drawn as instances of a library of
 // prototypes: distinct designs from the building-block kit, in a range of lot sizes. Each lot
 // uses the closest-sized prototype, stretched a little to fit and given a slight colour shift.
 // Hundreds of buildings then cost about as much memory as the prototypes themselves.

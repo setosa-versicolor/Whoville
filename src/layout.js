@@ -1,311 +1,596 @@
-// Pure layout logic: turns layout/town.json into terrain rules and house placements.
-// No three.js here, so it can run under Node for tests (tools/check_layout.mjs).
+// Pure layout logic: turns layout/town.json into a town plan, terrain and building lots.
+// No three.js here, so it runs under Node too (tools/check_layout.mjs, tools/render_plan.mjs).
 //
-// World convention (same as the spec): x = east, y = north, z = up, meters.
-// The renderer maps this to three.js as (x, z, -y).
+// World convention: x = east, y = north, z = up, metres. The renderer maps to three.js (x, z, -y).
+//
+// THE PLAN
+// Whoville grows up a steep, irregular hill. Its streets don't ring the hill like layers of a
+// cake; they wind up it:
+//   - Corkscrew Way spirals twice round the hill from the Hill Gate to the summit plaza
+//   - the Zig-Zag switchbacks up the north face from the bridge, crossing Corkscrew Way at squares
+//   - lanes branch off along the contours and end in little courts
+//   - long stairs climb (straight or slanting) between the loops; spiral stair towers drop from
+//     ledge lanes; squares and courts are ringed by buildings facing in
+//   - Hem Lane skirts the river side of the hill from the Hill Gate to the bridge
+// Streets set their own grade-limited levels and cut narrow ledges into the hillside: a deep
+// shelf on the uphill side in places (a row at street level), a verge downhill. Behind the front
+// rows more houses step up and down the natural slope on tall stone foundations, and fir clumps
+// fill what's left, so the hill reads as a town grown over it rather than a stack of terraces.
+// Below the hill, Main Street meanders west to the Town Square, from which crooked streets wander
+// out into the countryside, the houses thinning as they go.
 
 const DEG = Math.PI / 180;
+export const SUMMIT_Z = 68;
+const HILL_R0 = 34, HILL_R1 = 176;
 
 export function buildLayout(town) {
-  const streets = Object.fromEntries(town.streets.map((s) => [s.id, s]));
   const landmarks = Object.fromEntries(town.landmarks.map((l) => [l.id, l]));
-  const half = town.terraces?.band_half_width ?? 20;
-
-  // Terrace levels, outermost first. Each owns a band of radii [inner, outer).
-  const levels = town.streets
-    .filter((s) => s.type === 'terrace')
-    .sort((a, b) => b.radius - a.radius)
-    .map((s) => ({ id: s.id, R: s.radius, z: s.z, inner: s.radius - half, outer: s.radius + half, houses: s.houses }));
-  const summit = streets.summit;
-  levels.push({ id: 'summit', R: summit.radius, z: summit.z, inner: 0, outer: levels.at(-1).inner, houses: summit.houses });
-  const levelById = Object.fromEntries(levels.map((l) => [l.id, l]));
-  const hillRadius = levels[0].outer;
-
-  // Zig-zag legs run along the outer face of the wall between two levels.
-  const ramps = streets.ramp.legs.map((leg) => {
-    const lo = levelById[leg.from], hi = levelById[leg.to];
-    return { r: lo.inner + 3, width: 6, a0: leg.from_deg * DEG, a1: leg.to_deg * DEG, z0: lo.z, z1: hi.z, lo, hi };
-  });
-
-  // ---------- terrace shape ----------
-  // Each terrace rises and falls as it goes round the hill. At one bearing per pair of
-  // neighbouring terraces the lower street climbs and the upper one dips until they meet,
-  // so you can walk straight up (a "merge"). The north face stays flat for the Zig-Zag.
-  const shape = town.terrace_shape ?? {};
-  const UND = shape.undulation_m ?? 3;
-  const [n0, n1] = (shape.flat_sector_deg ?? [40, 140]).map((d) => d * DEG);
-  const FADE = 15 * DEG;
-  const northFactor = (a) => {
-    a = norm(a);
-    const d = a < n0 ? n0 - a : a > n1 ? a - n1 : 0;
-    const dd = Math.min(d, a < n0 ? a + 2 * Math.PI - n1 : Infinity);
-    if (a >= n0 && a <= n1) return 0;
-    const t = Math.min(1, Math.min(d, dd) / FADE);
-    return t * t * (3 - 2 * t);
-  };
-  const merges = (shape.merges ?? []).map((m) => {
-    const lo = levelById[m.between[0]], hi = levelById[m.between[1]], rb = lo.inner, gap = hi.z - lo.z;
-    const dLo = lo.id === 'base' ? 0 : gap / 2;
-    return { lo, hi, a: m.bearing_deg * DEG, w: Math.min(0.75, (m.half_arc_m ?? 70) / rb), dLo, dHi: gap - dLo };
-  });
-  const bumpAt = (m, a) => { const d = angDist(a, m.a); return d >= m.w ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / m.w)); };
-  const phaseRnd = seeded('terraces');
-  for (const lv of levels) {
-    const wavy = lv.id !== 'base' && lv.id !== 'summit';
-    const p1 = phaseRnd() * 6.28, p2 = phaseRnd() * 6.28;
-    lv.zAt = (a) => {
-      let z = lv.z, keep = northFactor(a);
-      for (const m of merges) {
-        const b = m.lo === lv || m.hi === lv ? bumpAt(m, a) : 0;
-        if (!b) continue;
-        if (m.lo === lv) z += m.dLo * b; else z -= m.dHi * b;
-        keep *= 1 - b;
-      }
-      if (wavy) z += UND * (0.6 * Math.sin(2 * a + p1) + 0.4 * Math.sin(3 * a + p2)) * keep;
-      return z;
-    };
-    lv.mergeAt = (a) => Math.max(0, ...merges.filter((m) => m.lo === lv || m.hi === lv).map((m) => bumpAt(m, a)));
-  }
-
   const river = landmarks.river;
   const riverSpec = { r: river.radius, half: river.width / 2, a0: river.from_deg * DEG, a1: river.to_deg * DEG };
   const bridge = landmarks.bridge;
   const bridgeSpec = { x: bridge.pos[0], half: 4.5, y0: riverSpec.r - riverSpec.half - 6, y1: riverSpec.r + riverSpec.half + 6 };
+  const square = landmarks.square, overlook = landmarks.overlook, cave = landmarks.crumpit_cave;
+  const L = { town, landmarks, river: riverSpec, bridge: bridgeSpec, square, overlook, cave, summit: { x: 0, y: 0, z: SUMMIT_Z, r: HILL_R0 + 2 } };
+  L.hillRadius = HILL_R1;
 
-  const square = landmarks.square;
-  const overlook = landmarks.overlook;
-  const cave = landmarks.crumpit_cave;
-
-  const L = {
-    town, streets, landmarks, levels, levelById, hillRadius, ramps, merges, northFactor,
-    river: riverSpec, bridge: bridgeSpec, square, overlook, cave,
-  };
-
-  // ---------- terrain ----------
+  // ---------- river, bridge, land ----------
   L.angleIn = (a, a0, a1) => {
     const lo = Math.min(a0, a1), hi = Math.max(a0, a1);
     a = norm(a);
     for (const k of [-1, 0, 1]) { const b = a + k * 2 * Math.PI; if (b >= lo - 1e-6 && b <= hi + 1e-6) return true; }
     return false;
   };
-
   // Distance from the river's centre line; the ends are rounded, like little frozen ponds.
   L.riverDist = (x, y) => {
     let a = Math.atan2(y, x);
-    const lo = riverSpec.a0, hi = riverSpec.a1;
-    if (!L.angleIn(a, lo, hi)) a = angDist(a, lo) < angDist(a, hi) ? lo : hi;
+    if (!L.angleIn(a, riverSpec.a0, riverSpec.a1)) a = angDist(a, riverSpec.a0) < angDist(a, riverSpec.a1) ? riverSpec.a0 : riverSpec.a1;
     return Math.hypot(x - riverSpec.r * Math.cos(a), y - riverSpec.r * Math.sin(a));
   };
   L.inRiver = (x, y) => L.riverDist(x, y) < riverSpec.half;
-  // The river is frozen: its ice is walkable (and slippery) at ICE_Z.
-  L.ICE_Z = -0.7;
+  L.ICE_Z = -0.7;                       // the river is frozen: walkable, slippery ice
+  L.onBridge = (x, y) => Math.abs(x - bridgeSpec.x) < bridgeSpec.half && y > bridgeSpec.y0 && y < bridgeSpec.y1;
   L.onIce = (x, y) => L.inRiver(x, y) && !L.onBridge(x, y);
-  // Smooth banks: 0 on dry land, sloping down to -2.5 m at the water's edge.
-  // The banks slope down to meet the ice flush at the river's edge (riverbed under the ice).
+  // Banks slope down to meet the ice flush at the river's edge (riverbed under the ice).
   L.bankZ = (d) => {
     if (d < riverSpec.half) return -2.5;
     const t = Math.max(0, Math.min(1, (riverSpec.half + 5 - d) / 5));
     return -0.7 * t * t * (3 - 2 * t);
   };
-  L.onBridge = (x, y) => Math.abs(x - bridgeSpec.x) < bridgeSpec.half && y > bridgeSpec.y0 && y < bridgeSpec.y1;
-
-  // Smooth land outside the hill: the Overlook mound and Mount Crumpit.
+  // Land outside the hill: the Overlook mound, Mount Crumpit, and the river.
   L.landHeight = (x, y) => {
     let h = 0;
-    const d1 = Math.hypot(x - overlook.pos[0], y - overlook.pos[1]);
-    h += overlook.pos[2] * bump(d1 / 160);
-    const d2 = Math.hypot(x - cave.pos[0], y - cave.pos[1]);
-    h += cave.pos[2] * Math.pow(Math.max(0, 1 - d2 / 900), 1.6);
-    // Riverbed and its banks (it runs under the bridge too).
+    h += overlook.pos[2] * bump(Math.hypot(x - overlook.pos[0], y - overlook.pos[1]) / 160);
+    h += cave.pos[2] * Math.pow(Math.max(0, 1 - Math.hypot(x - cave.pos[0], y - cave.pos[1]) / 900), 1.6);
     const rd = L.riverDist(x, y);
     if (rd < riverSpec.half + 5) h = Math.min(h, L.bankZ(rd));
     return h;
   };
 
-  // Ground of the terraced hill (flat steps).
-  L.levelAt = (r) => {
-    for (const lv of levels) if (r >= lv.inner && r < lv.outer) return lv;
-    return null;
-  };
-  L.terrainHeight = (x, y) => {
-    const r = Math.hypot(x, y);
-    const lv = L.levelAt(r);
-    if (lv) return lv.zAt(Math.atan2(y, x));
-    return L.landHeight(x, y);
-  };
-
-  // Walkable surfaces at a point: terrain, plus any ramp or stair deck.
-  L.surfaces = (x, y) => {
-    const out = [L.terrainHeight(x, y)];
+  // ---------- the hill ----------
+  // An irregular dome: a rounded summit, steep flanks and a gentle foot, a footprint that bulges
+  // and dents, and a few lumps. Plazas flatten "benches" into it (added below).
+  const hillRaw = (x, y) => {
     const r = Math.hypot(x, y), a = Math.atan2(y, x);
-    for (const rp of ramps) {
-      if (Math.abs(r - rp.r) < rp.width / 2 && L.angleIn(a, rp.a0, rp.a1)) {
-        const t = (norm(a) - norm(rp.a0)) / (norm(rp.a1) - norm(rp.a0));
-        out.push(rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
-      }
+    const re = r * (1 + 0.07 * Math.sin(2 * a + 0.7) + 0.04 * Math.sin(5 * a + 2.1));
+    const u = clamp((re - HILL_R0) / (HILL_R1 - HILL_R0), 0, 1);
+    const g = 0.74 * (1 - u) + 0.26 * 0.5 * (1 + Math.cos(Math.PI * u));
+    return SUMMIT_Z * g + 2.2 * Math.sin(a * 3 + r * 0.05) * u * (1 - u) * 4;
+  };
+  const benches = [];
+  const hillBase = (x, y) => {
+    let z = hillRaw(x, y);
+    for (const b of benches) {
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d < b.r + b.fall) z += (b.z - z) * (1 - smooth(b.r + 1, b.r + b.fall, d));
     }
-    stairHeights(x, y, (z) => out.push(z));
-    if (L.onBalcony(x, y)) out.push(balc.z);
-    if (L.onIce(x, y)) out.push(L.ICE_Z);
-    if (L.onBridge(x, y)) out.push(0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
+    return z;
+  };
+  // The natural ground everywhere (hill + land).
+  L.baseHeight = (x, y) => (Math.hypot(x, y) < HILL_R1 + 8 ? Math.max(hillBase(x, y), 0) : 0) + L.landHeight(x, y);
+
+  // ---------- the street network ----------
+  const rnd = seeded('whoville-plan');
+  const streets = [], plazas = [], stairs = [];
+  const NAMES = ['Gumdrop Lane', 'Wobble Way', 'Tinsel Turn', 'Pickle Path', 'Snickerdoodle Lane', 'Hush Lane', 'Twiddle Row', 'Bauble Bend',
+    'Crumpet Close', 'Jingle Steps', 'Mitten Mews', 'Noodle Nook', 'Flummox Lane', 'Puddle Row', 'Whistle Walk', 'Bramble Bend', 'Toffee Turn',
+    'Muddle Mews', 'Gizmo Lane', 'Tumble Row', 'Frosty Fork', 'Plum Pudding Lane', 'Candlewick Close', 'Hoot Lane', 'Sprocket Street'];
+  let nameI = 0;
+  const nextName = () => NAMES[nameI++ % NAMES.length];
+  const courtName = (n) => n.replace(/ (Lane|Way|Turn|Path|Row|Bend|Steps|Mews|Walk|Fork|Street|Close|Nook)$/, '') + ' Court';
+  const addStreet = (s) => { s.id ??= `s${streets.length}`; s.width ??= 7; s.platform ??= 12; streets.push(s); return s; };
+
+  // Corkscrew Way: two-and-a-bit turns, counter-clockwise, from the Hill Gate to the summit.
+  const T = 2.15, a0 = Math.PI + 0.04;
+  // It wanders in and out as it goes (bulging round knolls, ducking into hollows), so from
+  // above it reads as a road finding its way up, not a ring.
+  const spiralAt = (t) => {
+    const th = a0 + 2 * Math.PI * T * t, r0 = HILL_R1 - 4 - (HILL_R1 - 4 - (HILL_R0 + 2)) * t;
+    const w = (9 * Math.sin(th * 2.3 + 1.1) + 4.5 * Math.sin(th * 5.2 + 0.4)) * smooth(0, 0.06, t) * (1 - smooth(0.85, 1, t));
+    const r = r0 + w;
+    return [r * Math.cos(th), r * Math.sin(th), th, r];
+  };
+  const spiralPts = [];
+  for (let t = 0; t <= 1.0001; t += 0.0012) { const [x, y] = spiralAt(t); spiralPts.push([x, y]); }
+  const corkscrew = addStreet({ id: 'corkscrew', name: 'Corkscrew Way', kind: 'avenue', pts: spiralPts, width: 7.5 });
+  // Radii of every loop of the spiral at a given bearing (outermost first).
+  const spiralRadiiAt = (b) => {
+    const out = [], base = ((b - a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
+    for (let k = 0; k < 4; k++) { const t = (base + 2 * Math.PI * k) / (2 * Math.PI * T); if (t <= 1) out.push(spiralAt(t)[3]); }
     return out;
   };
 
-  // ---------- whimsical staircases ----------
-  // Where neighbouring terraces don't meet, stairs link them: "swoop" stairs that curl off the
-  // upper edge and wind down along the wall face, and spiral stair towers with a bridge back
-  // to the upper street. Each stair is a 3D centreline path with a width; a spiral overlaps
-  // itself in plan, so a point can be on several steps at different heights.
-  const stairPaths = [];
-  const stairRnd = seeded('stairs');
-  const nearMerge = (lo, hi, a) => merges.some((m) => (m.lo === lo || m.hi === lo || m.lo === hi || m.hi === hi) && bumpAt(m, a) > 0);
-  for (let i = 0; i < levels.length - 1; i++) {
-    const lo = levels[i], hi = levels[i + 1], rb = lo.inner;
-    const ok = (a) => hi.zAt(a) - lo.zAt(a) > 5 && northFactor(a) >= 1 && !nearMerge(lo, hi, a);
-    const valid = [];
-    for (let d = -180; d < 180; d += 1) if (ok(d * DEG)) valid.push(d * DEG);
-    const count = shape.stairs_per_pair ?? 3;
-    // Stairs must keep clear of each other (at similar heights).
-    const clash = (pts) => stairPaths.some((st) => st.pts.some((q) => pts.some((p) => Math.abs(p[2] - q[2]) < 5 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 6)));
-    pickEven(valid, Math.min(count, valid.length)).forEach((a, k) => {
-      const spiral = hi.id === 'summit' || (i + k) % 2 === 1;
-      if (spiral) { const st = spiralStair(lo, hi, rb, a, stairRnd); if (!clash(st.pts)) stairPaths.push(st); return; }
-      for (const dir of [1, -1]) {
-        const st = swoopStair(lo, hi, rb, a, stairRnd, ok, dir);
-        if (!clash(st.pts)) { stairPaths.push(st); return; }
-      }
-      const st = spiralStair(lo, hi, rb, a, stairRnd);      // no room to swoop: corkscrew instead
-      if (!clash(st.pts)) stairPaths.push(st);
-    });
+  // The Zig-Zag: switchbacks up the north face from the bridge foot to the summit.
+  const zzR = [168, 140, 113, 86, 61, HILL_R0 + 3], zzB = [90, 124, 57, 122, 60, 92];
+  const zz = [];
+  for (let k = 0; k < zzR.length - 1; k++) {
+    const n = 40;
+    for (let i = 0; i <= n; i++) {
+      if (k > 0 && i === 0) continue;
+      const u = i / n, b = (zzB[k] + (zzB[k + 1] - zzB[k]) * u) * DEG, r = zzR[k] + (zzR[k + 1] - zzR[k]) * u;
+      zz.push([r * Math.cos(b), r * Math.sin(b)]);
+    }
   }
-  for (const st of stairPaths) {
+  const zigzag = addStreet({ id: 'zigzag', name: 'The Zig-Zag', kind: 'avenue', pts: chaikin(zz, 2), width: 7 });
+
+  // Hem Lane: along the river side of the hill foot, from the Hill Gate north-east to the bridge
+  // (Corkscrew Way sets off the other way, south).
+  const hem = [];
+  for (let b = 176; b >= 98; b -= 2) { const bb = b * DEG, r = 172 + 5 * Math.sin(bb * 5 + 0.6) - (b < 112 ? (112 - b) * 0.35 : 0); hem.push([r * Math.cos(bb), r * Math.sin(bb)]); }
+  hem.unshift([-176, 5]);
+  hem.push([3, 166]);
+  addStreet({ id: 'hem', name: 'Hem Lane', kind: 'lane', pts: hem, width: 6, platform: 10 });
+
+  // Squares where the Zig-Zag crosses Corkscrew Way, the summit, and the Hill Gate.
+  const crossings = intersections(corkscrew.pts, zigzag.pts, 25);
+  const SQUARE_NAMES = ['Crossroads Square', 'Lantern Square', 'Tick-Tock Square', 'Pocket Square'];
+  crossings.forEach((c, i) => plazas.push({ id: `square${i}`, name: SQUARE_NAMES[i] ?? 'Little Square', x: c[0], y: c[1], r: 11, kind: 'square' }));
+  plazas.push({ id: 'summit', name: 'Summit Plaza', x: 0, y: 0, r: HILL_R0 + 2, kind: 'summit', z: SUMMIT_Z });
+  plazas.push({ id: 'gate', name: 'Hill Gate', x: -177, y: -2, r: 13, kind: 'square', z: 0 });
+
+  // Contour lanes between the loops of Corkscrew Way, each ending in a court. Most sit midway
+  // (reached by long straight stairs); "ledge lanes" sit just above a loop (spiral stair towers).
+  const laneBearings = [];
+  for (let bd = 146; bd < 146 + 262; bd += 21) laneBearings.push(bd % 360);
+  laneBearings.forEach((bd, i) => {
+    const b = bd * DEG, radii = spiralRadiiAt(b);
+    for (let k = 0; k < radii.length - 1; k++) {
+      const rOut = radii[k], rIn = radii[k + 1];
+      if (rOut - rIn < 40) continue;
+      const ledge = (i + k) % 3 === 1;
+      const r = ledge ? rOut - 17 : (rOut + rIn) / 2 + (rnd() - 0.5) * 6;
+      const spanD = 24 + rnd() * 16;
+      const lanePts = (sg) => {
+        const out = [];
+        // Keep the same place between the loops as they wander, plus a wobble of its own.
+      const f = (r - rIn) / (rOut - rIn);
+      for (let s = 0; s <= 1.0001; s += 0.025) {
+        const db = spanD * DEG * sg * s, bb = b + db;
+        // The same two loops, followed continuously round (even across the spiral's start).
+        const tk = (q) => clamp((((b - a0) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) + db + 2 * Math.PI * q) / (2 * Math.PI * T), 0, 1);
+        const ro = spiralAt(tk(k))[3], ri = spiralAt(tk(k + 1))[3];
+        const o = ri + (ro - ri) * f;
+        const rr = (ledge ? Math.min(o, ro - 17) : o) + 2.5 * Math.sin(s * 7 + i);
+        out.push([rr * Math.cos(bb), rr * Math.sin(bb)]);
+      }
+        return out;
+      };
+      // Curl either way round the hill, but never onto the Zig-Zag's face.
+      const faceOK = (p) => !p.some(([x, y]) => L.angleIn(Math.atan2(y, x), 42 * DEG, 138 * DEG));
+      let pts = lanePts(i % 2 ? 1 : -1);
+      if (!faceOK(pts)) pts = lanePts(i % 2 ? -1 : 1);
+      if (!faceOK(pts)) continue;
+      if (streets.some((o) => o.hillLane && o.pts.some(([x, y]) => pts.some((q) => Math.hypot(q[0] - x, q[1] - y) < 19)))) continue;
+      const lane = addStreet({ name: nextName(), kind: 'lane', pts, width: 5.5, platform: 10, ledge, hillLane: true });
+      // The court at its end keeps clear of Corkscrew Way's shelf (nudged uphill if need be).
+      const end = pts.at(-1), er = Math.hypot(end[0], end[1]);
+      const clear = Math.min(...corkscrew.pts.filter(([x, y]) => Math.hypot(x, y) > er).map(([x, y]) => Math.hypot(x - end[0], y - end[1])));
+      const sh = Math.max(0, 18 - clear), cr = (er - sh) / er;
+      plazas.push({ id: `court-${lane.id}`, name: courtName(lane.name), x: end[0] * cr, y: end[1] * cr, r: 9, kind: 'court' });
+    }
+  });
+
+  // The summit and the Hill Gate flatten benches into the hill; other squares and courts sit at
+  // the natural level, and the streets ease into them (below).
+  for (const p of plazas) {
+    if (p.kind === 'summit' || p.id === 'gate') benches.push({ x: p.x, y: p.y, z: p.z, r: p.r, fall: p.kind === 'summit' ? 10 : 24 });
+  }
+  for (const p of plazas) p.z ??= Math.max(0, hillBase(p.x, p.y));
+
+  // ---------- the lower town ----------
+  const SQ = { x: square.pos[0], y: square.pos[1], r: square.radius };
+  plazas.push({ id: 'townsquare', name: 'Town Square', x: SQ.x, y: SQ.y, r: SQ.r, kind: 'townsquare', z: 0 });
+  const main = [];
+  for (let x = -177 - 12; x >= SQ.x + SQ.r - 1; x -= 2) { const u = (x + 189) / (SQ.x + SQ.r + 189); main.push([x, 8 * Math.sin(u * Math.PI * 1.6) * Math.sin(u * Math.PI)]); }
+  addStreet({ id: 'main', name: 'Main Street', kind: 'main', pts: main, width: 8, platform: 11 });
+  // Crooked streets wander out from the square, branching as they go.
+  const okLower = (x, y) => x < -200 && x > -640 && Math.abs(y) < 335 && Math.hypot(x, y) > HILL_R1 + 30;
+  const near = (pts, x, y, d) => pts.some((p) => Math.abs(p[0] - x) < d && Math.abs(p[1] - y) < d && Math.hypot(p[0] - x, p[1] - y) < d);
+  const lower = [];
+  const blocked = (self, x, y, skip = []) => Math.hypot(x - SQ.x, y - SQ.y) < SQ.r - 1 || (!skip.includes('main') && near(main, x, y, 26)) ||
+    lower.some((s) => s !== self && !skip.includes(s) && near(s.pts, x, y, 30));
+  const wander = (self, x, y, dir, len, seedK, skip) => {
+    const r2 = seeded('wander-' + seedK), pts = [[x, y]];
+    let curl = (r2() - 0.5) * 0.03;
+    for (let s = 0; s < len; s += 3) {
+      curl += (r2() - 0.5) * 0.02; curl = clamp(curl, -0.03, 0.03);
+      dir += curl * 3;
+      const nx = pts.at(-1)[0] + Math.cos(dir) * 3, ny = pts.at(-1)[1] + Math.sin(dir) * 3;
+      if (!okLower(nx, ny) || (s > 12 && blocked(self, nx, ny, skip))) break;
+      pts.push([nx, ny]);
+    }
+    return pts;
+  };
+  [58, 112, 165, 212, 258, 302].forEach((bd, i) => {
+    const b = bd * DEG, sx = SQ.x + (SQ.r - 2) * Math.cos(b), sy = SQ.y + (SQ.r - 2) * Math.sin(b);
+    const st = { name: nextName(), kind: 'street', width: 6.5, platform: 11, pts: [] };
+    st.pts = wander(st, sx, sy, b, 160 + rnd() * 110, 'r' + i, []);
+    if (st.pts.length < 10) return;
+    lower.push(st); addStreet(st);
+    for (const frac of [0.45, 0.8]) {
+      if (st.pts.length < 25 || rnd() < 0.3) continue;
+      const k = Math.floor(st.pts.length * frac), [px, py] = st.pts[k], [qx, qy] = st.pts[k - 1];
+      const dir = Math.atan2(py - qy, px - qx) + (rnd() < 0.5 ? 1 : -1) * (1.0 + rnd() * 0.4);
+      const br = { name: nextName(), kind: 'lane', width: 5.5, platform: 10, pts: [] };
+      br.pts = wander(br, px, py, dir, 60 + rnd() * 80, 'b' + i + frac, [st]);
+      if (br.pts.length < 12) continue;
+      lower.push(br); addStreet(br);
+      const e = br.pts.at(-1), [fx, fy] = br.pts.at(-2), ux = (e[0] - fx) / 3, uy = (e[1] - fy) / 3;
+      plazas.push({ id: `court-${br.id}`, name: courtName(br.name), x: e[0] + ux * 6, y: e[1] + uy * 6, r: 9, kind: 'court', z: 0 });
+    }
+  });
+  // Two streets leave Main Street, north and south.
+  [[0.35, 1], [0.6, -1]].forEach(([frac, side], i) => {
+    const k = Math.floor(main.length * frac), [px, py] = main[k];
+    const st = { name: nextName(), kind: 'street', width: 6.5, platform: 11, pts: [] };
+    st.pts = wander(st, px, py + side * 5, side * Math.PI / 2 + (rnd() - 0.5) * 0.4, 110 + rnd() * 80, 'm' + i, ['main']);
+    // Past its first stretch it must keep away from Main Street like any other.
+    const cut = st.pts.findIndex((p, q) => q > 12 && near(main, p[0], p[1], 22));
+    if (cut > 0) st.pts = st.pts.slice(0, cut);
+    st.pts.unshift([px, py]);
+    if (st.pts.length > 12) { lower.push(st); addStreet(st); }
+  });
+  // Cross streets: join neighbouring wandering streets where they run near each other, with a
+  // gentle bow, so the lower town forms blocks and loops instead of dead-end spokes.
+  const outer = lower.filter((s) => s.kind === 'street');
+  for (let a = 0; a < outer.length; a++) for (let b = a + 1; b < outer.length; b++) {
+    const A = outer[a], B = outer[b];
+    let best = null;
+    for (let i = 10; i < A.pts.length; i += 3) for (let j = 10; j < B.pts.length; j += 3) {
+      const d = Math.hypot(A.pts[i][0] - B.pts[j][0], A.pts[i][1] - B.pts[j][1]);
+      const fromSq = Math.hypot(A.pts[i][0] - SQ.x, A.pts[i][1] - SQ.y);
+      if (d > 50 && d < 110 && fromSq > 95 && (!best || d < best.d)) best = { d, i, j };
+    }
+    if (!best) continue;
+    const p0 = A.pts[best.i], p1 = B.pts[best.j], mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+    const ox = mx - SQ.x, oy = my - SQ.y, ol = Math.hypot(ox, oy), bow = 10 + rnd() * 12;
+    const c = [mx + (ox / ol) * bow, my + (oy / ol) * bow], pts = [];
+    for (let t = 0; t <= 1.0001; t += 0.04) pts.push([(1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * c[0] + t * t * p1[0], (1 - t) * (1 - t) * p0[1] + 2 * (1 - t) * t * c[1] + t * t * p1[1]]);
+    const self = { pts };
+    if (pts.slice(3, -3).some(([x, y]) => !okLower(x, y) || blocked(self, x, y, [A, B]))) continue;
+    const st = { name: nextName(), kind: 'lane', width: 5.5, platform: 10, pts };
+    lower.push(st); addStreet(st);
+  }
+  // Oak Street on the north bank, by the bridge (canon).
+  const oak = town.streets.find((s) => s.id === 'oak');
+  if (oak) addStreet({ id: 'oak', name: 'Oak Street', kind: 'street', pts: oak.path.map((p) => [p[0], p[1]]), width: 6.5, platform: 10 });
+
+  // ---------- heights along streets ----------
+  // Streets set their own levels and the ground is carved to them. Each follows the lie of the
+  // land, but its grade is capped so it stays walkable: Corkscrew Way climbs steadily all the
+  // way, the Zig-Zag climbs between the squares it shares with Corkscrew Way, lanes keep close
+  // to their contour.
+  const smoothArr = (raw, k) => raw.map((_, i) => { let a = 0, n = 0; for (let q = -k; q <= k; q++) { const j = i + q; if (j >= 0 && j < raw.length) { a += raw[j]; n++; } } return a / n; });
+  // Cap the change per metre at g (both directions; or only upward, for climbing avenues).
+  const gradeLimit = (z, g, up = false) => {
+    for (let i = 1; i < z.length; i++) z[i] = up ? clamp(z[i], z[i - 1], z[i - 1] + g) : clamp(z[i], z[i - 1] - g, z[i - 1] + g);
+    for (let i = z.length - 2; i >= 0; i--) z[i] = up ? clamp(z[i], z[i + 1] - g, z[i + 1]) : clamp(z[i], z[i + 1] - g, z[i + 1] + g);
+    return z;
+  };
+  for (const s of streets) { s.pts = densify(s.pts, 1); s.len = s.pts.length - 1; s.halfW = s.width / 2; }
+  // Corkscrew Way: from the Hill Gate at 0 to the summit, climbing all the way.
+  {
+    const raw = smoothArr(corkscrew.pts.map(([x, y]) => L.baseHeight(x, y)), 12);
+    raw[0] = 0; raw[raw.length - 1] = SUMMIT_Z;
+    // Blend the land's lie with an even climb, then cap the grade.
+    const n = raw.length - 1;
+    corkscrew.z = smoothArr(gradeLimit(raw.map((r, i) => 0.5 * r + 0.5 * SUMMIT_Z * (i / n)), 0.115, true), 6);
+    corkscrew.z[0] = 0; corkscrew.z[n] = SUMMIT_Z;
+  }
+  // The squares where it crosses the Zig-Zag take its level; so does the Zig-Zag there.
+  const nearestIdx = (s, x, y) => { let best = 1e9, bi = 0; for (let i = 0; i < s.pts.length; i++) { const d = Math.hypot(s.pts[i][0] - x, s.pts[i][1] - y); if (d < best) { best = d; bi = i; } } return bi; };
+  for (const p of plazas.filter((q) => q.id.startsWith('square'))) p.z = corkscrew.z[nearestIdx(corkscrew, p.x, p.y)];
+  {
+    const anchors = [[0, Math.max(0, L.baseHeight(...zigzag.pts[0]))]];
+    for (const p of plazas.filter((q) => q.id.startsWith('square'))) anchors.push([nearestIdx(zigzag, p.x, p.y), p.z]);
+    anchors.push([zigzag.len, SUMMIT_Z]);
+    anchors.sort((a, b) => a[0] - b[0]);
+    zigzag.z = zigzag.pts.map((_, i) => {
+      let k = 0; while (k < anchors.length - 2 && anchors[k + 1][0] < i) k++;
+      const [i0, z0] = anchors[k], [i1, z1] = anchors[k + 1];
+      return z0 + (z1 - z0) * smooth(i0, i1, i) * 0.35 + (z1 - z0) * ((i - i0) / Math.max(1, i1 - i0)) * 0.65;
+    });
+    zigzag.squareIdx = anchors.slice(1, -1).map((a) => a[0]);
+    // Past the last square it would run alongside Corkscrew Way's last loop; it ends there instead.
+    const last = Math.max(...zigzag.squareIdx), sq = plazas.find((q) => q.id.startsWith('square') && nearestIdx(zigzag, q.x, q.y) === last);
+    const end = Math.min(zigzag.len, last + Math.round(sq.r) + 2);
+    zigzag.pts = zigzag.pts.slice(0, end + 1); zigzag.z = zigzag.z.slice(0, end + 1); zigzag.len = end;
+    for (let i = 0; i <= end; i++) if (i > last) zigzag.z[i] = sq.z;
+  }
+  for (const s of streets) {
+    if (s === corkscrew || s === zigzag) continue;
+    let z = smoothArr(s.pts.map(([x, y]) => L.baseHeight(x, y)), 8);
+    // Start on whatever it leaves from, level (the Hill Gate, a square, or another street).
+    z = gradeLimit(z, s.hillLane ? 0.07 : 0.1);
+    s.z = z;
+  }
+  // Courts and other plazas sit level with the street that ends in them; streets ease into
+  // plazas they pass.
+  for (const p of plazas) if (p.kind === 'court') { const st = streets.find((s) => s.id === p.id.slice(6)); if (st) p.z = st.z.at(-1); }
+  for (const p of plazas) p.z ??= Math.max(0, L.baseHeight(p.x, p.y));
+  for (const s of streets) {
+    if (s === corkscrew || s === zigzag) continue;
+    for (const p of plazas) {
+      if (p.kind === 'summit' && s !== zigzag) continue;
+      if (!s.pts.some(([x, y]) => Math.hypot(x - p.x, y - p.y) < p.r + s.halfW)) continue;   // only plazas it reaches
+      s.z = s.z.map((zz, i) => { const d = Math.hypot(s.pts[i][0] - p.x, s.pts[i][1] - p.y); return d > p.r + 26 ? zz : zz + (p.z - zz) * (1 - smooth(p.r, p.r + 26, d)); });
+    }
+  }
+
+  // ---------- stairs ----------
+  // Long straight stairs climb between the loops of Corkscrew Way and up to the lanes; spiral
+  // towers drop from ledge lanes to the loop below. Straight stairs are carved into the hillside.
+  const STEP_SLOPE = 0.66;
+  const nearestOn = (s, x, y) => { let best = 1e9, bi = 0; for (let i = 0; i < s.pts.length; i++) { const d = Math.hypot(s.pts[i][0] - x, s.pts[i][1] - y); if (d < best) { best = d; bi = i; } } return { d: best, i: bi, x: s.pts[bi][0], y: s.pts[bi][1], z: s.z[bi], s }; };
+  const addStraight = (lo, hi, name) => {
+    const dx = hi.x - lo.x, dy = hi.y - lo.y, l2 = Math.hypot(dx, dy), ux = dx / l2, uy = dy / l2;
+    const p0 = [lo.x + ux * (lo.s.halfW - 0.3), lo.y + uy * (lo.s.halfW - 0.3)], p1 = [hi.x - ux * (hi.s.halfW - 0.3), hi.y - uy * (hi.s.halfW - 0.3)];
+    const h = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), rise = hi.z - lo.z;
+    if (rise < 4 || rise / h > STEP_SLOPE) return null;
+    const pts = [], n = Math.ceil(h / 0.5);
+    for (let i = 0; i <= n; i++) { const t = i / n; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, lo.z + rise * t]); }
+    // Keep well apart from other stairs.
+    if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 25)))) return null;
+    // Never cut across another street, square or court on the way.
+    const mid = pts.filter((_, i) => i > 16 && i < n - 16);
+    if (streets.some((o) => o.pts.some(([x, y]) => mid.some((q) => Math.abs(q[0] - x) < o.halfW + 3 && Math.abs(q[1] - y) < o.halfW + 3 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 3)))) return null;
+    if (plazas.some((pl) => mid.some((q) => Math.hypot(q[0] - pl.x, q[1] - pl.y) < pl.r + 4))) return null;
+    const st = { kind: 'straight', pts: pts.reverse(), w: 2.8, name, hiName: hi.s.name, loName: lo.s.name, zTop: hi.z, zBot: lo.z };
+    stairs.push(st); return st;
+  };
+  // The loop of Corkscrew Way just outward (downhill) of a point, along its bearing.
+  const loopBelow = (x, y) => {
+    const r0 = Math.hypot(x, y), b = Math.atan2(y, x);
+    let best = null;
+    for (let i = 0; i < corkscrew.pts.length; i++) {
+      const p = corkscrew.pts[i], r1 = Math.hypot(p[0], p[1]);
+      if (r1 <= r0 + 8 || angDist(Math.atan2(p[1], p[0]), b) > 0.05) continue;
+      if (!best || r1 - r0 < best.gap) best = { gap: r1 - r0, x: p[0], y: p[1], z: corkscrew.z[i], s: corkscrew };
+    }
+    return best;
+  };
+  // Between loops of Corkscrew Way, at a few bearings away from the lanes and the Zig-Zag.
+  // Scan round the hill; on each pair of loops, a stair wherever one fits, at least 45° apart.
+  const lastAt = [];
+  for (let bd = 150; bd < 150 + 360; bd += 4) {
+    const b = bd * DEG, radii = spiralRadiiAt(b);
+    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
+    for (let k = 0; k < radii.length - 1; k++) {
+      if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
+      // Straight up the slope where it's gentle enough, else slanting across it.
+      const lo = nearestOn(corkscrew, radii[k] * Math.cos(b), radii[k] * Math.sin(b));
+      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
+        const bb = b + dd * DEG, hi = nearestOn(corkscrew, radii[k + 1] * Math.cos(bb), radii[k + 1] * Math.sin(bb));
+        if (hi.d < 6 && lo.d < 6 && addStraight(lo, hi, 'Corkscrew Way')) { lastAt[k] = bd; break; }
+      }
+    }
+  }
+  // Each hill lane: a stair (or a spiral tower, for ledge lanes) from its start down to the loop below.
+  for (const s of streets.filter((t) => t.hillLane)) {
+    const a = s.pts[0], top = { x: a[0], y: a[1], z: s.z[0], s };
+    const below = loopBelow(a[0], a[1]);
+    if (!below) continue;
+    if (s.ledge && below.gap < 26) {
+      const ux = (top.x - below.x) / below.gap, uy = (top.y - below.y) / below.gap;
+      const cx = below.x + ux * (corkscrew.halfW + 2.6), cy = below.y + uy * (corkscrew.halfW + 2.6);
+      const tw = spiralTower(cx, cy, Math.atan2(uy, ux), below.z, top.z, rnd);
+      Object.assign(tw, { hiName: s.name, loName: corkscrew.name });
+      stairs.push(tw);
+    } else {
+      const rb = Math.hypot(below.x, below.y), b0 = Math.atan2(below.y, below.x);
+      for (const dd of [0, 10, -10, 20, -20, 30, -30]) {
+        const lo = nearestOn(corkscrew, rb * Math.cos(b0 + dd * DEG), rb * Math.sin(b0 + dd * DEG));
+        if (lo.d < 8 && addStraight(lo, top, s.name)) break;
+      }
+    }
+  }
+
+  // ---------- terrain: carve shelves, plazas and stairs into the ground ----------
+  // A 1 m grid over the whole town. Each cell takes the level of the nearest street (or plaza,
+  // or stair) out to that street's shelf width, then blends back to the natural ground over a
+  // bank. Between two shelves at different levels the blend is short: a steep bank or wall.
+  const G = { x0: -660, y0: -360, x1: 270, y1: 360, s: 1 };
+  G.nx = Math.round((G.x1 - G.x0) / G.s) + 1; G.ny = Math.round((G.y1 - G.y0) / G.s) + 1;
+  const N = G.nx * G.ny;
+  const H = new Float32Array(N), base = new Float32Array(N), type = new Uint8Array(N);
+  const s1 = new Float32Array(N).fill(1e9), z1 = new Float32Array(N), w1 = new Float32Array(N), id1 = new Int32Array(N).fill(-1);
+  const s2 = new Float32Array(N).fill(1e9), z2 = new Float32Array(N);
+  for (let j = 0; j < G.ny; j++) for (let i = 0; i < G.nx; i++) base[j * G.nx + i] = L.baseHeight(G.x0 + i * G.s, G.y0 + j * G.s);
+  const offer = (cx, cy, reach, id, scoreOf, zOf, plat) => {
+    const i0 = Math.max(0, Math.floor((cx - reach - G.x0) / G.s)), i1 = Math.min(G.nx - 1, Math.ceil((cx + reach - G.x0) / G.s));
+    const j0 = Math.max(0, Math.floor((cy - reach - G.y0) / G.s)), j1 = Math.min(G.ny - 1, Math.ceil((cy + reach - G.y0) / G.s));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = G.x0 + i * G.s, y = G.y0 + j * G.s, d = Math.hypot(x - cx, y - cy);
+      if (d > reach) continue;
+      const k = j * G.nx + i, sc = scoreOf(d), pl = typeof plat === 'function' ? plat(x, y) : plat;
+      if (id1[k] === id) { if (sc < s1[k]) { s1[k] = sc; z1[k] = zOf; w1[k] = pl; } continue; }
+      if (sc < s1[k]) { if (id1[k] !== -1) { s2[k] = s1[k]; z2[k] = z1[k]; } s1[k] = sc; z1[k] = zOf; w1[k] = pl; id1[k] = id; }
+      else if (sc < s2[k]) { s2[k] = sc; z2[k] = zOf; }
+    }
+  };
+  const BANK = 6, HILL_UP = 9, HILL_DOWN = 1.6;
+  // Which side of each street point is uphill (+1 left, -1 right, 0 for level ground).
+  for (const s of streets) {
+    s.nrm = []; s.upSide = [];
+    for (let i = 0; i < s.pts.length; i++) {
+      const a = s.pts[Math.max(0, i - 1)], b = s.pts[Math.min(s.len, i + 1)], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = -(b[1] - a[1]) / tl, ny = (b[0] - a[0]) / tl;
+      s.nrm.push([nx, ny]);
+      const dz = L.baseHeight(s.pts[i][0] + nx * 10, s.pts[i][1] + ny * 10) - L.baseHeight(s.pts[i][0] - nx * 10, s.pts[i][1] - ny * 10);
+      s.upSide.push(Math.abs(dz) > 2.5 ? Math.sign(dz) : 0);
+    }
+    // Smooth out flip-flops: a side keeps its call over short runs.
+    for (let i = 1; i < s.upSide.length - 1; i++) if (s.upSide[i] !== s.upSide[i - 1] && s.upSide[i - 1] === s.upSide[i + 1]) s.upSide[i] = s.upSide[i - 1];
+    // The uphill shelf comes and goes: deep for a row of houses at street level in places,
+    // elsewhere just a verge with houses perched on the bank above (no endless walls).
+    const ph = (s.id.length * 1.7) % 6.28;
+    s.upW = s.pts.map((_, i) => { const v = Math.sin(i * 0.045 + ph) + 0.6 * Math.sin(i * 0.11 + ph * 2); return v > 0.35 ? HILL_UP : v > 0 ? 2.5 + (HILL_UP - 2.5) * (v / 0.35) : 2.5; });
+  }
+  streets.forEach((s, si) => {
+    for (let i = 0; i < s.pts.length; i++) {
+      const [x, y] = s.pts[i], up = s.upSide[i];
+      if (!up) { offer(x, y, s.halfW + s.platform + BANK, si, (d) => d - s.halfW, s.z[i], s.platform); continue; }
+      // On a hillside: a deep shelf on the uphill side for a row of houses, and only a narrow
+      // verge on the downhill side, where houses stand on tall foundations as the slope drops.
+      const [nx, ny] = s.nrm[i], upW = s.upW[i];
+      offer(x, y, s.halfW + upW + BANK, si, (d) => d - s.halfW, s.z[i], (qx, qy) => ((qx - x) * nx + (qy - y) * ny) * up > 0 ? upW : HILL_DOWN);
+    }
+  });
+  plazas.forEach((p, pi) => {
+    p.z ??= L.baseHeight(p.x, p.y);
+    for (let rr = 0; rr <= p.r; rr += 1.5) {
+      const n = Math.max(1, Math.ceil((2 * Math.PI * rr) / 1.5));
+      for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2; offer(p.x + rr * Math.cos(a), p.y + rr * Math.sin(a), 8 + BANK, 10000 + pi, (d) => d - 4, p.z, 7); }
+    }
+  });
+  stairs.filter((st) => st.kind === 'straight').forEach((st, ti) => {
+    for (let i = 0; i < st.pts.length; i++) offer(st.pts[i][0], st.pts[i][1], st.w / 2 + 0.8, 20000 + ti, (d) => d - 50, st.pts[i][2], 0);
+  });
+  for (let k = 0; k < N; k++) {
+    const b = base[k];
+    if (id1[k] === -1) { H[k] = b; continue; }
+    const x = G.x0 + (k % G.nx) * G.s, y = G.y0 + Math.floor(k / G.nx) * G.s;
+    if (L.riverDist(x, y) < riverSpec.half + 4) { H[k] = b; continue; }
+    let zp = z1[k];
+    // Soft boundary between two shelves: a steep 2 m bank centred on the dividing line.
+    if (id1[k] < 20000 && s2[k] < 1e8 && s2[k] - s1[k] < 2) zp = z1[k] + (z2[k] - z1[k]) * 0.5 * (1 - (s2[k] - s1[k]) / 2);
+    const sc = s1[k], plat = w1[k];
+    if (sc <= plat) H[k] = zp;
+    else if (sc <= plat + BANK) H[k] = zp + (b - zp) * smooth(plat, plat + BANK, sc);
+    else H[k] = b;
+    const id = id1[k];
+    type[k] = id >= 20000 ? 3 : id >= 10000 ? (sc <= 0 ? 2 : 0) : sc <= 0 ? 1 : 0;
+  }
+  // Steepness (rise per metre) for shading walls and banks.
+  const slope = new Float32Array(N);
+  for (let j = 1; j < G.ny - 1; j++) for (let i = 1; i < G.nx - 1; i++) {
+    const k = j * G.nx + i;
+    slope[k] = Math.hypot(H[k + 1] - H[k - 1], H[k + G.nx] - H[k - G.nx]) / (2 * G.s);
+  }
+  const sample = (arr, x, y) => {
+    const fx = (x - G.x0) / G.s, fy = (y - G.y0) / G.s;
+    if (!(fx >= 0 && fy >= 0 && fx < G.nx - 1 && fy < G.ny - 1)) return null;
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * G.nx + i;
+    return (arr[k] * (1 - u) + arr[k + 1] * u) * (1 - v) + (arr[k + G.nx] * (1 - u) + arr[k + G.nx + 1] * u) * v;
+  };
+  const cellType = (x, y) => { const i = Math.round((x - G.x0) / G.s), j = Math.round((y - G.y0) / G.s); return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? 0 : type[j * G.nx + i]; };
+  // How far the ground was cut or built up from its natural lie (m): retaining walls are where
+  // it's steep AND carved; steep natural ground stays a snowy slope.
+  const cut = new Float32Array(N);
+  for (let k = 0; k < N; k++) cut[k] = Math.abs(H[k] - base[k]);
+  L.grid = { ...G, H, slope, type, cut };
+  L.cutAt = (x, y) => sample(cut, x, y) ?? 0;
+  L.terrainHeight = (x, y) => sample(H, x, y) ?? L.landHeight(x, y);
+  L.slopeAt = (x, y) => sample(slope, x, y) ?? 0;
+  L.cellType = cellType;
+  L.streets = streets; L.plazas = plazas;
+  L.streetById = Object.fromEntries(streets.map((s) => [s.id, s]));
+
+  // ---------- spatial index of street centre lines ----------
+  const CELL = 8, hash = new Map();
+  const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+  streets.forEach((s, si) => s.pts.forEach((p, i) => { const k = key(p[0], p[1]); if (!hash.has(k)) hash.set(k, []); hash.get(k).push([si, i]); }));
+  // Nearest street sample within `maxD`: { s, i, d } or null.
+  L.nearestStreet = (x, y, maxD = 20) => {
+    let best = null;
+    const r = Math.ceil(maxD / CELL), cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
+      for (const [si, i] of hash.get(`${cx + a},${cy + b}`) ?? []) {
+        const p = streets[si].pts[i], d = Math.hypot(p[0] - x, p[1] - y);
+        if (d < maxD && (!best || d < best.d)) best = { s: streets[si], i, d };
+      }
+    }
+    return best;
+  };
+  L.plazaAt = (x, y, pad = 0) => plazas.find((p) => Math.abs(x - p.x) < p.r + pad && Math.abs(y - p.y) < p.r + pad && Math.hypot(x - p.x, y - p.y) < p.r + pad) ?? null;
+
+  // ---------- stairs: lookups; spiral towers are separate walkable surfaces ----------
+  for (const st of stairs) {
     const xs = st.pts.map((p) => p[0]), ys = st.pts.map((p) => p[1]);
     st.box = [Math.min(...xs) - st.w, Math.min(...ys) - st.w, Math.max(...xs) + st.w, Math.max(...ys) + st.w];
   }
-  // Heights of every stair tread under (x, y).
-  function stairHeights(x, y, cb) {
-    for (const st of stairPaths) {
+  const towers = stairs.filter((s) => s.kind === 'spiral');
+  function towerHeights(x, y, cb) {
+    for (const st of towers) {
       const [x0, y0, x1, y1] = st.box;
       if (x < x0 || x > x1 || y < y0 || y > y1) continue;
       const P = st.pts, hw = st.w / 2;
       for (let j = 1; j < P.length; j++) {
         const ax = P[j - 1][0], ay = P[j - 1][1], bx = P[j][0], by = P[j][1];
-        const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+        const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1e-9;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2));
         if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < hw) cb(P[j - 1][2] + (P[j][2] - P[j - 1][2]) * t);
       }
     }
   }
-  L.stairPaths = stairPaths;
-  L.onStair = (x, y) => { let hit = false; stairHeights(x, y, () => { hit = true; }); return hit; };
-  L.nearStair = (x, y, d) => stairPaths.some((st) => x > st.box[0] - d && x < st.box[2] + d && y > st.box[1] - d && y < st.box[3] + d
+  L.stairPaths = stairs;
+  L.onStair = (x, y) => {
+    if (cellType(x, y) === 3) return true;
+    let hit = false; towerHeights(x, y, () => { hit = true; }); return hit;
+  };
+  L.nearStair = (x, y, d) => stairs.some((st) => x > st.box[0] - d && x < st.box[2] + d && y > st.box[1] - d && y < st.box[3] + d
     && st.pts.some((p) => Math.hypot(p[0] - x, p[1] - y) < d + st.w / 2));
 
-  // A viewing balcony jutting out from the summit plaza, so you can look down over the town.
-  const balc = { a: (shape.balcony_deg ?? -40) * DEG, r0: levelById.summit.outer - 2, r1: levelById.summit.outer + 10, half: 3, z: levelById.summit.z };
+  // ---------- summit balcony ----------
+  const balc = { a: (town.plan?.balcony_deg ?? -122) * DEG, r0: L.summit.r - 2, r1: L.summit.r + 10, half: 3, z: SUMMIT_Z };
   L.balcony = balc;
   const balcLocal = (x, y) => [x * Math.cos(balc.a) + y * Math.sin(balc.a), -x * Math.sin(balc.a) + y * Math.cos(balc.a)];
   L.onBalcony = (x, y) => { const [u, v] = balcLocal(x, y); return u > balc.r0 && u < balc.r1 && Math.abs(v) < balc.half; };
   L.underBalcony = (x, y, pad) => { const [u, v] = balcLocal(x, y); return u > balc.r0 - pad && u < balc.r1 + pad && Math.abs(v) < balc.half + pad; };
 
-  // Highest walkable surface (no allocation; used per-vertex by the snow layer).
+  // ---------- walkable surfaces ----------
+  const bridgeZ = (y) => 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0));
+  L.surfaces = (x, y) => {
+    const out = [L.terrainHeight(x, y)];
+    towerHeights(x, y, (z) => out.push(z));
+    if (L.onBalcony(x, y)) out.push(balc.z);
+    if (L.onIce(x, y)) out.push(L.ICE_Z);
+    if (L.onBridge(x, y)) out.push(bridgeZ(y));
+    return out;
+  };
   L.topSurface = (x, y) => {
     let best = L.terrainHeight(x, y);
-    const r = Math.hypot(x, y);
-    if (r < hillRadius + 2) {
-      let a = null;
-      for (const rp of ramps) {
-        if (Math.abs(r - rp.r) >= rp.width / 2) continue;
-        if (a === null) a = Math.atan2(y, x);
-        if (!L.angleIn(a, rp.a0, rp.a1)) continue;
-        const t = (norm(a) - norm(rp.a0)) / (norm(rp.a1) - norm(rp.a0));
-        best = Math.max(best, rp.z0 + (rp.z1 - rp.z0) * clamp(t, 0, 1));
-      }
-      stairHeights(x, y, (z) => { if (z > best) best = z; });
-      if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
-    }
-    if (L.onBridge(x, y)) best = Math.max(best, 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0)));
+    towerHeights(x, y, (z) => { if (z > best) best = z; });
+    if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
+    if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
     else if (L.onIce(x, y)) best = Math.max(best, L.ICE_Z);
     return best;
   };
-
-  // How deep the snow lies (m): deep powder in the open, packed on streets, thin on decks.
-  const segs = [];
-  for (const s of town.streets) if (s.path) for (let i = 1; i < s.path.length; i++) segs.push([s.path[i - 1], s.path[i], 4.7]);
-  for (let i = 1; i < cave.trail.length; i++) segs.push([cave.trail[i - 1], cave.trail[i], 2.8]);
+  // How deep the snow lies (m): packed on streets, plazas and stairs, thin on decks and walls,
+  // none on the ice, deep powder everywhere else.
   L.snowDepthAt = (x, y) => {
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
-    if (L.onStair(x, y)) return 0;                                       // stairs carry their own snow
-    if (L.topSurface(x, y) > L.terrainHeight(x, y) + 0.05) return 0.07; // ramp deck
-    const r = Math.hypot(x, y);
-    const lv = L.levelAt(r);
-    if (lv) return lv.id === 'summit' ? 0.12 : Math.abs(r - lv.R) < 4.2 ? 0.1 : 0.3;
-    if (Math.hypot(x - square.pos[0], y - square.pos[1]) < square.radius) return 0.12;
-    for (const [p, q, w] of segs) {
-      const dx = q[0] - p[0], dy = q[1] - p[1];
-      const t = clamp(((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy), 0, 1);
-      if (Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) < w) return w < 3 ? 0.15 : 0.1;
-    }
+    const t = cellType(x, y);
+    if (t === 1) return 0.1;
+    if (t === 2) return 0.12;
+    if (t === 3) return 0.07;
+    let tw = false; towerHeights(x, y, () => { tw = true; }); if (tw) return 0.07;
+    if (L.slopeAt(x, y) > 1.3) return 0.12;
     return 0.34;
   };
 
-  L.houses = placeHouses(L);
-  // The house nearest the spec's Cindy Lou position is hers (the heist's last stop).
-  const cl = landmarks.cindy_lou?.pos;
-  if (cl) L.cindyLou = L.houses.filter((h) => h.street === (landmarks.cindy_lou.street ?? 't1')).reduce((a, b) => (Math.hypot(a.x - cl[0], a.y - cl[1]) < Math.hypot(b.x - cl[0], b.y - cl[1]) ? a : b));
-  return L;
-}
-
-// ---------- house placement ----------
-function placeHouses(L) {
-  const houses = [];
-  const add = (street, x, y, z, facing, size) =>
-    houses.push({ id: `${street}-${String(houses.filter((h) => h.street === street).length + 1).padStart(2, '0')}`,
-      street, x, y, z, facing, size, stolen: false });
-
-  // Terraces: split each level's count over its inner and outer side.
-  for (const lv of L.levels) {
-    if (lv.id === 'summit') {
-      const n = lv.houses, r = 29;
-      const valid = (a) => !L.ramps.some((rp) => L.angleIn(a, rp.a1 - 0.25, rp.a1 + 0.25) && rp.hi.id === 'summit')
-        && !L.nearStair(r * Math.cos(a), r * Math.sin(a), 6)
-        && !(a > Math.PI * 0.66 || a < -Math.PI * 0.66); // colonnade on the west side
-      for (const a of spread(valid, n, r)) { add('summit', r * Math.cos(a), r * Math.sin(a), lv.z, a, 7.5); Object.assign(houses.at(-1), { w: 6.6, d: 6 }); }
-      continue;
-    }
-    if (L.town.terraces?.row) continue;     // terraces are row streets: placed below with lots
-    const sides = [
-      { r: lv.R - (lv.outer - lv.R) * 0.66, n: Math.floor(lv.houses / 2), face: 0 },          // inner side, backs on the upper wall
-      { r: lv.R + (lv.outer - lv.R) * 0.66, n: Math.ceil(lv.houses / 2), face: Math.PI },     // outer side, front faces inward
-    ];
-    for (const side of sides) {
-      const valid = (a) => {
-        const x = side.r * Math.cos(a), y = side.r * Math.sin(a);
-        // Ramps run along the inner wall of this level: keep inner houses clear.
-        if (side.face === 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(a, rp.a0 - 0.12, rp.a1 + 0.12))) return false;
-        // Ramp arrivals land on the outer edge of the upper level.
-        if (side.face === Math.PI && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(a, rp.a1) < 0.16)) return false;
-        if (L.nearStair(x, y, 6.5)) return false;
-        if (lv.mergeAt(a) > 0.3) return false;      // keep the climb between terraces clear
-        if (lv.id === 'base' && side.face === Math.PI) {
-          if (angDist(a, Math.PI / 2) < 0.12) return false; // bridge landing
-          if (angDist(a, Math.PI) < 0.08) return false;     // Main Street junction
-        }
-        return !L.inRiver(x, y);
-      };
-      for (const a of spread(valid, side.n, side.r)) {
-        // Facing: the direction the front door points (toward the street centerline).
-        add(lv.id, side.r * Math.cos(a), side.r * Math.sin(a), lv.zAt(a), side.face === 0 ? a : a + Math.PI, 8);
-      }
-    }
-  }
-
-  // Flat streets. "Row" streets pack rectangular lots shoulder to shoulder along both sides;
-  // the street's homes are spread evenly among them and the rest become shops (L.fillers).
-  // Other streets keep a few detached houses spaced along them.
-  const avoid = [L.landmarks.who_foods, L.landmarks.bricklebaum].filter(Boolean);
-  const trail = L.cave.trail.map((p) => [p[0], p[1]]);
+  // ---------- the Crumpit trail ----------
+  const trail = cave.trail.map((p) => [p[0], p[1]]);
   L.nearTrail = (x, y, d) => {
     for (let i = 1; i < trail.length; i++) {
       const [ax, ay] = trail[i - 1], [bx, by] = trail[i], dx = bx - ax, dy = by - ay;
@@ -314,143 +599,147 @@ function placeHouses(L) {
     }
     return false;
   };
-  const blocked = (hx, hy, s, pad = 0) =>
-    L.nearTrail(hx, hy, 6 + pad) ||
-    avoid.some((l) => Math.hypot(hx - l.pos[0], hy - l.pos[1]) < 14 + pad) ||
-    Math.hypot(hx - L.square.pos[0], hy - L.square.pos[1]) < L.square.radius + 6 + pad ||
-    Math.hypot(hx, hy) < L.hillRadius + 4 + pad ||
-    L.inRiver(hx, hy) ||
-    (Math.abs(hx - L.bridge.x) < 14 && hy > L.bridge.y0 - 16 && hy < L.bridge.y1 + 16);
-  L.fillers = [];
-  // Who Foods: one wide, unique shop building facing Main Street (not a prototype instance).
-  const wf = L.landmarks.who_foods;
-  const bk = L.landmarks.bricklebaum;
-  if (bk) L.fillers.push({ id: 'bricklebaum', street: 'oak', kind: 'home', unique: true, landmark: true, x: bk.pos[0], y: bk.pos[1], z: 0, facing: 0, w: 11, d: 9, size: 11 });
-  if (wf) L.fillers.push({ id: 'who-foods', street: 'main', kind: 'shop', unique: true, sign: 'WHO FOODS', x: wf.pos[0], y: wf.pos[1], z: 0, facing: Math.PI / 2, w: 14, d: 9, size: 14 });
-  for (const s of L.town.streets.filter((s) => s.type === 'street' || s.type === 'cul-de-sac')) {
-    const poly = s.path.map((p) => [p[0], p[1]]);
-    const total = polyLength(poly);
-    if (s.row) {
-      const rnd = seeded('lots-' + s.id), lots = [];
-      for (const sideSign of [1, -1]) {
-        let d = 4;
-        while (d < total - 4) {
-          const w = 5.5 + rnd() * 4, depth = 6.5 + rnd() * 3, gap = 0.5 + rnd() * 0.9;
-          const { x, y, tx, ty } = pointAt(poly, Math.min(total, d + w / 2));
-          const nx = -ty * sideSign, ny = tx * sideSign, set = 6 + depth / 2;
-          const lot = { x: x + nx * set, y: y + ny * set, facing: Math.atan2(-ny, -nx), w, d: depth };
-          const ok = !blocked(lot.x, lot.y, s, Math.max(w, depth) / 2 - 3) && !lots.some((o) => lotsOverlap(o, lot, 0.3));
-          if (ok) { lots.push(lot); d += w + gap; } else d += 1.5;
-        }
-      }
-      if (lots.length < s.houses) throw new Error(`${s.id}: only ${lots.length} lots for ${s.houses} houses`);
-      const homes = new Set(pickEven(lots.map((_, i) => i), s.houses));
-      lots.forEach((lot, i) => {
-        if (homes.has(i)) { add(s.id, lot.x, lot.y, 0, lot.facing, Math.max(lot.w, lot.d)); Object.assign(houses.at(-1), { w: lot.w, d: lot.d }); }
-        else L.fillers.push({ id: `${s.id}-shop-${String(L.fillers.length + 1).padStart(2, '0')}`, street: s.id, z: 0, kind: 'shop', ...lot, size: Math.max(lot.w, lot.d) });
-      });
-      continue;
-    }
-    for (const sideSign of [1, -1]) {
-      const n = sideSign === 1 ? Math.ceil(s.houses / 2) : Math.floor(s.houses / 2);
-      const cands = [];
-      for (let d = 10; d < total - 6; d += 1) {
-        const { x, y, tx, ty } = pointAt(poly, d);
-        const nx = -ty * sideSign, ny = tx * sideSign;
-        const hx = x + nx * 12, hy = y + ny * 12;
-        if (blocked(hx, hy, s)) continue;
-        cands.push({ x: hx, y: hy, facing: Math.atan2(-ny, -nx) });
-      }
-      for (const c of pickEven(cands, n)) add(s.id, c.x, c.y, 0, c.facing, 8.5);
-    }
-  }
 
-  // Terraces as row streets: lots packed round both sides of each terrace street, kept clear
-  // of meeting points, staircases, the Zig-Zag, the bridge landing and the Main Street entrance.
-  if (L.town.terraces?.row) {
-    const placed = [...houses.filter((h) => h.w), ...L.fillers];
-    const hits = (lot) => placed.some((o) => Math.abs(o.x - lot.x) < 16 && Math.abs(o.y - lot.y) < 16 && lotsOverlap(o, lot, 0.3));
-    for (const lv of L.levels) {
-      if (lv.id === 'summit') continue;
-      const rnd = seeded('ring-' + lv.id), lots = [];
-      for (const side of [-1, 1]) {                       // -1: inner side (backs on the wall), +1: outer side
-        let a = -Math.PI + rnd() * 0.05;
-        while (a < Math.PI) {
-          const w = 5.5 + rnd() * 4, d = 5.2 + rnd() * 1.8, gap = 0.5 + rnd() * 0.9;
-          const rc = lv.R + side * (5 + d / 2);
-          const mid = a + (w / 2) / rc;
-          const lot = { x: rc * Math.cos(mid), y: rc * Math.sin(mid), facing: side < 0 ? mid : mid + Math.PI, w, d, a: mid, side };
-          const ok = (() => {
-            if (lv.mergeAt(mid) > 0.3) return false;
-            if (L.nearStair(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
-            if (L.underBalcony(lot.x, lot.y, Math.max(w, d) / 2 + 1.5)) return false;
-            // Keep the whole Zig-Zag leg clear, plus a margin at both ends (legs run either way round).
-            if (side < 0 && L.ramps.some((rp) => rp.lo.id === lv.id && L.angleIn(mid, Math.min(rp.a0, rp.a1) - (w / 2 + 8) / rc, Math.max(rp.a0, rp.a1) + (w / 2 + 8) / rc))) return false;
-            if (side > 0 && L.ramps.some((rp) => rp.hi.id === lv.id && angDist(mid, rp.a1) < 10 / rc)) return false;
-            if (lv.id === 'base' && side > 0 && (angDist(mid, Math.PI / 2) < 14 / rc || angDist(mid, Math.PI) < 12 / rc)) return false;
-            if (L.inRiver(lot.x, lot.y)) return false;
-            return !lots.some((o) => lotsOverlap(o, lot, 0.3)) && !hits(lot);
-          })();
-          if (ok) { lots.push(lot); a += (w + gap) / rc; } else a += 1.5 / rc;
-        }
-      }
-      if (lots.length < lv.houses) throw new Error(`${lv.id}: only ${lots.length} lots for ${lv.houses} houses`);
-      lots.sort((p, q) => p.a - q.a);
-      const homes = new Set(pickEven(lots.map((_, i) => i), lv.houses));
-      lots.forEach((lot, i) => {
-        const z = lv.zAt(lot.a), { a, side, ...rest } = lot;
-        if (homes.has(i)) { add(lv.id, lot.x, lot.y, z, lot.facing, Math.max(lot.w, lot.d)); Object.assign(houses.at(-1), { w: lot.w, d: lot.d }); }
-        else L.fillers.push({ id: `${lv.id}-shop-${String(L.fillers.length + 1).padStart(3, '0')}`, street: lv.id, z, kind: 'shop', ...rest, size: Math.max(lot.w, lot.d) });
-      });
-    }
-  }
-  return houses;
+  // ---------- building lots ----------
+  placeLots(L);
+  const cl = landmarks.cindy_lou?.pos;
+  if (cl) L.cindyLou = L.houses.reduce((a, b) => (Math.hypot(a.x - cl[0], a.y - cl[1]) < Math.hypot(b.x - cl[0], b.y - cl[1]) ? a : b));
+  return L;
 }
 
-// ---------- stair builders ----------
-const STEP_SLOPE = 0.62;   // rise per metre walked: steep, storybook stairs
-function polar(r, a, z) { return [r * Math.cos(a), r * Math.sin(a), z]; }
-
-// Leaves the upper edge, curls out over the wall and winds down along its face in an S-curve.
-function swoopStair(lo, hi, rb, a, rnd, ok, preferDir) {
-  let dir = preferDir ?? (rnd() < 0.5 ? 1 : -1);
-  const rc = rb + 2.3, zTop = hi.zAt(a);
-  const spanFor = (d) => { let S = (zTop - lo.zAt(a)) / STEP_SLOPE; for (let k = 0; k < 3; k++) S = (zTop - lo.zAt(a + (d * (S + 2)) / rc)) / STEP_SLOPE; return S; };
-  // Wind whichever way stays clear of merges and the flat north face.
-  let S = spanFor(dir);
-  const clear = (d, S) => { for (let s = 0; s <= S + 3; s += 2) if (!ok(a + (d * s) / rc)) return false; return true; };
-  if (preferDir === undefined && !clear(dir, S) && clear(-dir, spanFor(-dir))) { dir = -dir; S = spanFor(dir); }
-  const pts = [polar(rb - 1.6, a, zTop), polar(rb + 0.4, a + (dir * 0.6) / rb, zTop)];
-  const n = Math.ceil(S / 0.35);
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, s = 1.6 + t * S, ang = a + (dir * s) / rc;
-    const z = Math.max(zTop + (lo.zAt(a + (dir * (1.6 + S)) / rc) - zTop) * t, lo.zAt(ang) + 0.02);
-    pts.push(polar(rc + 0.9 * Math.sin(Math.PI * t) * Math.sin(Math.PI * t * 2), ang, z));
-  }
-  const end = a + (dir * (1.6 + S + 1.4)) / rc;
-  pts.push(polar(rc, end, lo.zAt(end)));
-  return { kind: 'swoop', pts, w: 2.2, lo: lo.id, hi: hi.id };
-}
-
-// A corkscrew of steps round a stone column, with a little bridge back to the upper street.
-function spiralStair(lo, hi, rb, a, rnd) {
-  const cr = rb + 3.4, cx = cr * Math.cos(a), cy = cr * Math.sin(a);
-  const zBot = lo.zAt(a), zTop = hi.zAt(a), rise = zTop - zBot;
-  // Exit faces the hill (a + pi); a half-integer number of turns puts the entry on the street side (a).
-  const turns = Math.max(0.5, Math.floor(rise / 3.8 - 0.5) + 0.5);
+// A spiral stair tower: steps corkscrew round a column at (cx, cy) from zBot to zTop, then a
+// short bridge leads off toward `face` (the upper street).
+function spiralTower(cx, cy, face, zBot, zTop, rnd) {
+  const rise = zTop - zBot, turns = Math.max(0.5, Math.floor(rise / 3.8 - 0.5) + 0.5);
   const dir = rnd() < 0.5 ? 1 : -1, R = 1.7;
-  const phiEnd = a + Math.PI, phi0 = phiEnd - dir * turns * Math.PI * 2;
+  const phi0 = face - dir * turns * Math.PI * 2;
   const n = Math.ceil((turns * Math.PI * 2 * R) / 0.35), pts = [];
-  // Step onto the bottom from the street.
   pts.push([cx + Math.cos(phi0) * (R + 1.2), cy + Math.sin(phi0) * (R + 1.2), zBot]);
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, phi = phi0 + dir * t * turns * Math.PI * 2;
-    pts.push([cx + Math.cos(phi) * R, cy + Math.sin(phi) * R, zBot + rise * t]);
-  }
-  pts.push(polar(rb - 0.2, a, zTop), polar(rb - 1.8, a, zTop));
-  return { kind: 'spiral', pts, w: 2.4, col: [cx, cy], R, zBot, zTop, lo: lo.id, hi: hi.id };
+  for (let i = 0; i <= n; i++) { const t = i / n, phi = phi0 + dir * t * turns * Math.PI * 2; pts.push([cx + Math.cos(phi) * R, cy + Math.sin(phi) * R, zBot + rise * t]); }
+  pts.push([cx + Math.cos(face) * (R + 2.2), cy + Math.sin(face) * (R + 2.2), zTop], [cx + Math.cos(face) * (R + 4.5), cy + Math.sin(face) * (R + 4.5), zTop]);
+  return { kind: 'spiral', pts, w: 2.4, col: [cx, cy], R, zBot, zTop };
 }
 
+// ---------- lots along every street ----------
+// Lots are packed along both sides of each street, on that street's shelf. A lot is kept only
+// if the ground under it is level at the street's height, and it's clear of every street,
+// plaza, stair, the river, the trail and other lots. Houses thin out in the countryside.
+function placeLots(L) {
+  const all = [];
+  const LCELL = 16, lotHash = new Map();
+  const hk = (x, y) => `${Math.floor(x / LCELL)},${Math.floor(y / LCELL)}`;
+  const addLotHash = (lot) => { const k = hk(lot.x, lot.y); if (!lotHash.has(k)) lotHash.set(k, []); lotHash.get(k).push(lot); };
+  const overlaps = (lot) => {
+    const cx = Math.floor(lot.x / LCELL), cy = Math.floor(lot.y / LCELL);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of lotHash.get(`${cx + a},${cy + b}`) ?? []) if (Math.abs(o.z - lot.z) < 14 && lotsOverlap(o, lot, 0.4)) return true;
+    return false;
+  };
+  const sq = L.square, sled = L.landmarks.sled?.pos ?? [-20.5, 251];
+  const checkPoints = (lot) => {
+    const c = Math.cos(lot.facing), s = Math.sin(lot.facing), pts = [];
+    for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) pts.push([lot.x + u * lot.d * c - v * lot.w * s, lot.y + u * lot.d * s + v * lot.w * c]);
+    return pts;
+  };
+  const valid = (lot, own, free = false) => {
+    // The floor sits at the highest ground under the lot; the foundation (up to ~8 m of stone
+    // courses) takes up any fall. A back-row lot (free) floors wherever its ground is.
+    const hs = checkPoints(lot).map(([x, y]) => L.terrainHeight(x, y));
+    const top = Math.max(...hs), low = Math.min(...hs);
+    if ((!free && top - lot.z > 0.7) || top - low > 7.2) return false;
+    lot.z = top;
+    if (overlaps(lot)) return false;
+    for (const [x, y] of checkPoints(lot)) {
+      if (L.riverDist(x, y) < L.river.half + 3 || L.onBridge(x, y)) return false;
+      if (L.nearTrail(x, y, 5)) return false;
+      if (L.plazaAt(x, y, 1)) return false;
+      if (L.nearStair(x, y, 1.6)) return false;
+      if (L.underBalcony(x, y, 1)) return false;
+      if (Math.hypot(x - sled[0], y - sled[1]) < 7) return false;
+      const ns = L.nearestStreet(x, y, 14);
+      if (ns && ns.d < ns.s.halfW + 0.8) return false;                            // not on any street
+      if (ns && ns.s !== own && ns.d < ns.s.halfW + 3) return false;
+    }
+    return true;
+  };
+  const place = (lot, street, kind) => { lot.street = street.id; lot.kind = kind; lot.size = Math.max(lot.w, lot.d); all.push(lot); addLotHash(lot); return lot; };
+
+  // Landmark lots first: Who Foods on Main Street, Bricklebaum's by the bridge.
+  const main = L.streetById.main;
+  if (main) {
+    const i = Math.floor(main.pts.length * 0.62), [x, y] = main.pts[i], [px, py] = main.pts[i - 1];
+    const tx = x - px, ty = y - py, tl = Math.hypot(tx, ty), nx = ty / tl, ny = -tx / tl;
+    const lot = { id: 'who-foods', x: x + nx * (main.halfW + 1.2 + 4.5), y: y + ny * (main.halfW + 1.2 + 4.5), z: 0, facing: Math.atan2(-ny, -nx), w: 14, d: 9, unique: true, sign: 'WHO FOODS' };
+    place(lot, main, 'shop'); L.whoFoods = lot;
+    L.landmarks.who_foods.pos = [lot.x, lot.y, 0];
+  }
+  const bk = L.landmarks.bricklebaum;
+  if (bk) place({ id: 'bricklebaum', x: bk.pos[0], y: bk.pos[1], z: 0, facing: 0, w: 11, d: 9, unique: true, landmark: true }, L.streetById.oak ?? main, 'home');
+
+  // Squares and courts first: buildings ring them, shoulder to shoulder, facing in, leaving
+  // gaps where streets and stairs come in.
+  for (const p of L.plazas) {
+    if (p.kind === 'summit') continue;
+    const r = seeded('ring-' + p.id), big = p.kind === 'townsquare';
+    let a = r() * Math.PI * 2;
+    const end = a + Math.PI * 2;
+    while (a < end) {
+      const w = (big ? 7 : 5.5) + r() * 3.5, depth = 5.2 + r() * 1.6, rr = p.r + 1.4 + depth / 2;
+      const x = p.x + Math.cos(a) * rr, y = p.y + Math.sin(a) * rr;
+      const ns = L.nearestStreet(x, y, 30);
+      const lot = { x, y, z: p.z, facing: a + Math.PI, w, d: depth, id: `${p.id}-ring${Math.round(a * 100)}` };
+      const own = ns?.s;
+      if (own && valid(lot, own)) { place(lot, own, 'lot'); a += (w + 0.6 + r() * 0.8) / rr; } else a += 1.5 / rr;
+    }
+  }
+  for (const s of L.streets) {
+    const r = seeded('lots-' + s.id);
+    const onHill = s.z.some((z) => z > 3);
+    for (const side of [1, -1]) {
+      let d = 6;
+      while (d < s.len - 4) {
+        const i = Math.min(s.len, Math.round(d));
+        const [x, y] = s.pts[i], [px, py] = s.pts[Math.max(0, i - 1)], [qx, qy] = s.pts[Math.min(s.len, i + 1)];
+        const tx = qx - px, ty = qy - py, tl = Math.hypot(tx, ty) || 1, nx = (-ty / tl) * side, ny = (tx / tl) * side;
+        // Outskirts: fewer, more spread-out houses, set further back.
+        const far = onHill ? 0 : Math.max(0, Math.min(1, (Math.hypot(x - sq.pos[0], y - sq.pos[1]) - 110) / 130));
+        const w = 5.5 + r() * 4, depth = onHill ? 5.2 + r() * 1.4 : 5.2 + r() * 2.2, gap = 0.5 + r() * 0.9 + far * (3 + r() * 9);
+        const set = s.halfW + 1.3 + far * r() * 4 + depth / 2;
+        const lot = { x: x + nx * set, y: y + ny * set, z: s.z[i], facing: Math.atan2(-ny, -nx), w, d: depth };
+        lot.id = `${s.id}-${side > 0 ? 'a' : 'b'}${i}`;
+        const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true) || p.z - s.z[i] > 3.6 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
+        if (valid(lot, s) || (s.upSide?.[i] === side && perched())) {
+          place(lot, s, 'lot'); d += w + gap;
+          // Downhill of a hill street, more houses step down the slope behind the front row
+          // (staggered, facing the view), until the next street's shelf.
+          // Uphill, they climb above it on their own foundations, facing down toward the street.
+          if (s.upSide[i]) {
+            const down = s.upSide[i] === -side;
+            let back = set + depth / 2;
+            for (let row = 1; row <= (down ? 4 : 3); row++) {
+              const d2 = 5 + r() * 1.6, w2 = 5.5 + r() * 3.5, off = (r() - 0.5) * 3;
+              back += 1.6 + r() * 1.4 + d2 / 2;
+              const tx2 = -ny * side, ty2 = nx * side;
+              const b2 = { x: x + nx * back + tx2 * off, y: y + ny * back + ty2 * off, z: -99, facing: down ? Math.atan2(ny, nx) : Math.atan2(-ny, -nx), w: w2, d: d2, id: `${lot.id}r${row}` };
+              if (!valid(b2, s, true)) break;
+              place(b2, s, 'lot');
+              back += d2 / 2;
+            }
+          }
+        } else d += 1.5;
+      }
+    }
+  }
+  // 223 homes, spread evenly through the town (in street order); the rest are shops.
+  const plain = all.filter((l) => !l.unique);
+  const total = L.town.total_houses ?? 223;
+  const homes = new Set(pickEven(plain.map((_, i) => i), total));
+  plain.forEach((lot, i) => { lot.kind = homes.has(i) ? 'home' : 'shop'; });
+  L.houses = all.filter((l) => l.kind === 'home' && !l.landmark).map((l) => Object.assign(l, { stolen: false }));
+  L.fillers = all.filter((l) => !(l.kind === 'home' && !l.landmark));
+  L.lots = all;
+}
+
+// ---------- geometry helpers ----------
 // Do two rectangular lots overlap (with `pad` metres of clearance)? Separating-axis test.
 export function lotsOverlap(a, b, pad = 0) {
   const corners = (l) => {
@@ -475,13 +764,6 @@ function seeded(seed) {
   for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
   return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-
-// Choose n angles spaced evenly over the valid part of a circle.
-function spread(valid, n, r) {
-  const steps = 3600, ok = [];
-  for (let i = 0; i < steps; i++) { const a = (i / steps) * 2 * Math.PI - Math.PI; if (valid(a)) ok.push(a); }
-  return pickEven(ok, n);
-}
 function pickEven(list, n) {
   if (n <= 0) return [];
   if (list.length < n) throw new Error(`not enough room: need ${n}, have ${list.length}`);
@@ -489,16 +771,47 @@ function pickEven(list, n) {
   for (let i = 0; i < n; i++) out.push(list[Math.floor(((i + 0.5) / n) * list.length)]);
   return out;
 }
-
-function polyLength(p) { let t = 0; for (let i = 1; i < p.length; i++) t += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return t; }
-function pointAt(p, d) {
-  for (let i = 1; i < p.length; i++) {
-    const dx = p[i][0] - p[i - 1][0], dy = p[i][1] - p[i - 1][1], len = Math.hypot(dx, dy);
-    if (d <= len || i === p.length - 1) { const t = Math.min(d / len, 1); return { x: p[i - 1][0] + dx * t, y: p[i - 1][1] + dy * t, tx: dx / len, ty: dy / len }; }
-    d -= len;
+// Resample a polyline to points `step` metres apart.
+function densify(pts, step) {
+  const out = [pts[0]];
+  let carry = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i], len = Math.hypot(bx - ax, by - ay);
+    let d = step - carry;
+    while (d <= len) { out.push([ax + ((bx - ax) * d) / len, ay + ((by - ay) * d) / len]); d += step; }
+    carry = len - (d - step);
   }
+  if (Math.hypot(out.at(-1)[0] - pts.at(-1)[0], out.at(-1)[1] - pts.at(-1)[1]) > step * 0.3) out.push(pts.at(-1));
+  return out;
+}
+// Chaikin corner cutting (rounds off the Zig-Zag's hairpins).
+function chaikin(pts, iters) {
+  for (let k = 0; k < iters; k++) {
+    const out = [pts[0]];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1];
+      out.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]);
+    }
+    out.push(pts.at(-1)); pts = out;
+  }
+  return pts;
+}
+// Crossing points of two polylines (merging hits closer than `minGap`).
+function intersections(A, B, minGap) {
+  const hits = [];
+  for (let i = 1; i < A.length; i++) for (let j = 1; j < B.length; j++) {
+    const [x1, y1] = A[i - 1], [x2, y2] = A[i], [x3, y3] = B[j - 1], [x4, y4] = B[j];
+    const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den, u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    const p = [x1 + t * (x2 - x1), y1 + t * (y2 - y1)];
+    if (!hits.some((h) => Math.hypot(h[0] - p[0], h[1] - p[1]) < minGap)) hits.push(p);
+  }
+  return hits;
 }
 export function norm(a) { while (a <= -Math.PI) a += 2 * Math.PI; while (a > Math.PI) a -= 2 * Math.PI; return a; }
 export function angDist(a, b) { return Math.abs(norm(a - b)); }
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function smooth(a, b, x) { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
 function bump(t) { return t >= 1 ? 0 : 0.5 * (1 + Math.cos(Math.PI * t)); }

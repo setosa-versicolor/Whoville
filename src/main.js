@@ -206,28 +206,28 @@ function nearestHouse() {
   return best;
 }
 
-const LEVEL_NAMES = Object.fromEntries(town.streets.map((s) => [s.id, s.name]));
 function whereAmI() {
   const { x, y, z } = player.pos;
-  const r = Math.hypot(x, y);
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
   if (L.onBalcony(x, y)) return 'Summit balcony';
   if (L.onIce(x, y)) return player.sliding ? 'Frozen river · wheee!' : 'Frozen river';
   if (L.onBridge(x, y)) return 'North Bridge';
-  const lv = L.levelAt(r);
-  if (lv) {
-    const onRamp = L.ramps.some((rp) => Math.abs(r - rp.r) < rp.width / 2 && L.angleIn(Math.atan2(y, x), rp.a0, rp.a1) && z > lv.z + 0.5);
-    if (onRamp) return 'The Zig-Zag';
-    return `${LEVEL_NAMES[lv.id] ?? 'Summit Plaza'} · ${Math.round(z)} m up`;
+  const up = z > 3 ? ` · ${Math.round(z)} m up` : '';
+  if (L.onStair(x, y)) {
+    const st = L.stairPaths.find((s) => L.nearStair(x, y, 0.5) && s === s);
+    return `Stairs${st?.hiName ? ` up to ${st.hiName}` : ''}${up}`;
   }
-  if (Math.hypot(x - L.square.pos[0], y - L.square.pos[1]) < L.square.radius) return 'Town Square';
-  if (x < -140 && Math.abs(y) < 250) return 'Lower Town';
-  if (y > 205 && y < 270 && x > -60 && x < 200) return 'Oak Street';
+  const pz = L.plazaAt(x, y);
+  if (pz) return pz.name + up;
+  const ns = L.nearestStreet(x, y, 18);
+  if (ns) return ns.s.name + up;
+  if (Math.hypot(x, y) < L.hillRadius) return `The hillside${up}`;
   if (Math.hypot(x - L.overlook.pos[0], y - L.overlook.pos[1]) < 150) return 'Crumpit Overlook';
   if (y > 700) return 'Mount Crumpit';
   return 'The woods';
 }
 
+const minimapBase = { key: null, canvas: null };
 function drawMinimap() {
   const w = minimap.clientWidth, h = minimap.clientHeight, dpr = Math.min(devicePixelRatio, 2);
   if (minimap.width !== w * dpr) { minimap.width = w * dpr; minimap.height = h * dpr; }
@@ -235,21 +235,36 @@ function drawMinimap() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, w, h);
   const s = (w / 900) * (minimap.classList.contains('big') ? 1.3 : 1);
-  const cx = w / 2 + 110 * s, cy = h / 2 - 30 * s;
+  const cx = w / 2 + 185 * s, cy = h / 2 - 5 * s;
   const P = (x, y) => [cx + x * s, cy - y * s];
-  c.lineCap = 'round';
-  c.strokeStyle = '#7fb6de'; c.lineWidth = L.river.half * 2 * s;
-  c.beginPath(); c.arc(cx, cy, L.river.r * s, -L.river.a0, -L.river.a1, true); c.stroke();
-  for (const lv of L.levels) {
-    c.fillStyle = `rgba(232, 160, 140, ${0.25 + lv.z / 160})`;
-    c.beginPath(); c.arc(cx, cy, lv.outer * s, 0, Math.PI * 2); c.fill();
+  // The static plan (terrain, river, streets, squares) is drawn once into an offscreen canvas.
+  const key = `${w}x${h}x${s}`;
+  if (minimapBase.key !== key) {
+    const off = document.createElement('canvas'); off.width = w * dpr; off.height = h * dpr;
+    const o = off.getContext('2d'); o.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const step = Math.max(3, 2 / s);
+    for (let py = 0; py < h; py += 2) for (let px2 = 0; px2 < w; px2 += 2) {
+      const x = (px2 - cx) / s, y = (cy - py) / s;
+      if (L.inRiver(x, y)) { o.fillStyle = '#7fb6de'; o.fillRect(px2, py, 2, 2); continue; }
+      const zz = L.terrainHeight(x, y);
+      if (zz < 0.5) continue;
+      const v = Math.min(1, zz / 85), sl = L.slopeAt(x, y);
+      o.fillStyle = `rgba(${Math.round(232 - 60 * v)}, ${Math.round(180 - 70 * v)}, ${Math.round(160 - 70 * v)}, ${sl > 1.1 ? 0.85 : 0.45})`;
+      o.fillRect(px2, py, 2, 2);
+    }
+    void step;
+    o.lineCap = 'round'; o.lineJoin = 'round';
+    for (const st of L.streets) {
+      o.strokeStyle = st.kind === 'lane' ? '#d9d4dc' : '#f4f1f6'; o.lineWidth = Math.max(1.5, st.width * s);
+      o.beginPath(); st.pts.forEach(([x, y], i) => (i % 3 && i !== st.len ? null : i ? o.lineTo(cx + x * s, cy - y * s) : o.moveTo(cx + x * s, cy - y * s))); o.stroke();
+    }
+    o.fillStyle = 'rgba(255, 246, 224, 0.85)';
+    for (const pz of L.plazas) { o.beginPath(); o.arc(cx + pz.x * s, cy - pz.y * s, Math.max(2, pz.r * s), 0, 7); o.fill(); }
+    o.strokeStyle = '#d9534f'; o.lineWidth = Math.max(1, 2 * s);
+    for (const st of L.stairPaths) { o.beginPath(); st.pts.forEach(([x, y], i) => (i ? o.lineTo(cx + x * s, cy - y * s) : o.moveTo(cx + x * s, cy - y * s))); o.stroke(); }
+    minimapBase.canvas = off; minimapBase.key = key;
   }
-  c.strokeStyle = '#e8e2e6'; c.lineWidth = Math.max(2, 9 * s);
-  for (const st of town.streets.filter((t) => t.path)) {
-    c.beginPath(); st.path.forEach(([x, y], i) => (i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y)))); c.stroke();
-  }
-  c.strokeStyle = '#d9534f'; c.lineWidth = Math.max(2, 5 * s);
-  for (const rp of L.ramps) { c.beginPath(); c.arc(cx, cy, rp.r * s, -Math.max(rp.a0, rp.a1), -Math.min(rp.a0, rp.a1)); c.stroke(); }
+  c.drawImage(minimapBase.canvas, 0, 0, w, h);
   // The sled and any dropped sacks.
   {
     const [sx, sy] = P(heist.sled.x, heist.sled.y), pulse = 1 + 0.35 * Math.sin(performance.now() / 180);
@@ -263,8 +278,6 @@ function drawMinimap() {
   }
   c.fillStyle = '#f2994a';
   for (const s of heist.sacks) { const [sx, sy] = P(s.p.x, -s.p.z); c.beginPath(); c.arc(sx, sy, 2.5, 0, 7); c.fill(); }
-  c.fillStyle = '#e0a526';
-  for (const st of L.stairPaths) { const p = st.pts[Math.floor(st.pts.length / 2)]; const [px, py] = P(p[0], p[1]); c.beginPath(); c.arc(px, py, 2.5, 0, 7); c.fill(); }
   c.fillStyle = '#2f7d46';
   c.beginPath(); c.arc(...P(L.square.pos[0], L.square.pos[1]), Math.max(3, 12 * s), 0, 7); c.fill();
   c.fillStyle = '#8b93a6';
