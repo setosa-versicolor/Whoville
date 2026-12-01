@@ -121,6 +121,10 @@ The plan is generated in `src/layout.js`:
   a lit fir.
 - **Lanes** branch off along the contours between the loops and end in little **courts**.
   **Hem Lane** follows the river side of the hill foot from the Hill Gate to the bridge.
+- **Market squares:** Crossroads and Lantern Squares are little shopping districts, ringed by
+  shops facing in. Each has market stalls with lanterns, a big lit tree with a star, and
+  strings of lights looping from poles round the rim up over the tree. Corkscrew Way and the
+  Zig-Zag run level across them.
 - **Stairs** climb between the loops, straight up where the slope allows and slanting across
   it where it doesn't, with railings, lanterns and signposts at both ends. **Spiral stair
   towers** drop from ledge lanes to the loop below. Where two stairs cross, the higher one leaps over the
@@ -152,6 +156,7 @@ The plan is generated in `src/layout.js`:
 ![The hill town at night](docs/hill-town-night.png)
 ![A street on the hill](docs/hill-street.png)
 ![A long stair between the loops](docs/hill-stair.png)
+![Crossroads Square market at night](docs/crossroads-market.png)
 ![Plan](docs/plan.png)
 
 ## Storybook streets

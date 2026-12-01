@@ -162,7 +162,7 @@ export function buildLayout(town) {
   // Squares where the Zig-Zag crosses Corkscrew Way, the summit, and the Hill Gate.
   const crossings = intersections(corkscrew.pts, zigzag.pts, 25);
   const SQUARE_NAMES = ['Crossroads Square', 'Lantern Square', 'Tick-Tock Square', 'Pocket Square'];
-  crossings.forEach((c, i) => plazas.push({ id: `square${i}`, name: SQUARE_NAMES[i] ?? 'Little Square', x: c[0], y: c[1], r: 11, kind: 'square' }));
+  crossings.forEach((c, i) => plazas.push({ id: `square${i}`, name: SQUARE_NAMES[i] ?? 'Little Square', x: c[0], y: c[1], r: 15, kind: 'square', market: true }));
   plazas.push({ id: 'summit', name: 'Summit Plaza', x: 0, y: 0, r: HILL_R0 + 2, kind: 'summit', z: SUMMIT_Z });
   plazas.push({ id: 'gate', name: 'Hill Gate', x: -177, y: -2, r: 13, kind: 'square', z: 0 });
   // Bridgefoot: a little square at the south end of the bridge, dug down to the bridge's level,
@@ -346,6 +346,17 @@ export function buildLayout(town) {
     zigzag.pts = zigzag.pts.slice(0, end + 1); zigzag.z = zigzag.z.slice(0, end + 1); zigzag.len = end;
     for (let i = 0; i <= end; i++) if (i > last) zigzag.z[i] = sq.z;
   }
+  // Corkscrew Way and the Zig-Zag run level across each square they share, easing in and out
+  // over 40 m either side (the square is flat; a street climbing through it made a hump).
+  for (const av of [corkscrew, zigzag]) for (const p of plazas.filter((q) => q.id.startsWith('square'))) {
+    // Measured along the street from where it crosses the square (its other loops are left alone).
+    // (The Zig-Zag climbs hard between its squares, so it levels only across the square's middle.)
+    const i0 = nearestIdx(av, p.x, p.y), flat = av === zigzag ? p.r - 8 : p.r + 1, z0 = av.z.slice();
+    const dzAt = (k) => Math.abs(z0[Math.max(0, Math.min(av.len, i0 + k))] - p.z);
+    let run = av === zigzag ? 26 : 14;
+    while (av !== zigzag && run < 160 && Math.max(dzAt(flat + run), dzAt(-flat - run)) / run > 0.1) run += 4;
+    av.z = z0.map((zz, i) => zz + (p.z - zz) * (1 - smooth(flat, flat + run, Math.abs(i - i0))));
+  }
   for (const s of streets) {
     if (s === corkscrew || s === zigzag) continue;
     let z = smoothArr(s.pts.map(([x, y]) => L.baseHeight(x, y)), 8);
@@ -504,7 +515,8 @@ export function buildLayout(town) {
     p.z ??= L.baseHeight(p.x, p.y);
     for (let rr = 0; rr <= p.r; rr += 1.5) {
       const n = Math.max(1, Math.ceil((2 * Math.PI * rr) / 1.5));
-      for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2; offer(p.x + rr * Math.cos(a), p.y + rr * Math.sin(a), 8 + BANK, 10000 + pi, (d) => d - 4, p.z, 7); }
+      const plat = p.market ? 13 : 7;   // market squares get a wide shelf for their ring of shops
+      for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2; offer(p.x + rr * Math.cos(a), p.y + rr * Math.sin(a), plat + 1 + BANK, 10000 + pi, (d) => d - 4, p.z, plat); }
     }
   });
   // Where one stair leaps over another, its steps there fly (a deck on a little stone arch)
@@ -717,7 +729,7 @@ function placeLots(L) {
     // courses) takes up any fall. A back-row lot (free) floors wherever its ground is.
     const hs = checkPoints(lot).map(([x, y]) => L.terrainHeight(x, y));
     const top = Math.max(...hs), low = Math.min(...hs);
-    if ((!free && top - lot.z > 0.7) || top - low > 10) return false;
+    if ((!free && top - lot.z > 0.7) || top - low > (lot.market ? 14 : 10)) return false;
     lot.z = top;
     // The front door must meet the ground: if the ground drops away too far in front of it,
     // turn the house round to face uphill; a smaller drop gets a stoop of steps.
@@ -798,9 +810,12 @@ function placeLots(L) {
       const w = (big ? 7 : 5.5) + r() * 3.5, depth = 5.2 + r() * 1.6, rr = p.r + 1.4 + depth / 2;
       const x = p.x + Math.cos(a) * rr, y = p.y + Math.sin(a) * rr;
       const ns = L.nearestStreet(x, y, 30);
-      const lot = { x, y, z: p.z, facing: a + Math.PI, w, d: depth, id: `${p.id}-ring${Math.round(a * 100)}` };
+      const lot = { x, y, z: p.z, facing: a + Math.PI, w, d: depth, id: `${p.id}-ring${Math.round(a * 100)}`, market: p.market };
       const own = ns?.s;
-      if (own && valid(lot, own)) { place(lot, own, 'lot'); a += (w + 0.6 + r() * 0.8) / rr; } else a += 1.5 / rr;
+      // Market shops may perch a little above the square (a stoop up to the door) or stand on
+      // deep foundations where the ground drops away behind them.
+      const perch = () => { if (!p.market) return false; const q = { ...lot, z: -99 }; if (!valid(q, own, true) || q.z - p.z > 2.2 || q.z < p.z - 0.05) return false; Object.assign(lot, q); return true; };
+      if (own && (valid(lot, own) || perch())) { place(lot, own, 'lot'); a += (w + 0.6 + r() * 0.8) / rr; } else a += 1.5 / rr;
     }
   }
   for (const s of L.streets) {
@@ -863,11 +878,12 @@ function placeLots(L) {
   }
   // 223 homes, spread evenly through the town (in street order); the rest are shops.
   // Marquee lots keep their own kind; the rest of the 223 are picked evenly from the others.
-  const plain = all.filter((l) => !l.unique && !l.marquee);
+  for (const l of all) if (l.market) { l.forced = 'shop'; }
+  const plain = all.filter((l) => !l.unique && !l.marquee && !l.market);
   const total = (L.town.total_houses ?? 223) - all.filter((l) => l.marquee && l.forced === 'home').length;
   const homes = new Set(pickEven(plain.map((_, i) => i), total));
   plain.forEach((lot, i) => { lot.kind = homes.has(i) ? 'home' : 'shop'; });
-  for (const l of all) if (l.marquee) l.kind = l.forced;
+  for (const l of all) if (l.marquee || l.market) l.kind = l.forced;
   L.houses = all.filter((l) => l.kind === 'home' && !l.landmark).map((l) => Object.assign(l, { stolen: false }));
   L.fillers = all.filter((l) => !(l.kind === 'home' && !l.landmark));
   L.lots = all;

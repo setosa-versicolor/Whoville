@@ -853,6 +853,53 @@ function townProps(L, colliders, animated) {
     for (let q = 1; q < 22; q++) { const p = curve.getPoint(q / 22); const b = new THREE.OctahedronGeometry(0.13); b.translate(p.x, p.y - 0.12, p.z); glow.push(clean(tint(b, BULB[(q + k) % 6]))); }
   }
 
+  // --- Market squares on the hill: stalls round the edge, a big lit tree, and strings of lights
+  // looping from poles round the rim up over the tree.
+  for (const pz of L.plazas.filter((q) => q.market)) {
+    const z = pz.z, rim = pz.r - 1.2, tx = pz.x, ty = pz.y;
+    const clearOf = (x, y, d) => !(L.nearestStreet(x, y, d + 6)?.d < d + 3.5) && !L.nearStair(x, y, 1.5);
+    // Stalls on the open stretches of the rim, facing in.
+    let placed = 0;
+    for (let k = 0; k < 14 && placed < 5; k++) {
+      const a = (k / 14) * Math.PI * 2 + 0.3, rr = pz.r - 3.2, x = tx + rr * Math.cos(a), y = ty + rr * Math.sin(a);
+      if (!clearOf(x, y, 1.6)) continue;
+      put(stall(r), x, y, z, a + Math.PI); colliders.push({ x, y, r: 1.7, zMin: z - 1, zMax: z + 3 }); placed++;
+      const lan = new THREE.SphereGeometry(0.16, 8, 6); lan.translate(x - Math.cos(a) * 1.1, z + 2.3, -(y - Math.sin(a) * 1.1)); glow.push(clean(tint(lan, '#ffcf7a')));
+      LAMP_POOLS.push([x - Math.cos(a) * 1.1, y - Math.sin(a) * 1.1, z, 2.3]);
+    }
+    // Poles round the rim, wherever no street or stair comes in.
+    const poles = [];
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + 0.1, x = tx + rim * Math.cos(a), y = ty + rim * Math.sin(a);
+      if (!clearOf(x, y, 0.6) || poles.some((q) => Math.hypot(q[0] - x, q[1] - y) < 4)) continue;
+      poles.push([x, y]);
+      const pole = new THREE.CylinderGeometry(0.08, 0.12, 6.5, 6); pole.translate(x, z + 3.25, -y); body.push(clean(tint(pole, '#2d3a2e')));
+      const cap = new THREE.SphereGeometry(0.16, 8, 6); cap.translate(x, z + 6.6, -y); glow.push(clean(tint(cap, '#ffcf7a')));
+      colliders.push({ x, y, r: 0.3, zMin: z - 1, zMax: z + 7 });
+    }
+    // Strings from each pole up to the tree's top, and from pole to pole round the rim.
+    const top = V(tx, ty, z + 9.2);
+    const string = (a, b, sagM, k) => {
+      const mid = a.clone().lerp(b, 0.5); mid.y -= sagM;
+      const curve = new THREE.QuadraticBezierCurve3(a, mid, b), n = Math.max(6, Math.round(a.distanceTo(b) / 0.7));
+      body.push(clean(tint(new THREE.TubeGeometry(curve, n, 0.025, 3), '#222')));
+      for (let q = 1; q < n; q++) { const p = curve.getPoint(q / n); const bb = new THREE.OctahedronGeometry(0.11); bb.translate(p.x, p.y - 0.1, p.z); glow.push(clean(tint(bb, BULB[(q + k) % 6]))); }
+    };
+    poles.forEach(([x, y], k) => {
+      string(V(x, y, z + 6.3), top, 1.6, k);
+      const [nx, ny] = poles[(k + 1) % poles.length];
+      if (poles.length > 2 && Math.hypot(nx - x, ny - y) < 14) string(V(x, y, z + 6.0), V(nx, ny, z + 6.0), 1.0, k + 3);
+    });
+    // A bigger tree in the middle, hung with baubles.
+    const fir = [];
+    [[2.6, 3.2, 0.2], [2.0, 2.8, 2.2], [1.4, 2.4, 4.1], [0.8, 2.0, 5.8]].forEach(([rad, h, y]) => { const c = new THREE.ConeGeometry(rad, h, 9); c.translate(0, y + h / 2, 0); fir.push(clean(tint(c, '#2f7d46'))); });
+    const trunk = new THREE.CylinderGeometry(0.3, 0.4, 0.8, 6); trunk.translate(0, 0.4, 0); fir.push(clean(tint(trunk, '#5b3d27')));
+    put(fir, tx, ty, z, 0);
+    const star = new THREE.OctahedronGeometry(0.45); star.translate(tx, z + 8.3, -ty); glow.push(clean(tint(star, '#ffd84a')));
+    for (let q = 0; q < 40; q++) { const t = r(), h = 0.6 + t * 7, rad = 2.5 * (1 - t * 0.85) + 0.1, a = r() * 6.28; const bb = new THREE.SphereGeometry(0.13, 6, 5); bb.translate(tx + Math.cos(a) * rad, z + h, -(ty + Math.sin(a) * rad)); glow.push(clean(tint(bb, BULB[q % 6]))); }
+    colliders.push({ x: tx, y: ty, r: 2.4, zMin: z - 1, zMax: z + 9 });
+  }
+
   // --- Signposts at the ends of every stair, pointing where it leads.
   for (const st of L.stairPaths) {
     const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0], bot = st.kind === 'spiral' ? st.pts[0] : st.pts.at(-1);
@@ -885,7 +932,7 @@ function townProps(L, colliders, animated) {
     }
     const sa = 0.4 + Math.PI / nb, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);   // between two benches
     if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
-    if (pz.kind === 'court' || pz.kind === 'square') {
+    if ((pz.kind === 'court' || pz.kind === 'square') && !pz.market) {
       const fir = [];
       [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 8); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(clean(tint(c, '#2f7d46'))); });
       put(fir, pz.x, pz.y, pz.z, 0);

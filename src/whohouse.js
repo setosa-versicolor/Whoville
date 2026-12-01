@@ -703,7 +703,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   for (const sgn of [-1, 1]) drift(-d * 0.1 + (r() - 0.5) * d * 0.3, sgn * (w / 2 + 0.05), d * 0.38, 0.75 + r() * 0.3, 0.45 + r() * 0.4);
   for (const sgn of [-1, 1]) if (r() < 0.7) drift(d / 2 + 0.1, sgn * (w / 2 - 0.5), 0.6 + r() * 0.3, 0.6 + r() * 0.3, 0.3 + r() * 0.25);
   // A stone foundation reaching underground, so the building sits on sloping streets.
-  for (let k = 0; k < 20; k++) {
+  for (let k = 0; k < 26; k++) {
     const c = col('#8a8278').multiplyScalar(0.78 + ((k * 7) % 5) * 0.06);
     const course = new THREE.BoxGeometry(d * (0.97 - k * 0.003), 0.56, w * (0.97 - k * 0.003)); course.translate(0, 0.02 - 0.28 - k * 0.56, 0);
     out.body.push(setSurf(clean(tint(course, c.getStyle())), SURF.stone));
