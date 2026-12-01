@@ -20,6 +20,24 @@
 // out into the countryside, the houses thinning as they go.
 
 const DEG = Math.PI / 180;
+
+// Where the hand-designed marquee buildings (src/marquee.js) stand, with their footprints
+// (w along the street, d deep). plaza + angle (degrees, where to start looking round its edge),
+// or street + at (fraction along it) + side.
+export const MARQUEE_SITES = [
+  { id: 'toy-emporium', kind: 'shop', w: 16, d: 12, plaza: 'townsquare', angle: 20 },
+  { id: 'music-hall', kind: 'shop', w: 14, d: 11, plaza: 'townsquare', angle: 140 },
+  { id: 'cake-bakery', kind: 'shop', w: 11, d: 10, plaza: 'townsquare', angle: 250 },
+  { id: 'wobbly-inn', kind: 'shop', w: 16, d: 10, street: 'main', at: 0.35, side: 1 },
+  { id: 'clockworks', kind: 'shop', w: 10, d: 9, street: 'main', at: 0.75, side: -1 },
+  { id: 'bell-house', kind: 'home', w: 10, d: 10, plaza: 'gate', angle: 120 },
+  { id: 'bauble-shop', kind: 'shop', w: 10, d: 10, plaza: 'square0', angle: 80 },
+  { id: 'teetering-tower', kind: 'home', w: 8, d: 8, plaza: 'square0', angle: 150 },
+  { id: 'lighthouse-home', kind: 'home', w: 10, d: 9, plaza: 'square1', angle: 70 },
+  { id: 'hat-stack', kind: 'home', w: 10, d: 9, street: 'zigzag', at: 0.2, side: 1, free: true },
+  { id: 'fir-hollow', kind: 'home', w: 11, d: 11, street: 'hem', at: 0.75, side: 1, free: true },
+  { id: 'gumdrop-manor', kind: 'home', w: 12, d: 12, plaza: 'summit', angle: 90 },
+];
 export const SUMMIT_Z = 68;
 const HILL_R0 = 34, HILL_R1 = 176;
 
@@ -150,7 +168,7 @@ export function buildLayout(town) {
   // Contour lanes between the loops of Corkscrew Way, each ending in a court. Most sit midway
   // (reached by long straight stairs); "ledge lanes" sit just above a loop (spiral stair towers).
   const laneBearings = [];
-  for (let bd = 146; bd < 146 + 262; bd += 21) laneBearings.push(bd % 360);
+  for (let bd = 146; bd < 146 + 360; bd += 21) laneBearings.push(bd % 360);
   laneBearings.forEach((bd, i) => {
     const b = bd * DEG, radii = spiralRadiiAt(b);
     for (let k = 0; k < radii.length - 1; k++) {
@@ -174,8 +192,8 @@ export function buildLayout(town) {
       }
         return out;
       };
-      // Curl either way round the hill, but never onto the Zig-Zag's face.
-      const faceOK = (p) => !p.some(([x, y]) => L.angleIn(Math.atan2(y, x), 42 * DEG, 138 * DEG));
+      // Curl either way round the hill, keeping well clear of the Zig-Zag.
+      const faceOK = (p) => !p.some(([x, y]) => zigzag.pts.some((q) => Math.abs(q[0] - x) < 24 && Math.abs(q[1] - y) < 24 && Math.hypot(q[0] - x, q[1] - y) < 24));
       let pts = lanePts(i % 2 ? 1 : -1);
       if (!faceOK(pts)) pts = lanePts(i % 2 ? -1 : 1);
       if (!faceOK(pts)) continue;
@@ -304,11 +322,19 @@ export function buildLayout(town) {
     for (const p of plazas.filter((q) => q.id.startsWith('square'))) anchors.push([nearestIdx(zigzag, p.x, p.y), p.z]);
     anchors.push([zigzag.len, SUMMIT_Z]);
     anchors.sort((a, b) => a[0] - b[0]);
-    zigzag.z = zigzag.pts.map((_, i) => {
-      let k = 0; while (k < anchors.length - 2 && anchors[k + 1][0] < i) k++;
-      const [i0, z0] = anchors[k], [i1, z1] = anchors[k + 1];
-      return z0 + (z1 - z0) * smooth(i0, i1, i) * 0.35 + (z1 - z0) * ((i - i0) / Math.max(1, i1 - i0)) * 0.65;
-    });
+    // Follow the lie of the land, bent (linearly between anchors) to meet each square level,
+    // then cap the grade; repeat so the anchors still hold.
+    const pin = (z) => {
+      const res = anchors.map(([i, za]) => za - z[i]);
+      return z.map((zz, i) => {
+        let k = 0; while (k < anchors.length - 2 && anchors[k + 1][0] < i) k++;
+        const [i0] = anchors[k], [i1] = anchors[k + 1], t = clamp((i - i0) / Math.max(1, i1 - i0), 0, 1);
+        return zz + res[k] + (res[k + 1] - res[k]) * t;
+      });
+    };
+    let zz = pin(smoothArr(zigzag.pts.map(([x, y]) => Math.max(0, L.baseHeight(x, y))), 10));
+    for (let pass = 0; pass < 3; pass++) zz = pin(gradeLimit(zz, 0.13));
+    zigzag.z = zz;
     zigzag.squareIdx = anchors.slice(1, -1).map((a) => a[0]);
     // Past the last square it would run alongside Corkscrew Way's last loop; it ends there instead.
     const last = Math.max(...zigzag.squareIdx), sq = plazas.find((q) => q.id.startsWith('square') && nearestIdx(zigzag, q.x, q.y) === last);
@@ -385,7 +411,6 @@ export function buildLayout(town) {
   const lastAt = [];
   for (let bd = 150; bd < 150 + 360; bd += 4) {
     const b = bd * DEG, radii = spiralRadiiAt(b);
-    if (L.angleIn(b, 40 * DEG, 140 * DEG)) continue;   // the Zig-Zag's face
     for (let k = 0; k < radii.length - 1; k++) {
       if (lastAt[k] !== undefined && bd - lastAt[k] < 45) continue;
       // Straight up the slope where it's gentle enough, else slanting across it.
@@ -668,11 +693,11 @@ function placeLots(L) {
     return pts;
   };
   const valid = (lot, own, free = false) => {
-    // The floor sits at the highest ground under the lot; the foundation (up to ~8 m of stone
+    // The floor sits at the highest ground under the lot; the foundation (up to ~11 m of stone
     // courses) takes up any fall. A back-row lot (free) floors wherever its ground is.
     const hs = checkPoints(lot).map(([x, y]) => L.terrainHeight(x, y));
     const top = Math.max(...hs), low = Math.min(...hs);
-    if ((!free && top - lot.z > 0.7) || top - low > 7.2) return false;
+    if ((!free && top - lot.z > 0.7) || top - low > 10) return false;
     lot.z = top;
     if (overlaps(lot)) return false;
     for (const [x, y] of checkPoints(lot)) {
@@ -701,6 +726,41 @@ function placeLots(L) {
   }
   const bk = L.landmarks.bricklebaum;
   if (bk) place({ id: 'bricklebaum', x: bk.pos[0], y: bk.pos[1], z: 0, facing: 0, w: 11, d: 9, unique: true, landmark: true }, L.streetById.oak ?? main, 'home');
+
+  // Marquee buildings: hand-designed showpieces (src/marquee.js) at the key places: round the
+  // squares, on Main Street, at the Hill Gate, and on the north face seen from the Overlook.
+  // Each site scans for the first spot where its big footprint fits.
+  L.marquees = [];
+  const MQ = Object.fromEntries(MARQUEE_SITES.map((m) => [m.id, m]));
+  for (const site of MARQUEE_SITES) {
+    const tryLot = (lot, street) => {
+      Object.assign(lot, { w: site.w, d: site.d, id: `marquee-${site.id}`, marquee: site.id });
+      if (!valid(lot, street, site.free)) return false;
+      place(lot, street, site.kind); lot.forced = site.kind; L.marquees.push(lot); return true;
+    };
+    if (site.plaza) {
+      const p = L.plazas.find((q) => q.id === site.plaza || q.name === site.plaza);
+      if (!p) continue;
+      const rr = p.r + 1.4 + site.d / 2;
+      for (let k = 0; k < 72; k++) {
+        const a = (site.angle ?? 0) * Math.PI / 180 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 36);
+        const x = p.x + Math.cos(a) * rr, y = p.y + Math.sin(a) * rr, ns = L.nearestStreet(x, y, 40);
+        if (ns && tryLot({ x, y, z: p.z, facing: a + Math.PI }, ns.s)) break;
+      }
+    } else if (site.street) {
+      const s = L.streetById[site.street];
+      if (!s) continue;
+      let done = false;
+      for (let k = 0; k < 120 && !done; k++) {
+        const i = Math.round(clamp(site.at * s.len + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3, 4, s.len - 4));
+        for (const side of [site.side ?? 1, -(site.side ?? 1)]) {
+          const [x, y] = s.pts[i], [nx0, ny0] = s.nrm ? s.nrm[i] : [0, 1], nx = nx0 * side, ny = ny0 * side;
+          const set = s.halfW + 1.3 + site.d / 2;
+          if (tryLot({ x: x + nx * set, y: y + ny * set, z: s.z[i], facing: Math.atan2(-ny, -nx) }, s)) { done = true; break; }
+        }
+      }
+    }
+  }
 
   // Squares and courts first: buildings ring them, shoulder to shoulder, facing in, leaving
   // gaps where streets and stairs come in.
@@ -733,7 +793,7 @@ function placeLots(L) {
         const set = s.halfW + 1.3 + far * r() * 4 + depth / 2;
         const lot = { x: x + nx * set, y: y + ny * set, z: s.z[i], facing: Math.atan2(-ny, -nx), w, d: depth };
         lot.id = `${s.id}-${side > 0 ? 'a' : 'b'}${i}`;
-        const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true) || p.z - s.z[i] > 3.6 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
+        const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true) || p.z - s.z[i] > 9 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
         if (valid(lot, s) || (s.upSide?.[i] === side && perched())) {
           place(lot, s, 'lot'); d += w + gap;
           // Downhill of a hill street, more houses step down the slope behind the front row
@@ -756,11 +816,33 @@ function placeLots(L) {
       }
     }
   }
+  // Infill: houses on the open hillside between the streets, each on its own foundation and
+  // facing downhill (out toward the view), so the hill reads as buildings at every height,
+  // not banks and walls. Reached on foot over the snow.
+  {
+    const r = seeded('infill');
+    const R = L.hillRadius;
+    for (let gy = -R; gy <= R; gy += 6.5) for (let gx = -R; gx <= R; gx += 6.5) {
+      const x = gx + (r() - 0.5) * 3, y = gy + (r() - 0.5) * 3, rad = Math.hypot(x, y);
+      if (rad > R - 2 || rad < L.summit.r + 6) continue;
+      if (L.terrainHeight(x, y) < 2) continue;
+      // Downhill direction from the natural ground's slope.
+      const gxz = L.baseHeight(x + 2, y) - L.baseHeight(x - 2, y), gyz = L.baseHeight(x, y + 2) - L.baseHeight(x, y - 2);
+      if (Math.hypot(gxz, gyz) < 0.2) continue;
+      const facing = Math.atan2(-gyz, -gxz) + (r() - 0.5) * 0.6;
+      const lot = { x, y, z: -99, facing, w: 5.5 + r() * 3, d: 5 + r() * 1.6, id: `infill-${Math.round(x)}-${Math.round(y)}` };
+      const ns = L.nearestStreet(x, y, 40);
+      if (!ns || ns.d < ns.s.halfW + 4.5) continue;
+      if (valid(lot, null, true)) place(lot, ns.s, 'lot');
+    }
+  }
   // 223 homes, spread evenly through the town (in street order); the rest are shops.
-  const plain = all.filter((l) => !l.unique);
-  const total = L.town.total_houses ?? 223;
+  // Marquee lots keep their own kind; the rest of the 223 are picked evenly from the others.
+  const plain = all.filter((l) => !l.unique && !l.marquee);
+  const total = (L.town.total_houses ?? 223) - all.filter((l) => l.marquee && l.forced === 'home').length;
   const homes = new Set(pickEven(plain.map((_, i) => i), total));
   plain.forEach((lot, i) => { lot.kind = homes.has(i) ? 'home' : 'shop'; });
+  for (const l of all) if (l.marquee) l.kind = l.forced;
   L.houses = all.filter((l) => l.kind === 'home' && !l.landmark).map((l) => Object.assign(l, { stolen: false }));
   L.fillers = all.filter((l) => !(l.kind === 'home' && !l.landmark));
   L.lots = all;

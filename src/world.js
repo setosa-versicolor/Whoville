@@ -992,6 +992,12 @@ function forest(L, rand, count) {
     if (Math.hypot(x - rf[0], y - rf[1]) < 45) continue;
     if (Math.hypot(x - L.cave.pos[0], y - L.cave.pos[1]) < 120) continue;
     if (nearTrail(x, y)) continue;
+    // A view corridor: from the Crumpit Overlook the whole hill town shows over the treetops.
+    {
+      const [ox, oy] = L.overlook.pos, dx = x - ox, dy = y - oy, dl = Math.hypot(dx, dy), hl = Math.hypot(ox, oy);
+      const along = (dx * -ox + dy * -oy) / hl, across = Math.abs(dx * oy - dy * ox) / hl;
+      if (along > 12 && along < hl - 150 && across < 30 + along * 0.32 && rand() < 0.88) continue;
+    }
     const k = rand() < 0.5 ? 0 : rand() < 0.6 ? 1 : 2;
     keep[k].push([x, y, 0.8 + Math.pow(rand(), 1.5) * 1.9]);
     if (r < 700) TREE_SPOTS.push([x, -y, L.landHeight(x, y), keep[k].at(-1)[2]]);
