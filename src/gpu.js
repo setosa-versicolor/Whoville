@@ -126,6 +126,8 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     el.onclick = () => el.remove();
     document.body.appendChild(el);
   }
+  let flakesU = null;   // the nearest-lamp list the game keeps for the flakes (fur backlight)
+  scene.traverse((o) => { const u = o.material?.uniforms; if (!flakesU && o.isPoints && u?.uLamps && u?.uFall) flakesU = u; });
   const cache = new Map();
   const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
@@ -138,7 +140,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     else if (mat.userData?.building === 'glass') out = G.glassNodeMaterial(mat);
     else if (mat.userData?.garland && wallsOK) out = W.wallNodeMaterial(mat, { baked, picks, force: { surf: SURF.garland, paint: mat.color } });
     else if (mat.userData?.tree) out = Tr.treeNodeMaterial(mat);
-    else if (mat.userData?.fur) out = M.furNodeMaterial(mat);
+    else if (mat.userData?.fur) out = M.furNodeMaterial(mat, { lamps: flakesU });
     else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
     if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;
     cache.set(key, out);

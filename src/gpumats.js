@@ -312,7 +312,7 @@ export function snowLayerNodeMaterial(layer) {
 // ---------- the Grinch's fur and his snow coat ----------
 // Strands sway downwind, flutter in gusts and catch snow on their tips (as in character.js).
 // Per-strand values the GLSL took from instanceMatrix are precomputed into instanced attributes.
-import { cameraProjectionMatrix, cameraViewMatrix, cos } from 'three/tsl';
+import { cameraProjectionMatrix, cameraViewMatrix, cos, uniformArray, Loop } from 'three/tsl';
 export function prepFurMesh(mesh) {
   if (!mesh.isInstancedMesh || mesh.geometry.attributes.aLen) return;
   mesh.geometry = mesh.geometry.clone();
@@ -328,7 +328,8 @@ export function prepFurMesh(mesh) {
   mesh.geometry.setAttribute('aUp', new THREE.InstancedBufferAttribute(up, 1));
   mesh.geometry.setAttribute('aPatch', new THREE.InstancedBufferAttribute(patch, 1));
 }
-export function furNodeMaterial(src) {
+// lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for backlight.
+export function furNodeMaterial(src, { lamps = null } = {}) {
   const U = src.userData.fur, m = new THREE.MeshStandardNodeMaterial();
   copyBasics(m, src);
   const uWind = reference('value', 'vec3', U.uWind), uTime = reference('value', 'float', U.uTime), uGust = reference('value', 'float', U.uGust);
@@ -347,6 +348,28 @@ export function furNodeMaterial(src) {
   const frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1));
   snowy = max(snowy, frost.mul(mix(0.55, 0.97, smoothstep(0.1, 0.9, aT))));
   m.colorNode = mix(vertexColor().rgb, vec3(0.97, 0.98, 1.0), clamp(varying(snowy), 0, 1));
+  // At night he must read against the dark snow: lamps behind him shine through his fur tips (a
+  // warm glowing outline), the moon rims him cool, and a little lift keeps him from going black.
+  // Worked out per strand (in the vertex stage), so it's cheap.
+  const V = normalize(cameraPosition.sub(wp));
+  let glowV = vec3(0);
+  if (lamps) {
+    const L = uniformArray(lamps.uLamps.value, 'vec3'), count = reference('value', 'float', lamps.uLampCount);
+    const sum = Fn(() => {
+      const acc = float(0).toVar();
+      Loop(lamps.uLamps.value.length, ({ i }) => {
+        const d = L.element(i).sub(wp), dist = length(d), Ld = d.div(dist.max(0.01));
+        const back = pow(max(dot(V.negate(), Ld), 0), 3).mul(1.8).add(0.18);
+        acc.addAssign(back.div(dist.mul(dist).mul(0.012).add(1)).mul(step(float(i), count.sub(0.5))));
+      });
+      return acc;
+    })();
+    glowV = vec3(1.0, 0.62, 0.3).mul(sum);
+  }
+  const MOON = normalize(vec3(-1400, 1500, -3000));
+  const moonRim = pow(float(1).sub(max(dot(V, MOON), 0)), 2).mul(0.05);
+  const strandGlow = varying(glowV.mul(tip.mul(1.2).add(0.25)).add(vec3(0.55, 0.68, 1.0).mul(moonRim).mul(tip)));
+  m.emissiveNode = strandGlow.mul(mix(vertexColor().rgb, vec3(1), 0.55)).mul(uNight).add(vertexColor().rgb.mul(uNight).mul(0.07));
   return m;
 }
 export function skinSnowNodeMaterial(src) {

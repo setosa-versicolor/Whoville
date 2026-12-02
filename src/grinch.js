@@ -122,7 +122,7 @@ export class Player {
     const run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
     // Deep powder slows him down; packed streets don't.
     const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
-    const speed = (run ? 16 : 7) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);
+    const speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
@@ -196,7 +196,7 @@ export class Player {
     if (this.pos.z <= g) {
       this.pos.z = g; this.vz = 0; this.onGround = true;
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
-      if (!wasOnGround && vzBefore < -2) this.rig.land(-vzBefore);
+      if (!wasOnGround && vzBefore < -2) { this.rig.land(-vzBefore); this.camShake = Math.max(this.camShake ?? 0, Math.min(1, (-vzBefore - 4) / 10)); }
       if (!wasOnGround) {
         const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.L.snowDepthAt(this.pos.x, this.pos.y);
         this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
@@ -239,7 +239,7 @@ export class Player {
     this.rig.animate(dt, {
       moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
       speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
-      accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround,
+      accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, rootZ);
@@ -372,11 +372,24 @@ export class Player {
   }
 
   updateCamera(dt) {
-    // Camera: behind and above, kept above the ground.
-    const target = V(this.pos.x, this.pos.y, this.pos.z + 2.2);
+    // Camera: behind and above, kept above the ground. It looks a little ahead of him the way
+    // he's going, comes in lower and closer when he's sneaking, eases out into a wider, lower
+    // framing when he's been standing a while, and gives a little shake on hard landings.
+    const k = Math.min(1, dt * 2.5), cs = (this.camS ??= { lx: 0, ly: 0, sneak: 0, rest: 0 });
+    const hs = Math.hypot(this.hv.x, this.hv.y), lead = Math.min(2.4, hs * 0.3);
+    cs.lx += ((hs > 0.3 ? (this.hv.x / hs) * lead : 0) - cs.lx) * k;
+    cs.ly += ((hs > 0.3 ? (this.hv.y / hs) * lead : 0) - cs.ly) * k;
+    cs.sneak += ((this.mood?.sneak ?? 0) - cs.sneak) * Math.min(1, dt * 1.5);
+    this.stillT = hs < 0.3 && this.onGround ? (this.stillT ?? 0) + dt : 0;
+    cs.rest += ((this.stillT > 3 ? 1 : 0) - cs.rest) * Math.min(1, dt * 0.6);
+    const lookH = 2.2 - 0.6 * cs.sneak - 0.3 * cs.rest;
+    const baseDist = this.dist, basePitch = this.pitch;
+    this.dist = baseDist * (1 - 0.22 * cs.sneak + 0.15 * cs.rest);
+    this.pitch = basePitch - 0.12 * cs.sneak - 0.08 * cs.rest;
+    const target = V(this.pos.x + cs.lx, this.pos.y + cs.ly, this.pos.z + lookH);
     // Pull the camera in front of any building between it and the Grinch. On narrow
     // streets, try swinging up over the rooftops first, so it doesn't end up in his fur.
-    const tx0 = this.pos.x, ty0 = this.pos.y, tz0 = this.pos.z + 2.2;
+    const tx0 = this.pos.x + cs.lx * 0.5, ty0 = this.pos.y + cs.ly * 0.5, tz0 = this.pos.z + lookH;
     const clearFrac = (pitch) => {
       const cx = this.pos.x - Math.cos(this.yaw) * Math.cos(pitch) * this.dist;
       const cy = this.pos.y - Math.sin(this.yaw) * Math.cos(pitch) * this.dist;
@@ -401,7 +414,13 @@ export class Player {
     const want = V(fx, fy, fz);
     if (this.snapCamera) { this.camPos.copy(want); this.snapCamera = false; }
     this.camPos.lerp(want, Math.min(1, dt * 10));
+    this.dist = baseDist; this.pitch = basePitch;       // (the player's own zoom and tilt stay theirs)
     this.camera.position.copy(this.camPos);
+    if (this.camShake > 0) {
+      const a = this.camShake * 0.12, t = performance.now() / 1000;
+      this.camera.position.x += Math.sin(t * 47) * a; this.camera.position.y += Math.sin(t * 61 + 1) * a;
+      this.camShake = Math.max(0, this.camShake - dt * 3);
+    }
     this.camera.lookAt(target);
   }
 }

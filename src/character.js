@@ -277,9 +277,12 @@ export class CharacterRig {
       iris.position.set(s * 0.1, 0.285, 0.282); head.add(iris);
       const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: '#111' }));
       pupil.position.set(s * 0.099, 0.285, 0.31); head.add(pupil);
+      // A catchlight, so the eyes glint even in the dark.
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 6, 4), new THREE.MeshBasicMaterial({ color: '#fffbe8' }));
+      glint.position.set(s * 0.099 - 0.008, 0.297, 0.318); head.add(glint);
       // Heavy upper lid, half closed: the grump look.
       const lid = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), skin);
-      lid.position.copy(eye.position); lid.rotation.x = 0.55; head.add(lid);
+      lid.position.copy(eye.position); lid.rotation.x = 0.55; head.add(lid); (this.lids ??= []).push(lid);
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.12, 4, 8), dark);
       brow.position.set(s * 0.1, 0.375, 0.24); brow.rotation.z = Math.PI / 2 + s * 0.38; head.add(brow);
       const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
@@ -538,6 +541,7 @@ export class CharacterRig {
     const S = (this.S = {}), mk = (k, z, v = 0) => new Spring(v, k, z);
     Object.assign(S, {
       hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
+      squash: mk(170, 0.32), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
       hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
       ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85), fall: mk(60, 0.8),
     });
@@ -564,6 +568,7 @@ export class CharacterRig {
   land(impact) {
     const S = this.springs(), k = Math.min(impact, 14);
     S.hipY.vel -= k * 0.2; S.headX.vel += k * 0.35; S.hunch.vel += k * 0.25;
+    S.squash.vel -= k * 0.045;                     // squash on impact, then spring back
     for (const s of ['L', 'R']) S['shX' + s].vel += k * 0.25;
   }
 
@@ -576,7 +581,8 @@ export class CharacterRig {
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     const S = this.springs(), G = this.gait;
     if (this.resync) { this.resync = false; this.resyncPose(); }
-    G.update(dt, { ...c, sliding: c.slide > 0.05 });
+    const mood = c.mood ?? {};
+    G.update(dt, { ...c, sliding: c.slide > 0.05, lift: (mood.sneak ?? 0) * (c.run ? 0 : 0.24) });
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     const run = c.run && c.moving, amp = c.moving ? clamp(c.speed / (c.run ? 14 : 6.5), 0, 1.1) : 0;
     const wade = c.moving ? clamp((c.depth - 0.2) / 0.2, 0, 1) : 0;
@@ -590,6 +596,12 @@ export class CharacterRig {
     const fr = {};
     for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
 
+    // ---- Acting: the layer that makes him the Grinch, not just a walker ----
+    const A = this.acting(dt, c, mood, run);
+    // Cartoon squash and stretch: a little stretch leaping up, a squash on landing (volume kept).
+    const sq = S.squash.step(!c.onGround && (c.vz ?? 0) > 1.5 ? 0.09 : 0, dt);
+    this.root.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
+
     // Pelvis: leans into accelerations and turns, twists with the stride.
     const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 : 0), dt);
     const leanZ = S.leanZ.step(clamp(-c.accL * 0.016, -0.3, 0.3), dt);
@@ -597,7 +609,7 @@ export class CharacterRig {
     this.hips.rotation.set(leanX, pelvisYaw, leanZ);
     // Hip height: as high as the planted feet allow (so he rises over the stance foot and dips as
     // it reaches forward and back), lower when wading, crouching or running.
-    let hy = 0.93 - (run ? 0.05 : 0) - wade * 0.06 - crouch * 0.22 - slide * 0.1;
+    let hy = 0.93 - (run ? 0.05 : 0) - wade * 0.06 - crouch * 0.22 - slide * 0.1 - A.drop;
     if (c.onGround) {
       let planted = 0;
       for (const f of G.feet) {
@@ -613,10 +625,10 @@ export class CharacterRig {
     this.hips.position.y = S.hipY.step(Math.max(0.45, hy), dt);
 
     // Torso: hunches more running and wading, leans back to brace a skid, winds up for a jump.
-    const hunch = 0.16 + 0.05 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12);
+    const hunch = 0.16 + 0.05 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12) + A.hunch;
     this.torso.rotation.x = S.hunch.step(hunch, dt);
-    this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp, dt);
-    let torsoYaw = -pelvisYaw * 1.4;
+    this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp, dt) + A.shiver;
+    let torsoYaw = -pelvisYaw * 1.4 + A.torsoYaw;
     // A dog-like shake to throw off the snow.
     if (this.shakeT > 0) {
       const k = this.shakeT / 0.7, w = Math.sin(this.t * 38) * k;
@@ -627,8 +639,11 @@ export class CharacterRig {
 
     // Head: keeps his gaze level, looks into turns before his body follows, glances about idle.
     const idle = c.moving ? 0 : 1;
-    this.head.rotation.x = S.headX.step(-(this.torso.rotation.x - 0.16) * 0.55 - leanX * 0.6 + (idle ? Math.sin(this.t * 0.7) * 0.04 : -0.06) + air * 0.12, dt);
-    const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idle * Math.sin(this.t * 0.31) * 0.25 + 0.4 * pelvisYaw, dt);
+    this.head.rotation.x = S.headX.step(-(this.torso.rotation.x - 0.16) * 0.55 - leanX * 0.6 + (idle ? Math.sin(this.t * 0.7) * 0.04 : -0.06) + air * 0.12 + A.headX, dt);
+    const idleWander = idle * Math.sin(this.t * 0.31) * 0.25 * (1 - A.gazeW);
+    const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idleWander + 0.4 * pelvisYaw + A.headY, dt);
+    this.head.rotation.z = S.headZ.step(A.headZ, dt);
+    for (const lid of this.lids ?? []) lid.rotation.x = 0.55 + A.squint * 0.35;
     if (this.shakeT <= 0) this.head.rotation.y = headY;
 
     // Arms: swing against the legs, out for balance wading or in the air, back for a jump.
@@ -642,6 +657,7 @@ export class CharacterRig {
       x = x * (1 - slide) - 0.3 * slide;
       z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide;
       el = el * (1 - slide) - 0.2 * slide;
+      x += A.armX(sd); z += A.armZ(sd); el += A.armEl(sd);
       arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
       arm.shoulder.rotation.z = S['shZ' + s].step(z, dt);
       arm.elbow.rotation.x = S['el' + s].step(el, dt);
@@ -665,8 +681,71 @@ export class CharacterRig {
         const ank = clamp(f.pitch - leanX - sol.hipX - sol.knee, -1.2, 1.2);   // sole flat on the ground
         hx += (sol.hipX - hx) * ik; hz += (sol.hipZ - hz) * ik; kn += (sol.knee - kn) * ik; an += (ank - an) * ik;
       }
+      an += A.ankle(leg.side);
       leg.hip.rotation.x = hx; leg.hip.rotation.z = hz; leg.knee.rotation.x = kn; leg.ankle.rotation.x = an;
     }
+  }
+
+  // A reaction to play out over the next moments ('smug': rubbing his hands after a pilfer).
+  react(kind) { this.reaction = { kind, t: 0, dur: kind === 'smug' ? 1.8 : 1.2 }; }
+
+  // The acting layer, added on top of the locomotion pose. mood (from the game): sneak (0..1,
+  // near a house at night), gaze ({x, y, z} he's eyeing), shiver (0..1, a cold gale), squint
+  // (0..1, a bright lamp close by). Returns offsets for the body, head, arms and ankles.
+  acting(dt, c, mood, run) {
+    const S = this.S, t = this.t, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const sneak = S.sneak.step(run ? (mood.sneak ?? 0) * 0.35 : mood.sneak ?? 0, dt);
+    const moving = c.moving, idleNow = !moving && c.onGround && !(c.slide > 0.05);
+    this.idleT = idleNow ? (this.idleT ?? 0) + dt : 0;
+    const out = { drop: sneak * 0.13, hunch: sneak * 0.32, headX: 0, headY: 0, headZ: 0, torsoYaw: 0, shiver: 0, squint: 0, gazeW: 0 };
+    const arm = { x: { [-1]: 0, [1]: 0 }, z: { [-1]: 0, [1]: 0 }, el: { [-1]: 0, [1]: 0 } };
+    const addArm = (sd, x, z, el, w) => { arm.x[sd] += x * w; arm.z[sd] += z * w; arm.el[sd] += el * w; };
+    // Sneaking: hands up in front, fingers trembling with greed; tiptoe.
+    for (const sd of [-1, 1]) addArm(sd, -0.75 + Math.sin(t * 13 + sd * 2) * 0.05, -sd * 0.05, -1.15 + Math.sin(t * 17 + sd) * 0.08, sneak);
+    let ankle = sneak * 0.32;
+    // Eyeing something: the head turns to it (and back to the way ahead now and then).
+    let gazeYaw = 0;
+    if (mood.gaze) {
+      let a = Math.atan2(mood.gaze.y - c.pos.y, mood.gaze.x - c.pos.x) - c.heading;
+      a = Math.atan2(Math.sin(a), Math.cos(a));
+      if (Math.abs(a) < 2.3) gazeYaw = clamp(a, -1.15, 1.15) * (moving ? 0.6 : 0.85);
+    }
+    out.gazeW = S.gazeW.step(mood.gaze ? 1 : 0, dt);
+    // Sneaking, he checks over his shoulder every few seconds.
+    this.glanceT = (this.glanceT ?? 3) - dt * (sneak > 0.3 ? 1 : 0);
+    if (this.glanceT < 0) { this.glanceT = 3 + Math.random() * 3.5; this.glance = { t: 0, side: Math.random() < 0.5 ? -1 : 1 }; }
+    let glance = 0;
+    if (this.glance) { this.glance.t += dt; const u = this.glance.t / 0.85; if (u >= 1) this.glance = null; else glance = Math.sin(Math.PI * u) * this.glance.side; }
+    out.headY = gazeYaw * out.gazeW * (1 - Math.abs(glance)) + glance * 1.5;
+    out.torsoYaw = glance * 0.35;
+    // Idle fidgets, one after another once he's been still a few seconds.
+    let fid = 0, kind = null;
+    if (this.idleT > 4) {
+      const k = this.idleT - 4, slot = Math.floor(k / 3.4), u = (k % 3.4) / 2.6;
+      kind = ['tap', 'drum', 'sniff', 'grumble', 'scarf'][(slot + (this.fidgetSeed ??= Math.floor(Math.random() * 5))) % 5];
+      fid = u < 1 ? Math.sin(Math.PI * u) : 0;
+    }
+    fid = S.fidget.step(fid, dt);
+    if (kind === 'tap') ankle += 0;                             // (the tapping foot is set below)
+    if (kind === 'drum') for (const sd of [-1, 1]) addArm(sd, -0.85, -sd * 0.45, -1.7 + Math.sin(t * 22 + sd * 1.3) * 0.12, fid);
+    if (kind === 'sniff') { out.headX -= 0.3 * fid; out.headY += Math.sin(t * 11) * 0.06 * fid; }
+    if (kind === 'grumble') { out.headY += Math.sin(t * 8) * 0.3 * fid; out.hunch += 0.12 * fid; for (const sd of [-1, 1]) addArm(sd, 0, sd * 0.25, -0.3, fid); }
+    if (kind === 'scarf') addArm(1, -2.0, -0.25, -2.0 + Math.sin(t * 9) * 0.1, fid);
+    const tapFoot = kind === 'tap' ? fid * Math.max(0, Math.sin(t * 13)) * 0.35 : 0;
+    // A reaction: the smug hand-rub after a pilfer, head tilted, shoulders up.
+    let rw = 0;
+    if (this.reaction) { this.reaction.t += dt; const u = this.reaction.t / this.reaction.dur; if (u >= 1) this.reaction = null; else rw = Math.sin(Math.PI * Math.min(1, u * 1.3)); }
+    rw = S.react.step(rw, dt);
+    if (rw > 0.01) { for (const sd of [-1, 1]) addArm(sd, -0.85 + Math.sin(t * 16 + sd * Math.PI / 2) * 0.12, -sd * 0.38, -1.75, rw); out.headZ += 0.18 * rw; out.hunch += 0.1 * rw; out.headX += 0.12 * rw; }
+    // Cold: shivering, arms hugged round him, when a gale catches him standing about.
+    const shiv = S.shiver.step(moving ? (mood.shiver ?? 0) * 0.3 : mood.shiver ?? 0, dt);
+    out.shiver = Math.sin(t * 41) * 0.035 * shiv;
+    for (const sd of [-1, 1]) addArm(sd, -0.55, -sd * 0.35, -1.9, shiv * (1 - rw) * (moving ? 0.4 : 1));
+    out.hunch += shiv * 0.12;
+    out.squint = S.squint.step(mood.squint ?? 0, dt);
+    out.armX = (sd) => arm.x[sd]; out.armZ = (sd) => arm.z[sd]; out.armEl = (sd) => arm.el[sd];
+    out.ankle = (side) => ankle + (side > 0 ? tapFoot : 0);
+    return out;
   }
 
   // Secondary motion: things hanging off him lag behind his movements and carry on after.

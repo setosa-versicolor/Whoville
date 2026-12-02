@@ -106,7 +106,7 @@ export class Gait {
     // during one swing, and a foot left at the old height would fold up behind him.
     const fromZ = f.from.z + Math.min(0, ctx.pos.z - (f.fromBodyZ ?? ctx.pos.z));
     const base = fromZ + (tz - fromZ) * u;
-    const lift = Math.max(ctx.run ? 0.3 : 0.12, ctx.depth * 0.85 + 0.08);
+    const lift = Math.max(ctx.run ? 0.3 : 0.12, ctx.depth * 0.85 + 0.08, ctx.lift ?? 0);   // (lift: high knees, sneaking)
     // Mid-swing it also clears the higher of the two footholds (a step up, a kerb).
     const clear = Math.max(fromZ, tz) + Math.min(0.06, lift);
     f.p.z = Math.max(base + lift * arc, base + (clear - base) * Math.min(1, arc * 1.6));

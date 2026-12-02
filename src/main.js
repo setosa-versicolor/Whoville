@@ -241,6 +241,7 @@ const actions = {
     if (!near || player.tumble) return;
     if (player.load >= player.maxLoad) { toast('Too many sacks! Get them to the sled'); return; }
     near.stolen = true; stolen++;
+    player.rig.react('smug');
     player.addSack();
     houses.markStolen(L.houses.indexOf(near));
     $('count').textContent = `${stolen} / ${L.houses.length}`;
@@ -443,6 +444,25 @@ function frameBody() {
   moon.visible = stars.visible = mode === 'night';
 
   near = nearestHouse();
+  // His mood, for the rig's acting: sneaking up on an unrobbed house at night (eyeing its door),
+  // shivering in a gale, squinting under a bright lamp.
+  {
+    const night = mode === 'night', P = player.pos;
+    let eye = null, ed = 16;
+    if (night) for (const h of L.houses) {
+      if (h.stolen || Math.abs(h.z - P.z) > 4) continue;
+      const d = Math.hypot(h.door.x - P.x, h.door.y - P.y);
+      if (d < ed) { ed = d; eye = h; }
+    }
+    let lampD = 99;
+    if (night) for (const g of lampGlobes) lampD = Math.min(lampD, Math.hypot(g.x - P.x, g.y - P.z - 3.5, -g.z - P.y));
+    player.mood = {
+      sneak: eye ? Math.min(1, (16 - ed) / 6) : 0,
+      gaze: eye ? { x: eye.door.x, y: eye.door.y, z: eye.z + 1.5 } : null,
+      shiver: Math.max(0, Math.min(1, (wind.gust - 0.55) / 0.3)),
+      squint: night ? Math.max(0, Math.min(1, (6 - lampD) / 3)) : 0.15,
+    };
+  }
   $('prompt').style.display = near ? 'block' : 'none';
   $('btnPilfer').style.display = near ? 'grid' : 'none';
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
