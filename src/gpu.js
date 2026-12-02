@@ -116,7 +116,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   if (houses) { const h = (await import('./gpulights.js')).bulbHalos(scene, houses); scene.userData.bulbs = h?.bulbs ?? null; console.log('bulb halos:', h?.count ?? 0); }
   // Make sure the walls compile on this device; if not, use the earlier (procedural) walls.
   const check = await W.compilesHere(renderer, W.wallNodeMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), { baked, picks }));
-  const wallsOK = check.ok;
+  const wallsOK = check.ok && new URLSearchParams(location.search).get('walls') !== 'simple';   // (?walls=simple: the earlier walls)
   if (!wallsOK) {
     console.warn('baked walls failed to compile here; using the procedural walls:', check.msg);
     // Say so on screen too (phones have no console), small and out of the way; tap to dismiss.

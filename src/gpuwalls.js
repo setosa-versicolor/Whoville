@@ -580,7 +580,7 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     return mat3(col, nrm, vec3(rough, h0, 0));
   })();
   // Hanging signs rock about their brackets: a slow swing with a quicker shiver on top.
-  if (!force) {
+  if (!force && new URLSearchParams(location.search).get('swing') !== '0') {   // (?swing=0: no swinging signs)
     const sP = attribute('aSwingP', 'vec3'), sA = attribute('aSwingA', 'vec3');
     const amp = length(sA), axis = sA.div(amp.max(1e-6));
     const t = reference('value', 'float', BUILDING_U.uTime), ph = sP.x.mul(1.7).add(sP.z.mul(2.3));
