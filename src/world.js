@@ -112,7 +112,16 @@ export function buildWorld(L, { lite = false } = {}) {
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = -p.getZ(i);
     const rd = L.riverDist(x, y);
-    const z = Math.abs(x) < HB - 10 && Math.abs(y) < HB - 10 ? L.terrainHeight(x, y) - 4 : rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y);
+    // Inside the hill's box the fine mesh draws the ground; this coarse one (10 m squares) must stay
+    // entirely beneath it. A square spans several terraces of the hill, so between its corners it
+    // would rise above the lower ones (sloping white sheets you walk through): each corner sits
+    // below the lowest ground within a square of it.
+    let z;
+    if (Math.abs(x) < HB + 12 && Math.abs(y) < HB + 12) {
+      let lo = Infinity;
+      for (let dy = -11; dy <= 11; dy += 2.75) for (let dx = -11; dx <= 11; dx += 2.75) lo = Math.min(lo, L.terrainHeight(x + dx, y + dy));
+      z = Math.abs(x) < HB - 10 && Math.abs(y) < HB - 10 ? lo - 4 : Math.min(lo - 0.5, rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y));
+    } else z = rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y);
     p.setY(i, z);
   }
   ground.computeVertexNormals();
@@ -134,45 +143,12 @@ export function buildWorld(L, { lite = false } = {}) {
     // would be drawn as one diagonal slope from the lower level to the upper: a sloping white
     // wedge you walk inside. Those cells are split instead: a flat upper part, a flat lower part
     // and a vertical stone face between them, where the step really is. Natural slopes stay smooth.
-    const idx = [], xp = [], xw = [], faceN = [];
-    let nv = (n + 1) * (n + 1);
-    const addV = (x, h, y, w) => { xp.push(x, h, -y); xw.push(w); return nv++; };
-    const H = (k) => pos[k * 3 + 1];
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const k = j * (n + 1) + i, ks = [k, k + 1, k + n + 2, k + n + 1];          // corners round the cell
-      const hs = ks.map(H), lo = Math.min(...hs), hi = Math.max(...hs);
-      const cx = -HB + (i + 0.5) * st, cy = -HB + (j + 0.5) * st;
-      const mid = (lo + hi) / 2, high = hs.map((h) => h > mid), nHigh = high.filter(Boolean).length;
-      const saddle = nHigh === 2 && high[0] === high[2];
-      if (hi - lo < 0.7 || L.cutAt(cx, cy) < 0.5 || saddle) { idx.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1); continue; }
-      const P = ks.map((kk) => [pos[kk * 3], -pos[kk * 3 + 2]]);
-      // Each cut point takes its heights from its own edge (the high and low corner on it), so
-      // neighbouring cells share it exactly: the wall runs on unbroken, with a clean top and foot.
-      const upper = [], lower = [], cut = [];
-      let ox = 0, oy = 0;                                            // which way the face looks: downhill
-      for (let c = 0; c < 4; c++) { const w = high[c] ? -1 : 1; ox += w * P[c][0]; oy += w * P[c][1]; }
-      const ol = Math.hypot(ox, oy) || 1; ox /= ol; oy /= ol;
-      for (let c = 0; c < 4; c++) {
-        const d = (c + 1) % 4;
-        (high[c] ? upper : lower).push(addV(P[c][0], hs[c], P[c][1], 0));
-        if (high[c] !== high[d]) {
-          const mx = (P[c][0] + P[d][0]) / 2, my = (P[c][1] + P[d][1]) / 2, eh = Math.max(hs[c], hs[d]), el = Math.min(hs[c], hs[d]);
-          upper.push(addV(mx, eh, my, 0)); lower.push(addV(mx, el, my, 0));
-          const t0 = addV(mx, eh, my, 1), b0 = addV(mx, el, my, 1);
-          faceN.push(t0, ox, oy, b0, ox, oy);
-          cut.push([t0, b0]);
-        }
-      }
-      for (const poly of [upper, lower]) for (let t = 1; t < poly.length - 1; t++) idx.push(poly[0], poly[t + 1], poly[t]);
-      if (cut.length === 2) { const [[a0, a1], [b0, b1]] = cut; idx.push(a0, a1, b0, b0, a1, b1, a0, b0, a1, b0, b1, a1); }   // the face, both windings
-    }
-    const allPos = new Float32Array(pos.length + xp.length); allPos.set(pos); allPos.set(xp, pos.length);
-    const allW = new Float32Array(wall.length + xw.length); allW.set(wall); allW.set(xw, wall.length);
+    const idx = new Uint32Array(n * n * 6);
+    let q = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; idx.set([k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1], q); q += 6; }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(allPos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(allW, 1));
-    g.setIndex(idx); g.computeVertexNormals();
-    // The wall faces look straight out, downhill (two windings cancel out the computed normals).
-    { const N = g.attributes.normal; for (let q2 = 0; q2 < faceN.length; q2 += 3) N.setXYZ(faceN[q2], faceN[q2 + 1], 0, -faceN[q2 + 2]); }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(wall, 1));
+    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
     const hill = new THREE.Mesh(g, HILL);
     hill.receiveShadow = true; hill.castShadow = true;
     world.add(hill);
