@@ -86,7 +86,7 @@ const WOOD = { storybook: vec3(0.33, 0.2, 0.12), close: vec3(0.17, 0.11, 0.075),
 
 function timber(q, c, v, X) {
   const ST = X.T[1], bay = v === 'close' ? 0.62 : 1.5, nb = Math.round(X.T[0] / bay), top = ST - 0.09;
-  const sv = q.y, u = fract(q.x.div(bay)).mul(bay), bayI = floor(q.x.div(bay));
+  const sv = fract(q.y.div(ST)).mul(ST), u = fract(q.x.div(bay)).mul(bay), bayI = floor(q.x.div(bay));   // (wraps: tiles are baked with a margin)
   const wr = 0.1, wp = v === 'close' ? 0.07 : 0.09, wb = 0.075;
   let dRail = min(abs(sv.sub(0.09)), abs(sv.sub(top)));
   if (v === 'close') dRail = min(dRail, abs(sv.sub(1.15)));
@@ -283,48 +283,76 @@ const SURFACES = {
 const variantsOf = (fam) => Object.keys(WALL_VARIANTS[fam]?.variants ?? { std: 1 });
 
 // ---------- baking ----------
-// Bake the given [surface, variant] pairs. Each gets two textures: t0 = colour with no paint
-// (rgb) and relief (a, 0..1 over the surface's range); t1 = colour with white paint (rgb) and
-// roughness (a). A wall's colour is then mix(t0, t1, paint): exact for these patterns, which
-// are all linear in the paint colour.
-export async function bakeWalls(renderer, pairs, { res = 512 } = {}) {
+// Bake the given [surface, variant] pairs into one atlas (two textures): t0 = colour with no
+// paint (rgb) and relief (a, 0..1 over the surface's range); t1 = colour with white paint (rgb)
+// and roughness (a). A wall's colour is then mix(t0, t1, paint): exact for these patterns,
+// which are all linear in the paint colour. One atlas means one code path in the wall shader,
+// whatever the surface: small enough for phone GPUs. Each tile is baked with a gutter of its
+// own repeat around it, so sampling (and the first few mip levels) never bleeds into the next.
+export async function bakeWalls(renderer, pairs, { res = 512, gutter = 32 } = {}) {
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0.5, 0.5, 0)); quad.frustumCulled = false; scene.add(quad);
-  const prev = { rt: renderer.getRenderTarget(), tone: renderer.toneMapping, space: renderer.outputColorSpace };
+  const prev = { rt: renderer.getRenderTarget(), tone: renderer.toneMapping, space: renderer.outputColorSpace, clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // store raw values, not display-encoded ones
-  const flipped = await sampledFlipped(renderer, scene, cam, quad);
-  const out = new Map();
-  for (const [fam, v] of pairs) {
-    const S = SURFACES[fam]; if (!S) continue;
-    const T = S.tile(v), X = periodic(T);
-    const mk = (type) => {
-      const rt = new THREE.RenderTarget(res, res, { type, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
-      rt.texture.wrapS = rt.texture.wrapT = THREE.RepeatWrapping;
-      rt.texture.colorSpace = THREE.NoColorSpace;
-      return rt;
-    };
-    const rts = [mk(THREE.HalfFloatType), mk(THREE.UnsignedByteType)];
-    for (const [k, rt] of rts.entries()) {
+  const flipped = await sampledFlipped(renderer, scene, cam, quad), rowsFlipped = await copyRowsFlipped(renderer, scene, cam, quad);
+  const list = pairs.filter(([fam]) => SURFACES[fam]);
+  const P = res + 2 * gutter, cols = Math.ceil(Math.sqrt(list.length)), rows = Math.ceil(list.length / cols), AW = cols * P, AH = rows * P;
+  const mk = (w, h, type, mips) => {
+    const rt = new THREE.RenderTarget(w, h, { type, depthBuffer: false, generateMipmaps: mips, minFilter: mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    rt.texture.colorSpace = THREE.NoColorSpace;
+    return rt;
+  };
+  const atlas = [mk(AW, AH, THREE.HalfFloatType, true), mk(AW, AH, THREE.UnsignedByteType, true)];
+  const tile = [mk(P, P, THREE.HalfFloatType, false), mk(P, P, THREE.UnsignedByteType, false)];
+  renderer.setClearColor(0x000000, 0);
+  for (const rt of atlas) { renderer.setRenderTarget(rt); renderer.clear(); }
+  const entries = new Map();
+  for (const [i, [fam, v]] of list.entries()) {
+    const S = SURFACES[fam], T = S.tile(v), X = periodic(T);
+    const col = i % cols, row = Math.floor(i / cols);
+    for (const k of [0, 1]) {
       const mat = new THREE.MeshBasicNodeMaterial();
       mat.outputNode = Fn(() => {
-        const q = (flipped ? vec2(uv().x, uv().y.oneMinus()) : uv()).mul(vec2(T[0], T[1]));
+        // Tile coordinates, gutter included; shifted a whole repeat so they're never negative.
+        const t = (flipped ? vec2(uv().x, uv().y.oneMinus()) : uv()).mul(P).sub(gutter).div(res);
+        const q = t.add(1).mul(vec2(T[0], T[1]));
         const s = S.fn(q, vec3(k), v, X);
         return vec4(clamp(s.col, 0, 1), k === 0 ? clamp(s.h.sub(S.lo).div(S.hi - S.lo), 0, 1) : clamp(s.r, 0.05, 1));
       })();
       quad.material = mat;
-      renderer.setRenderTarget(rt);
+      renderer.setRenderTarget(tile[k]);
       renderer.render(scene, cam);
+      renderer.copyTextureToTexture(tile[k].texture, atlas[k].texture, null, new THREE.Vector2(col * P, row * P));
       mat.dispose();
     }
-    out.set(`${fam}:${v}`, { rt0: rts[0], rt1: rts[1], t0: rts[0].texture, t1: rts[1].texture, T, lo: S.lo, hi: S.hi, res });
+    entries.set(`${fam}:${v}`, { col, row: rowsFlipped ? rows - 1 - row : row, T, lo: S.lo, hi: S.hi });
     await new Promise((r) => setTimeout(r, 0));
   }
+  for (const rt of atlas) renderer.backend.generateMipmaps(rt.texture);
+  tile.forEach((t) => t.dispose());
   renderer.setRenderTarget(prev.rt);
   renderer.toneMapping = prev.tone;
   renderer.outputColorSpace = prev.space;
+  renderer.setClearColor(prev.clear, prev.alpha);
   quad.geometry.dispose();
-  return out;
+  return { t0: atlas[0].texture, t1: atlas[1].texture, rt0: atlas[0], rt1: atlas[1], entries, res, gutter, P, AW, AH, maxL: Math.log2(gutter) };
+}
+
+// Whether copying a tile into the atlas counts rows from the other edge than sampling does:
+// copy a white tile into the first row of a two-row target and see which half it shows up in.
+async function copyRowsFlipped(renderer, scene, cam, quad) {
+  const t = new THREE.RenderTarget(4, 4, { depthBuffer: false }), a = new THREE.RenderTarget(4, 8, { depthBuffer: false }), B = new THREE.RenderTarget(1, 1, { depthBuffer: false });
+  a.texture.minFilter = a.texture.magFilter = THREE.NearestFilter;
+  renderer.setClearColor(0x000000, 1); renderer.setRenderTarget(a); renderer.clear();
+  const m1 = new THREE.MeshBasicNodeMaterial(); m1.outputNode = vec4(1, 1, 1, 1);
+  quad.material = m1; renderer.setRenderTarget(t); renderer.render(scene, cam);
+  renderer.copyTextureToTexture(t.texture, a.texture, null, new THREE.Vector2(0, 0));
+  const m2 = new THREE.MeshBasicNodeMaterial(); m2.outputNode = vec4(texture(a.texture, vec2(0.5, 0.25)).rgb, 1);
+  quad.material = m2; renderer.setRenderTarget(B); renderer.render(scene, cam);
+  const px = await renderer.readRenderTargetPixelsAsync(B, 0, 0, 1, 1);
+  m1.dispose(); m2.dispose(); t.dispose(); a.dispose(); B.dispose();
+  return px[0] < 128;
 }
 
 // Whether a texture rendered here comes back upside down when sampled (backends differ): render
@@ -363,17 +391,27 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
   const sId = force ? float(force.surf) : band.select(float(SURF.stone), floor(attribute('aSurf', 'float').add(0.5)));
   const paint = band.select(vec3(0.42, 0.4, 0.37), vertexColor().rgb);
   const arc = force ? float(-1) : attribute('aAlong', 'float');
+  const A = baked;
   const pickOf = (fam) => picks[fam] ?? variantsOf(fam)[0];
-  const entry = (fam) => baked.get(`${fam}:${pickOf(fam)}`) ?? [...baked.entries()].find(([k]) => k.startsWith(fam + ':'))?.[1];
+  const entry = (fam) => A.entries.get(`${fam}:${pickOf(fam)}`) ?? [...A.entries.entries()].find(([k]) => k.startsWith(fam + ':'))?.[1] ?? A.entries.values().next().value;
+  // Each surface's tile size, relief range, place in the atlas and weathering, picked by its id
+  // (selects, not branches: the shader has one path for every surface).
+  const param = (get) => {
+    if (force) { const fam = force.band ? 'stone' : famOf(force.surf); return float(get(entry(fam), fam)); }
+    let v = float(get(entry('plain'), 'plain'));
+    for (const fam of SURF_ORDER) v = sId.equal(SURF[fam]).select(float(get(entry(fam), fam)), v);
+    return v;
+  };
+  const Tx = param((E) => E.T[0]), Ty = param((E) => E.T[1]), lo = param((E) => E.lo), hi = param((E) => E.hi);
+  const cellX = param((E) => E.col * A.P + A.gutter), cellY = param((E) => E.row * A.P + A.gutter), wthr = param((E, fam) => WEATHER[pickOf(fam)] ?? 0.5);
 
   const result = Fn(() => {
     const along = arc.greaterThanEqual(0).select(arc, abs(ng.x).greaterThan(abs(ng.z)).select(p.z.mul(ng.x.sign()), p.x.negate().mul(ng.z.sign())));
     const q = vec2(along, p.y);
-    // The surface frame, from screen derivatives (taken here, before any branching).
+    // The surface frame, from screen derivatives, computed up front (.toVar() pins them here:
+    // WebGPU refuses derivatives inside branches, and the node system would otherwise write
+    // them where they're first used).
     const pv = positionView, N = normalize(normalView);
-    // .toVar() makes each be computed right here: left to itself the node system writes code
-    // where a value is first used, which would put the derivatives inside the per-surface
-    // branches below, and WebGPU refuses derivatives there (WebGL lets it pass).
     const dq1 = dFdx(q).toVar(), dq2 = dFdy(q).toVar(), dp1 = dFdx(pv).toVar(), dp2 = dFdy(pv).toVar();
     const dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     const Tv = normalize(dp2perp.mul(dq1.x).add(dp1perp.mul(dq2.x))).toVar();
@@ -382,54 +420,43 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     const V = normalize(pv.negate()).toVar(), dist = length(pv).toVar();
     const Vt = vec3(dot(V, Tv), dot(V, Bv), dot(V, N).max(0.2)).toVar();
 
-    const col = vec3(0).toVar(), nrm = N.toVar(), rough = float(0.85).toVar(), hgt = float(0.5).toVar(), wthr = float(0.5).toVar();
-    const shade = (fam) => {
-      const E = entry(fam); if (!E) { col.assign(paint); return; }
-      const T = vec2(E.T[0], E.T[1]), range = (E.hi - E.lo) * GAIN, maxL = Math.log2(E.res);
-      const lod = clamp(log2(rho.mul(E.res / Math.min(E.T[0], E.T[1]))), 0, maxL);
-      const H = (u, l = lod) => texture(E.t0, u).level(l).a;
-      const uvP = q.div(T).toVar();
-      // Parallax: march down the line of sight until it passes under the relief.
-      If(dist.lessThan(POM_FAR), () => {
-        const fade = float(1).sub(smoothstep(POM_FAR * 0.6, POM_FAR, dist));
-        const STEPS = 14, R = fade.mul(range);
-        const delta = Vt.xy.div(Vt.z).mul(R).div(T).div(STEPS).negate(), dz = R.div(STEPS);
-        const cur = float(0).toVar(), prevUV = uvP.toVar(), prevDiff = float(0).toVar();
-        Loop(STEPS, () => {
-          const diff = float(1).sub(H(uvP)).mul(R).sub(cur);
-          If(diff.lessThanEqual(0), () => {
-            const w = diff.div(diff.sub(prevDiff).min(-1e-6));
-            uvP.assign(mix(uvP, prevUV, w));
-            Break();
-          });
-          prevUV.assign(uvP); prevDiff.assign(diff);
-          uvP.addAssign(delta); cur.addAssign(dz);
+    const T = vec2(Tx, Ty), range = hi.sub(lo).mul(GAIN);
+    const cell = vec2(cellX, cellY), size = vec2(A.AW, A.AH);
+    const at = (u) => fract(u).mul(A.res).add(cell).div(size);          // tile coords -> atlas
+    const lod = clamp(log2(rho.mul(A.res).div(min(Tx, Ty))), 0, A.maxL).toVar();
+    const H = (u, l = lod) => texture(A.t0, at(u)).level(l).a;
+    const uvP = q.div(T).toVar();
+    // Parallax: march down the line of sight until it passes under the relief.
+    If(dist.lessThan(POM_FAR), () => {
+      const fade = float(1).sub(smoothstep(POM_FAR * 0.6, POM_FAR, dist));
+      const STEPS = 14, R = fade.mul(range);
+      const delta = Vt.xy.div(Vt.z).mul(R).div(T).div(STEPS).negate(), dz = R.div(STEPS);
+      const cur = float(0).toVar(), prevUV = uvP.toVar(), prevDiff = float(0).toVar();
+      Loop(STEPS, () => {
+        const diff = float(1).sub(H(uvP)).mul(R).sub(cur);
+        If(diff.lessThanEqual(0), () => {
+          const w = diff.div(diff.sub(prevDiff).min(-1e-6));
+          uvP.assign(mix(uvP, prevUV, w));
+          Break();
         });
+        prevUV.assign(uvP); prevDiff.assign(diff);
+        uvP.addAssign(delta); cur.addAssign(dz);
       });
-      const h0 = H(uvP);
-      // Lighting follows the relief (slopes from neighbouring texels, wider when far).
-      const e = exp2(lod).div(E.res);
-      const hx = H(uvP.add(vec2(e, 0))).sub(h0).mul(range).div(e.mul(E.T[0]));
-      const hy = H(uvP.add(vec2(0, e))).sub(h0).mul(range).div(e.mul(E.T[1]));
-      nrm.assign(normalize(N.sub(Tv.mul(hx)).sub(Bv.mul(hy))));
-      // Crevices darker than their surroundings; ledges shadow what's just below them.
-      const blur = H(uvP, lod.add(3.5));
-      const cav = clamp(h0.sub(blur).mul(2.4).add(1), 0.55, 1.12);
-      const above = H(uvP.add(vec2(0, 0.035 / E.T[1])));
-      const shadow = clamp(above.sub(h0).mul(range / 0.01), 0, 1);
-      const c0 = texture(E.t0, uvP).level(lod), c1 = texture(E.t1, uvP).level(lod);
-      col.assign(mix(c0.rgb, c1.rgb, paint).mul(cav).mul(float(1).sub(shadow.mul(0.42))));
-      rough.assign(c1.a); hgt.assign(h0); wthr.assign(WEATHER[pickOf(fam)] ?? 0.5);
-    };
-    if (force) shade(force.band ? 'stone' : famOf(force.surf));
-    else {
-      let chain = null;
-      for (const fam of SURF_ORDER) {
-        const body = () => shade(fam);
-        chain = chain ? chain.ElseIf(sId.equal(SURF[fam]), body) : If(sId.equal(SURF[fam]), body);
-      }
-      chain.Else(() => shade('plain'));
-    }
+    });
+    const h0 = H(uvP);
+    // Lighting follows the relief (slopes from neighbouring texels, wider when far).
+    const e = exp2(lod).div(A.res);
+    const hx = H(uvP.add(vec2(e, 0))).sub(h0).mul(range).div(e.mul(Tx));
+    const hy = H(uvP.add(vec2(0, e))).sub(h0).mul(range).div(e.mul(Ty));
+    const nrm = normalize(N.sub(Tv.mul(hx)).sub(Bv.mul(hy)));
+    // Crevices darker than their surroundings; ledges shadow what's just below them.
+    const blur = H(uvP, min(lod.add(3), A.maxL));
+    const cav = clamp(h0.sub(blur).mul(2.4).add(1), 0.55, 1.12);
+    const above = H(uvP.add(vec2(0, float(0.035).div(Ty))));
+    const shadow = clamp(above.sub(h0).mul(range).div(0.01), 0, 1);
+    const c0 = texture(A.t0, at(uvP)).level(lod), c1 = texture(A.t1, at(uvP)).level(lod);
+    const col = mix(c0.rgb, c1.rgb, paint).mul(cav).mul(float(1).sub(shadow.mul(0.42))).toVar();
+    const rough = c1.a.toVar();
     // Weathering by where the wall stands: grime and damp at its foot, rain streaks, frost.
     const foot = float(1).sub(smoothstep(0.0, 1.3, p.y));
     const grime = foot.mul(wthr).mul(noise2(q.mul(vec2(1.2, 2))).mul(0.5).add(0.5));
@@ -437,9 +464,9 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     rough.assign(mix(rough, rough.mul(0.8), grime));
     const streak = smoothstep(0.6, 0.85, noise2(vec2(q.x.mul(2.6), p.y.mul(0.12)))).mul(noise2(vec2(q.x.mul(9), p.y.mul(0.5))).mul(0.6).add(0.4));
     col.mulAssign(float(1).sub(streak.mul(wthr).mul(0.16)));
-    const frost = float(1).sub(smoothstep(0.0, 0.45, p.y)).mul(smoothstep(0.62, 0.8, noise2(q.mul(14)))).mul(wthr).mul(smoothstep(0.3, 0.7, hgt));
+    const frost = float(1).sub(smoothstep(0.0, 0.45, p.y)).mul(smoothstep(0.62, 0.8, noise2(q.mul(14)))).mul(wthr).mul(smoothstep(0.3, 0.7, h0));
     col.assign(mix(col, vec3(0.88, 0.92, 1.0), frost.mul(0.6)));
-    return mat3(col, nrm, vec3(rough, hgt, 0));
+    return mat3(col, nrm, vec3(rough, h0, 0));
   })();
   const colN = result.element(int(0)), nrmN = result.element(int(1)), extra = result.element(int(2));
   m.colorNode = colN;
