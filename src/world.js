@@ -5,7 +5,7 @@ import { singleHouse } from './houses.js';
 import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
 import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
 import { inLot, angDist } from './layout.js';
-import { BUILD } from './buildmat.js';
+import { BUILD, setSurf, SURF, prepParts } from './buildmat.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles: the stones show through in worn tracks (see look.js).
@@ -130,12 +130,49 @@ export function buildWorld(L, { lite = false } = {}) {
       const carved = Math.min(1, Math.max(0, (L.cutAt(x, y) - 0.5) / 1.0));
       wall[k] = Math.max(Math.min(1, Math.max(0, (sl - 1.1) / 0.5)) * carved, Math.min(1, Math.max(0, (sl - 2.0) / 0.8)));
     }
-    const idx = new Uint32Array(n * n * 6);
-    let q = 0;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; idx.set([k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1], q); q += 6; }
+    // A cell straddling a carved step (a retaining wall, the drop between two legs of a hairpin)
+    // would be drawn as one diagonal slope from the lower level to the upper: a sloping white
+    // wedge you walk inside. Those cells are split instead: a flat upper part, a flat lower part
+    // and a vertical stone face between them, where the step really is. Natural slopes stay smooth.
+    const idx = [], xp = [], xw = [], faceN = [];
+    let nv = (n + 1) * (n + 1);
+    const addV = (x, h, y, w) => { xp.push(x, h, -y); xw.push(w); return nv++; };
+    const H = (k) => pos[k * 3 + 1];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * (n + 1) + i, ks = [k, k + 1, k + n + 2, k + n + 1];          // corners round the cell
+      const hs = ks.map(H), lo = Math.min(...hs), hi = Math.max(...hs);
+      const cx = -HB + (i + 0.5) * st, cy = -HB + (j + 0.5) * st;
+      const mid = (lo + hi) / 2, high = hs.map((h) => h > mid), nHigh = high.filter(Boolean).length;
+      const saddle = nHigh === 2 && high[0] === high[2];
+      if (hi - lo < 0.7 || L.cutAt(cx, cy) < 0.5 || saddle) { idx.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1); continue; }
+      const P = ks.map((kk) => [pos[kk * 3], -pos[kk * 3 + 2]]);
+      // Each cut point takes its heights from its own edge (the high and low corner on it), so
+      // neighbouring cells share it exactly: the wall runs on unbroken, with a clean top and foot.
+      const upper = [], lower = [], cut = [];
+      let ox = 0, oy = 0;                                            // which way the face looks: downhill
+      for (let c = 0; c < 4; c++) { const w = high[c] ? -1 : 1; ox += w * P[c][0]; oy += w * P[c][1]; }
+      const ol = Math.hypot(ox, oy) || 1; ox /= ol; oy /= ol;
+      for (let c = 0; c < 4; c++) {
+        const d = (c + 1) % 4;
+        (high[c] ? upper : lower).push(addV(P[c][0], hs[c], P[c][1], 0));
+        if (high[c] !== high[d]) {
+          const mx = (P[c][0] + P[d][0]) / 2, my = (P[c][1] + P[d][1]) / 2, eh = Math.max(hs[c], hs[d]), el = Math.min(hs[c], hs[d]);
+          upper.push(addV(mx, eh, my, 0)); lower.push(addV(mx, el, my, 0));
+          const t0 = addV(mx, eh, my, 1), b0 = addV(mx, el, my, 1);
+          faceN.push(t0, ox, oy, b0, ox, oy);
+          cut.push([t0, b0]);
+        }
+      }
+      for (const poly of [upper, lower]) for (let t = 1; t < poly.length - 1; t++) idx.push(poly[0], poly[t + 1], poly[t]);
+      if (cut.length === 2) { const [[a0, a1], [b0, b1]] = cut; idx.push(a0, a1, b0, b0, a1, b1, a0, b0, a1, b0, b1, a1); }   // the face, both windings
+    }
+    const allPos = new Float32Array(pos.length + xp.length); allPos.set(pos); allPos.set(xp, pos.length);
+    const allW = new Float32Array(wall.length + xw.length); allW.set(wall); allW.set(xw, wall.length);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(wall, 1));
-    g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
+    g.setAttribute('position', new THREE.BufferAttribute(allPos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(allW, 1));
+    g.setIndex(idx); g.computeVertexNormals();
+    // The wall faces look straight out, downhill (two windings cancel out the computed normals).
+    { const N = g.attributes.normal; for (let q2 = 0; q2 < faceN.length; q2 += 3) N.setXYZ(faceN[q2], faceN[q2 + 1], 0, -faceN[q2 + 2]); }
     const hill = new THREE.Mesh(g, HILL);
     hill.receiveShadow = true; hill.castShadow = true;
     world.add(hill);
@@ -211,38 +248,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(new THREE.Mesh(ribbon(trail, 5, (x, y) => L.landHeight(x, y), 0.15), new THREE.MeshStandardMaterial({ color: '#e3dccf' })));
 
   // ---------- bridge ----------
-  const b = L.bridge, bparts = [], bglow = [], N = 30;
-  const deckH = (y) => Math.max(0, ...L.surfaces(b.x, y).filter((z) => z > 0.1));
-  for (let i = 0; i < N; i++) {
-    const y0 = b.y0 + ((b.y1 - b.y0) * i) / N, y1 = b.y0 + ((b.y1 - b.y0) * (i + 1)) / N;
-    const ym = (y0 + y1) / 2, h = deckH(ym);
-    // An arch: the stone body reaches the banks at the ends and thins over the ice.
-    const t = (ym - b.y0) / (b.y1 - b.y0), under = Math.max(0.7, (h - L.landHeight(b.x + b.half, ym)) * Math.pow(Math.abs(2 * t - 1), 3));
-    const stone = new THREE.BoxGeometry(b.half * 2, under, y1 - y0 + 0.05); stone.translate(b.x, h - 0.2 - under / 2, -ym);
-    bparts.push(clean(tint(stone, i % 2 ? '#cfc6bd' : '#c4bab0')));
-    const deck = new THREE.BoxGeometry(b.half * 2 - 0.6, 0.12, y1 - y0 + 0.05); deck.translate(b.x, h - 0.06, -ym);
-    bparts.push(clean(tint(deck, '#9a6b47')));
-    for (const side of [-1, 1]) {
-      const cap = new THREE.BoxGeometry(0.45, 0.85, y1 - y0 + 0.05); cap.translate(b.x + side * (b.half - 0.22), h + 0.42, -ym);
-      bparts.push(clean(tint(cap, '#e7dfd6')));
-      if (i % 6 === 0 || i === N - 1) {
-        const post = new THREE.BoxGeometry(0.7, 1.5, 0.7); post.translate(b.x + side * (b.half - 0.22), h + 0.75, -ym);
-        bparts.push(clean(tint(post, '#d9cfc4')));
-        const lan = new THREE.SphereGeometry(0.22, 8, 6); lan.scale(1, 1.3, 1); lan.translate(b.x + side * (b.half - 0.22), h + 1.75, -ym);
-        bglow.push(clean(tint(lan, '#ffd27a')));
-        LAMP_POOLS.push([b.x + side * (b.half - 0.22), ym, h, 1.75]);
-      }
-    }
-  }
-  // Garlands draped along both parapets.
-  for (const side of [-1, 1]) {
-    const pts = [];
-    for (let k = 0; k <= 40; k++) { const y = b.y0 + ((b.y1 - b.y0) * k) / 40; pts.push(V(b.x + side * (b.half + 0.02), y, deckH(y) + 0.75 - 0.25 * Math.abs(Math.sin(k * Math.PI / 6.67)))); }
-    bparts.push(sweep(pts, 0.09, '#2f6b33', { radial: 4, tubular: 80 }));
-  }
-  const bridge = new THREE.Mesh(mergeGeometries(bparts), new THREE.MeshStandardMaterial({ vertexColors: true }));
-  world.add(new THREE.Mesh(mergeGeometries(bglow), new THREE.MeshBasicMaterial({ vertexColors: true })));
-  bridge.castShadow = true; world.add(bridge);
+  world.add(bridgeMesh(L));
 
   // ---------- landmarks ----------
   world.add(clockTower(L, colliders));
@@ -339,7 +345,49 @@ function clockTower(L, colliders) {
   return g;
 }
 
-function giantTree(L, colliders, animated) {
+// The North Bridge: a stone arch with a plank deck, lantern posts and garlands (also shown in the
+// design studio).
+export function bridgeMesh(L) {
+  const b = L.bridge, bparts = [], bglow = [], N = 30;
+  const deckH = (y) => Math.max(0, ...L.surfaces(b.x, y).filter((z) => z > 0.1));
+  for (let i = 0; i < N; i++) {
+    const y0 = b.y0 + ((b.y1 - b.y0) * i) / N, y1 = b.y0 + ((b.y1 - b.y0) * (i + 1)) / N;
+    const ym = (y0 + y1) / 2, h = deckH(ym);
+    // An arch: the stone body reaches the banks at the ends and thins over the ice.
+    const t = (ym - b.y0) / (b.y1 - b.y0), under = Math.max(0.7, (h - L.landHeight(b.x + b.half, ym)) * Math.pow(Math.abs(2 * t - 1), 3));
+    const stone = new THREE.BoxGeometry(b.half * 2, under, y1 - y0 + 0.05); stone.translate(b.x, h - 0.2 - under / 2, -ym);
+    bparts.push(setSurf(clean(tint(stone, i % 2 ? '#cfc6bd' : '#c4bab0')), SURF.stone));
+    const deck = new THREE.BoxGeometry(b.half * 2 - 0.6, 0.12, y1 - y0 + 0.05); deck.translate(b.x, h - 0.06, -ym);
+    bparts.push(setSurf(clean(tint(deck, '#9a6b47')), SURF.wood));
+    for (const side of [-1, 1]) {
+      const cap = new THREE.BoxGeometry(0.45, 0.85, y1 - y0 + 0.05); cap.translate(b.x + side * (b.half - 0.22), h + 0.42, -ym);
+      bparts.push(setSurf(clean(tint(cap, '#e7dfd6')), SURF.stone));
+      if (i % 6 === 0 || i === N - 1) {
+        const post = new THREE.BoxGeometry(0.7, 1.5, 0.7); post.translate(b.x + side * (b.half - 0.22), h + 0.75, -ym);
+        bparts.push(setSurf(clean(tint(post, '#d9cfc4')), SURF.stone));
+        const lan = new THREE.SphereGeometry(0.22, 8, 6); lan.scale(1, 1.3, 1); lan.translate(b.x + side * (b.half - 0.22), h + 1.75, -ym);
+        bglow.push(clean(tint(lan, '#ffd27a')));
+        LAMP_POOLS.push([b.x + side * (b.half - 0.22), ym, h, 1.75]);
+      }
+    }
+  }
+  // Garlands draped along both parapets.
+  for (const side of [-1, 1]) {
+    const pts = [];
+    for (let k = 0; k <= 40; k++) { const y = b.y0 + ((b.y1 - b.y0) * k) / 40; pts.push(V(b.x + side * (b.half + 0.02), y, deckH(y) + 0.75 - 0.25 * Math.abs(Math.sin(k * Math.PI / 6.67)))); }
+    bparts.push(setSurf(sweep(pts, 0.09, '#2f6b33', { radial: 6, tubular: 120 }), SURF.garland));
+  }
+  // (Tagged with wall surfaces: on WebGPU the bridge gets the baked materials, stone and planks.)
+  prepParts({ body: bparts, glow: [] });
+  const bridgeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); bridgeMat.userData.building = 'body';
+  const bridge = new THREE.Mesh(mergeGeometries(bparts), bridgeMat);
+  const grp = new THREE.Group();
+  grp.add(new THREE.Mesh(mergeGeometries(bglow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  bridge.castShadow = true; bridge.receiveShadow = true; grp.add(bridge);
+  return grp;
+}
+
+export function giantTree(L, colliders = [], animated = []) {
   const [x, y] = L.landmarks.tree.pos;
   const g = new THREE.Group();
   const plaza = new THREE.CircleGeometry(L.square.radius, 64); plaza.rotateX(-Math.PI / 2);
@@ -347,8 +395,12 @@ function giantTree(L, colliders, animated) {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(12, 0.6, 6, 40).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#b9505a' }));
   ring.position.copy(V(x, y, 0.4)); g.add(ring);
   const tiers = [[11, 10, 4], [9, 9, 11], [7, 8, 17.5], [5, 7, 23.5], [3, 5, 28.5]];
+  // (Coloured per vertex, texture coordinates kept: on WebGPU it gets the pine material, needled
+  // boughs with snow resting on them.)
+  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } });
   for (const [r, h, base] of tiers) {
-    const c = new THREE.Mesh(new THREE.ConeGeometry(r, h, 14), new THREE.MeshStandardMaterial({ color: '#2f7d46', roughness: 0.9 }));
+    const cg = tint(new THREE.ConeGeometry(r, h, 28, 3, true), '#2f7d46');
+    const c = new THREE.Mesh(cg, treeMat);
     c.position.copy(V(x, y, base + h / 2)); c.castShadow = true; g.add(c);
   }
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 5, 10), new THREE.MeshStandardMaterial({ color: '#6b4426' }));
@@ -808,6 +860,7 @@ function stall(r) {
 function townProps(L, colliders, animated) {
   const body = [], glow = [], signs = [];
   const r = rng('props');
+  const firs = [];
   const put = (geoms, x, y, z, face, list = body) => {
     const m = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), face), new THREE.Vector3(1, 1, 1));
     for (const g of geoms) list.push(g.clone().applyMatrix4(m));
@@ -961,14 +1014,15 @@ function townProps(L, colliders, animated) {
     if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
     if ((pz.kind === 'court' || pz.kind === 'square') && !pz.market) {
       const fir = [];
-      [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 8); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(clean(tint(c, '#2f7d46'))); });
-      put(fir, pz.x, pz.y, pz.z, 0);
+      [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 16, 2, true); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(tint(c, '#2f7d46').toNonIndexed()); });
+      put(fir, pz.x, pz.y, pz.z, 0, firs);   // (the pine material: see gputrees.js)
       const k2 = pz.kind === 'square' ? 1.6 : 1;
       for (let q = 0; q < 16; q++) { const t = r(), h = (0.5 + t * 2.6) * k2, rad = (1.3 * (1 - t * 0.75) + 0.05) * k2, a = r() * 6.28; const bb = new THREE.OctahedronGeometry(0.09 * k2); bb.translate(pz.x + Math.cos(a) * rad, pz.z + h, -(pz.y + Math.sin(a) * rad)); glow.push(clean(tint(bb, BULB[q % 6]))); }
       colliders.push({ x: pz.x, y: pz.y, r: 1.3 * k2, zMin: pz.z - 1, zMax: pz.z + 5 });
     }
   }
   const g = new THREE.Group();
+  if (firs.length) { const fm = new THREE.Mesh(mergeGeometries(firs), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } })); fm.castShadow = true; g.add(fm); }
   const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   bm.castShadow = true; bm.receiveShadow = true;
   g.add(bm, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));

@@ -23,10 +23,12 @@ export function treeNodeMaterial(src) {
   const around = t.x, down = t.y;
   const instSeed = fract(positionWorld.x.mul(0.013).add(positionWorld.z.mul(0.017)));
   const scallop = n2(vec2(around.mul(18), instSeed.mul(40))).mul(0.6).add(n2(vec2(around.mul(47), 3)).mul(0.4));
-  const needles = n2(vec2(around.mul(140), down.mul(9)));
-  const strands = n2(vec2(around.mul(38), down.mul(3).add(instSeed.mul(9))));
+  // Needles and strands in world units, so a 2 m fir and the 30 m Town Square tree match.
+  const pw = positionWorld, n3 = (v) => mx_noise_float(v).mul(0.5).add(0.5);
+  const needles = n3(vec3(pw.x.mul(16), pw.y.mul(4), pw.z.mul(16)));
+  const strands = n3(vec3(pw.x.mul(4.5), pw.y.mul(1.2).add(instSeed.mul(9)), pw.z.mul(4.5)));
   const up = smoothstep(0.1, 0.6, normalWorld.y);
-  const clump = smoothstep(0.55, 0.72, n2(positionWorld.xz.mul(1.3).add(positionWorld.y.mul(0.7)))).mul(up);
+  const clump = smoothstep(0.62, 0.74, n3(pw.mul(vec3(2.6, 1.4, 2.6)))).mul(up);
   const bark = n2(vec2(around.mul(26), down.mul(2.5)));
   m.colorNode = Fn(() => {
     // Ragged snow edge: cut away the rim of each snow cone in hanging scallops.

@@ -523,7 +523,9 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
 
   const result = Fn(() => {
     const along = arc.greaterThanEqual(0).select(arc, abs(ng.x).greaterThan(abs(ng.z)).select(p.z.mul(ng.x.sign()), p.x.negate().mul(ng.z.sign())));
-    const q = vec2(along, p.y);
+    // Level faces (a bridge deck, ledges, steps) are patterned in the ground plane; the wall
+    // coordinates collapse to a point on them.
+    const q = abs(ng.y).greaterThan(0.7).select(vec2(p.x, p.z), vec2(along, p.y));
     // The surface frame, from screen derivatives, computed up front (.toVar() pins them here:
     // WebGPU refuses derivatives inside branches, and the node system would otherwise write
     // them where they're first used).
