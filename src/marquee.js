@@ -57,7 +57,9 @@ function loft(out, r, { cx = 0, cz = 0, y0 = 0, a, b, H, n = 4.5, N = 28, rows, 
   prof ??= (t) => (1 + flare * Math.exp(-(t * H) / 0.7)) * (1 - waist * Math.sin(Math.PI * t)) * (1 + (top - 1) * t);
   const scale = (yl) => prof(Math.max(0, Math.min(1, yl / H)));
   const off = (yl) => { const t = yl / H; return [cx + lean[0] * t * t, cz + lean[1] * t * t]; };
-  const K = rows ?? Math.max(6, Math.ceil(H / 0.3));
+  // Painted patterns (colorFn) are drawn at the vertices: a finer mesh keeps their edges crisp.
+  if (colorFn) N = Math.max(N * 2, 56);
+  const K = rows ?? Math.max(6, Math.ceil(H / (colorFn ? 0.15 : 0.3)));
   const pos = [], colors = [], surf = [], band = [], along = [], idx = [];
   const base = new THREE.Color(wc), dark = base.clone().multiplyScalar(0.84), groove = base.clone().multiplyScalar(0.68);
   // Real wall surfaces (patterned by the building shader); colorFn walls (stripes etc.) stay plain.
@@ -141,6 +143,9 @@ function boxWins(out, r, bd, { ys, faces = [0, 1, 2, 3], kind = 'pointed', w = 0
 // ---------- BLOCK: lathe (towers, domes, tiers) ----------
 // prof: [[radius, y], ...] from bottom to top along the outside. color: string or (y, angle) => colour.
 function spin(out, prof, { x = 0, z = 0, y0 = 0, segs = 24, color = '#ffffff', lean = [0, 0], wobble = 0, phase = 0, ribs = 0, ribAmp = 0, to = 'body', arc = TAU, a0 = 0, step = 0.34 } = {}) {
+  // Painted patterns follow the triangles, so they're drawn on a mesh four times as fine: their
+  // edges step in teeth a quarter the size (these towers are few, so it costs little).
+  if (typeof color === 'function') { segs *= 4; step /= 4; }
   if (typeof color === 'function' && step) {   // resample so colour bands stay crisp
     const d = [prof[0]];
     for (let k = 1; k < prof.length; k++) {

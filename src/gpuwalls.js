@@ -263,8 +263,13 @@ function logs(q, c, v, X) {
   const hh = X.h(vec2(0, floor(q.y.div(LH))), [1, 8], 1), grain = X.n(q, [0.7, 22]);
   return { col: c.mul(pow(rnd, 0.6).mul(0.5).add(0.5)).mul(hh.mul(0.2).add(0.88)).mul(grain.mul(0.14).add(0.9)), h: pow(rnd, 0.5).mul(0.06).add(grain.mul(0.003)), r: float(0.85) };
 }
+// Painted plaster (the hand-painted marquee walls: stripes, checks, bands): hand-troweled
+// lumps under satin paint with soft brush strokes and the odd hairline crack.
 function plain(q, c, v, X) {
-  return { col: c.mul(X.fbm(q, 1.5).mul(0.08).add(0.95)), h: X.n(q, 5).mul(0.003), r: float(0.8) };
+  const lumps = X.fbm(q, 2.2), trowel = X.n(q, [3.5, 1.8], 2), brush = X.n(q, [2, 30], 4);
+  const vc = X.vor(q, [1.6, 1.3], 0.9), crack = float(1).sub(smoothstep(0.0, 0.02, vc.edge)).mul(smoothstep(0.6, 0.75, X.n(q, 1.2, 6)));
+  const col = c.mul(lumps.mul(0.1).add(0.93)).mul(brush.mul(0.05).add(0.975)).mul(float(1).sub(crack.mul(0.35)));
+  return { col, h: lumps.mul(0.012).add(trowel.mul(0.004)).add(brush.mul(0.0012)).sub(crack.mul(0.004)), r: float(0.55) };
 }
 
 // ---------- joinery: window frames, doors, shutters ----------
@@ -383,7 +388,7 @@ const SURFACES = {
   shingles: { fn: shingles, tile: () => [2.4, 2.4], lo: 0, hi: 0.02 },
   batten: { fn: batten, tile: () => [2.52, 2.52], lo: 0, hi: 0.025 },
   logs: { fn: logs, tile: () => [2.72, 2.72], lo: 0, hi: 0.07 },
-  plain: { fn: plain, tile: () => [3, 3], lo: 0, hi: 0.004 },
+  plain: { fn: plain, tile: () => [3, 3], lo: -0.006, hi: 0.02 },
   trim: { fn: trim, tile: () => [1.2, 1.2], lo: -0.004, hi: 0.004 },
   door: { fn: door, tile: () => [1.2, 2.0], lo: -0.008, hi: 0.022 },
   ice: { fn: ice, tile: () => [0.6, 0.6], lo: 0, hi: 0.006 },

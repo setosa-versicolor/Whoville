@@ -205,7 +205,25 @@ function glassAttrs(g, seed, x0, w, y0, h) {
 const bulb = (x, y, colr) => { const b = new THREE.OctahedronGeometry(0.065); b.translate(x, y, 0.1); return clean(tint(b, colr)); };
 export function window(out, r, opts) {
   WALL_TILT = opts.tilt ?? 0;
+  const mark = marks(out);
   try { windowInner(out, r, opts); } finally { WALL_TILT = 0; }
+  if (opts.bd && !(opts.face)) conformNew(out, mark, opts.bd, opts.x);
+}
+// Bend a flat front-wall feature (built in the plane x = planeX) onto the body's real surface:
+// each vertex keeps its depth in front of the wall, at its own height and place along it, so
+// frames, glass, sills, shutters and doors hug flared feet and curved towers instead of
+// floating in front where the wall falls away.
+const marks = (out) => ({ body: out.body.length, glow: out.glow.length, snow: out.snow.length });
+function conformNew(out, mark, bd, planeX) {
+  if (!bd?.surfX) return;
+  for (const list of ['body', 'glow', 'snow']) for (let k = mark[list]; k < out[list].length; k++) {
+    const P = out[list][k].attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), shift = bd.surfX(y, z) + 0.01 - planeX;
+      if (Number.isFinite(shift) && shift < 0.4 && shift > -0.8) P.setX(i, x + shift);
+    }
+    P.needsUpdate = true;
+  }
 }
 function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, shutter, glow, shop = false, lights = null, flowers = null, wreathOn = false }) {
   glow ??= pick(r, ROOMS);
@@ -248,7 +266,7 @@ function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, 
   const mull = new THREE.BoxGeometry(0.05, h + w * 0.55, 0.05); mull.translate(0, h / 2 + 0.08, 0.03);
   out.body.push(onWall(setSurf(clean(tint(mull, trim)), SURF.trim), x, y - h / 2, z, face, 0.04));
   // A sill board jutting out under the window, snow heaped along it.
-  const board = new THREE.BoxGeometry(w + 0.42, 0.08, 0.26); board.translate(0, -0.15, 0.12);
+  const board = new THREE.BoxGeometry(w + 0.3, 0.08, 0.2); board.translate(0, -0.15, 0.08);
   out.body.push(onWall(setSurf(clean(tint(board, trim)), SURF.trim), x, y - h / 2, z, face, 0.02));
   const sill = new THREE.CapsuleGeometry(0.09, w + 0.16, 3, 6); sill.rotateZ(Math.PI / 2); sill.scale(1, 0.75, 1.1); sill.translate(0, -0.07, 0.14);
   out.snow.push(onWall(clean(sill), x, y - h / 2, z, face, 0.02));
@@ -270,7 +288,12 @@ export function wreath(out, x, y, z, face = 0, R = 0.3) {
   }
 }
 
-export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, lantern = false, garland = null }) {
+export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, lantern = false, garland = null, bd = null }) {
+  const mark = marks(out);
+  doorInner(out, r, { x, z, y, kind, trim, color, wreathOn, lantern, garland });
+  if (bd) conformNew(out, mark, bd, x);
+}
+function doorInner(out, r, { x, z, y, kind, trim, color, wreathOn, lantern, garland }) {
   const make = outline[kind === 'porthole' ? 'roundtop' : kind];
   out.body.push(onWall(setSurf(shapeGeo(make(1.2, 1.75), 0.1, color), SURF.door), x, y + 0.15, z, 0, 0));
   const frame = make(1.55, 1.85); frame.holes.push(make(1.2, 1.75));
@@ -485,7 +508,7 @@ export function cupola(out, r, rf, { wall, trim }) {
 // Shop front: a big window, a striped awning and a glowing sign.
 export function shopFront(out, r, bd, { z, trim }) {
   const w = Math.min(2.2, bd.halfW(1.5) * 1.1), fx = bd.frontX(1.5);
-  window(out, r, { x: windowX(bd, 1.55, z, 1.2, w) ?? fx + windowPush(bd, 1.55, 1.2, w), y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true });
+  window(out, r, { x: windowX(bd, 1.55, z, 1.2, w) ?? fx + windowPush(bd, 1.55, 1.2, w), y: 1.55, z, w, h: 1.2, kind: 'roundtop', trim, glow: '#ffe7a8', shop: true, bd });
   const stripe = pick(r, ['#c8423a', '#2f5e8c', '#3fa7a0', '#8a5a9e', '#e08a2e']);
   const n = Math.max(5, Math.round(w / 0.32));
   for (let k = 0; k < n; k++) {
@@ -560,7 +583,7 @@ function windowsFor(out, r, bd, s, { fromY, reserved = [] }) {
       if (hits(reserved, z - reach, z + reach, y - s.winH / 2 - 0.6, y + s.winH / 2 + wk * 0.75 + 0.4)) continue;
       const wx = windowX(bd, y, z, s.winH, wk);
       if (wx === null) continue;
-      window(out, r, { x: wx, y, z, tilt: s.tilt ? (r() - 0.5) * 2 * s.tilt : 0, w: wk, h: s.winH, kind, trim: s.trim, shutter,
+      window(out, r, { x: wx, y, z, bd, tilt: s.tilt ? (r() - 0.5) * 2 * s.tilt : 0, w: wk, h: s.winH, kind, trim: s.trim, shutter,
         lights: s.lights, flowers: s.flowers && kind !== 'porthole' && y < 6 && !(s.shop && y < 5.8) ? s.flowers : null, wreathOn: s.wreaths && r() < 0.35 });
     }
     // A window or two on the back too (outer-ring houses show their backs to the river and Overlook).
@@ -680,7 +703,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   // The lantern goes on the side away from the ground window, if the wall has room there.
   const winSide = doorZ > g0.midZ(1) ? -1 : 1;
   const lanternSide = Math.abs(doorZ - winSide * 0.98 - g0.midZ(1)) <= 0.8 * g0.halfW(1) ? -winSide : 0;
-  door(out, r, { x: windowX(g0, 1.0, doorZ, 2.0, 1.5) ?? Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' || s.window === 'oval' || s.window === 'diamond' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), wreathOn: !shop && r() < 0.8,
+  door(out, r, { x: windowX(g0, 1.0, doorZ, 2.0, 1.5) ?? Math.max(g0.frontX(0.2), g0.frontX(1)), z: doorZ, kind: s.window === 'tall' || s.window === 'oval' || s.window === 'diamond' ? 'roundtop' : s.window, trim: s.trim, color: pick(r, DOORS), bd: g0, wreathOn: !shop && r() < 0.8,
     lantern: lanternSide !== 0 && r() < 0.5 ? lanternSide : false, garland: r() < 0.35 ? BULBS : null });
   const hood = !shop && !wantStair && !wantBay && r() < 0.35;
   if (hood) porchHood(out, r, { x: g0.frontX(2.3), z: doorZ, color: pick(r, SHUTTERS) });
@@ -693,7 +716,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     if (Math.abs(z - doorZ) - (wk / 2 + wk * 0.5 + 0.27) < 0.95) shutter = null;
     const reach = wk / 2 + (shutter ? wk * 0.5 + 0.27 : 0);
     if (Math.abs(z - g0.midZ(1.8)) + reach <= 0.85 * g0.halfW(1.8) && !hits(reserved, z - reach - 0.3, z + reach + 0.3, 0.8, 3.2))
-      window(out, r, { x: windowX(g0, 1.8, z, s.winH * 0.9, wk) ?? g0.frontX(1.8), y: 1.8, z, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
+      window(out, r, { x: windowX(g0, 1.8, z, s.winH * 0.9, wk) ?? g0.frontX(1.8), y: 1.8, z, bd: g0, w: wk, h: s.winH * 0.9, kind: s.window, trim: s.trim, shutter, lights: s.lights, flowers: s.flowers });
   }
   // Shops keep their ground floor (window, awning, sign) to themselves: upper windows start higher.
   for (const [bd, ss, fromY] of jobs) windowsFor(out, r, bd, ss, { fromY: shop && bd.y0 === 0 ? Math.max(fromY, 5.0) : fromY, reserved: bd === main ? reserved : [] });
