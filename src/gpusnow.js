@@ -98,6 +98,19 @@ function addShapedSnow(L, data, W, G) {
   }
 }
 
+// Steps in the walkable surface (a retaining wall, the drop between two legs of a hairpin
+// street) are cliffs: across one map cell the snow would otherwise blend the two levels into a
+// sloping white bank that isn't there. Mark them as steep, so the cover gives way along them.
+function markSteps(data, W, nx, ny) {
+  const top = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) top[j * nx + i] = data[(j * W + i) * 4];
+  for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+    const c = top[j * nx + i];
+    const step = Math.max(Math.abs(top[j * nx + i - 1] - c), Math.abs(top[j * nx + i + 1] - c), Math.abs(top[(j - 1) * nx + i] - c), Math.abs(top[(j + 1) * nx + i] - c));
+    if (step > 0.7) { const k = (j * W + i) * 4; data[k + 3] = Math.max(data[k + 3], 2.5); }
+  }
+}
+
 // Snow smooths what's under it: soften the small landings and kinks of the streets' surface
 // (they would show as creases along the map's grid), but never across a wall or a step.
 function smoothStreets(data, W, nx, ny) {
@@ -124,6 +137,7 @@ export function bakeSnowMap(L) {
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
   addDrifts(L, data, W, G);
   addShapedSnow(L, data, W, G);
+  markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
@@ -218,6 +232,8 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   col = mix(col, vec3(0.52, 0.62, 0.86), pr.mul(0.85)).mul(float(1).sub(pr.mul(0.25))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
   // Prints and lumps in the light; snow cut away where it would hang down a wall.
   mat.colorNode = Fn(() => {
+    // Where the ground is too steep to hold snow (a wall, a step between two legs of a hairpin; the
+    // bake marks those), the cover gives way.
     const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
     If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
     return col;

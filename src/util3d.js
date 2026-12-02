@@ -49,7 +49,7 @@ export function ribbon(points, width, hFn, lift = 0.05) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [x0, y0, zc0] = pts[i], [x1, y1, zc1] = pts[i + 1];
     const len = Math.hypot(x1 - x0, y1 - y0) || 1, nx = (-(y1 - y0) / len) * width / 2, ny = ((x1 - x0) / len) * width / 2;
-    const h = (x, y, zc) => (hFn ? hFn(x, y) : zc) + lift;
+    const h = (x, y, zc) => (hFn ? hFn(x, y, zc) : zc) + lift;   // (hFn also gets the centre-line height)
     const a = V(x0 + nx, y0 + ny, h(x0 + nx, y0 + ny, zc0)), b = V(x0 - nx, y0 - ny, h(x0 - nx, y0 - ny, zc0));
     const c = V(x1 + nx, y1 + ny, h(x1 + nx, y1 + ny, zc1)), d = V(x1 - nx, y1 - ny, h(x1 - nx, y1 - ny, zc1));
     pos.push(...a.toArray(), ...b.toArray(), ...c.toArray(), ...b.toArray(), ...d.toArray(), ...c.toArray());

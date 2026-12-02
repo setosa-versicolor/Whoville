@@ -180,7 +180,11 @@ export function buildWorld(L, { lite = false } = {}) {
   for (const s of L.streets) {
     // Level across at the street's own height (never tipped up a bank beside it).
     const idx = s.pts.map((_, i) => i).filter((i) => i % 2 === 0 || i === s.len);
-    const g = ribbon(idx.map((i) => [s.pts[i][0], s.pts[i][1], s.z[i]]), s.width, null, 0.05);
+    // Level across at the street's height where the ground beside it rises (a bank, a wall: never
+    // tipped up it), but where the ground falls away (the outside of a hairpin) the edge follows
+    // it down, so the road never floats out over ground he walks on below.
+    const edge = (x, y, zc) => { const t = L.topSurface(x, y); return t < zc - 0.05 ? t : zc; };
+    const g = ribbon(idx.map((i) => [s.pts[i][0], s.pts[i][1], s.z[i]]), s.width, edge, 0.05);
     const m = new THREE.Mesh(g, streetMat(s.kind === 'lane' ? 'lane' : 'street', s.width));
     m.receiveShadow = true; world.add(m);
   }
