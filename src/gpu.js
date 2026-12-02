@@ -79,7 +79,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   const W = await import('./gpuwalls.js'), { wallPicks } = await import('./wallvariants.js');
   const G = await import('./gpuglass.js');
   // The wall materials are baked into textures once, by the GPU (gpuwalls.js).
-  const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: lite ? 256 : 512 });
+  const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: 512 });   // phones too: the detail is the point
   // Windows light the snow in front of them; set up before any snow material is built.
   if (L && houses) console.log('window light pools:', G.setupWindowLight(L, houses));
   const cache = new Map();
