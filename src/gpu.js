@@ -108,6 +108,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   const M = await import('./gpumats.js');
   const W = await import('./gpuwalls.js'), { wallPicks } = await import('./wallvariants.js');
   const G = await import('./gpuglass.js');
+  const Tr = await import('./gputrees.js');
   // The wall materials are baked into textures once, by the GPU (gpuwalls.js).
   const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: 512 });   // phones too: the detail is the point
   // Windows light the snow in front of them; set up before any snow material is built.
@@ -136,6 +137,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     else if (mat.userData?.building === 'body') out = wallsOK ? W.wallNodeMaterial(mat, { baked, picks }) : M.wallNodeMaterial(mat);
     else if (mat.userData?.building === 'glass') out = G.glassNodeMaterial(mat);
     else if (mat.userData?.garland && wallsOK) out = W.wallNodeMaterial(mat, { baked, picks, force: { surf: SURF.garland, paint: mat.color } });
+    else if (mat.userData?.tree) out = Tr.treeNodeMaterial(mat);
     else if (mat.userData?.fur) out = M.furNodeMaterial(mat);
     else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
     if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;

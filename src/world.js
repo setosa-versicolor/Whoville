@@ -1145,16 +1145,18 @@ function forest(L, rand, count) {
   // Three tree shapes so the forest doesn't read as wallpaper: classic three-tier firs,
   // tall slim spruces, and short, round, snow-heavy pines. Each tree gets its own size,
   // squash, lean and shade, and the forest thins out (with clearings) toward the horizon.
+  // (Texture coordinates are kept: the WebGPU tree material uses them to find each cone's rim.)
+  const withUV = (g, col) => { const t = tint(g, col); return t.index ? t.toNonIndexed() : t; };
   const tree = (tiers, green, snow) => {
     const parts = [];
     tiers.forEach(([r, h, y], i) => {
-      const c = new THREE.ConeGeometry(r, h, 8); c.translate(0, y + h / 2 - 1, 0);
-      parts.push(clean(tint(c, i === tiers.length - 1 ? '#f6fbff' : snow)));
-      const under = new THREE.ConeGeometry(r * 0.92, h * 0.6, 8); under.translate(0, y + h * 0.2 - 1.2, 0);
-      parts.push(clean(tint(under, green)));
+      const c = new THREE.ConeGeometry(r, h, 12, 2, true); c.translate(0, y + h / 2 - 1, 0);
+      parts.push(withUV(c, i === tiers.length - 1 ? '#f6fbff' : snow));
+      const under = new THREE.ConeGeometry(r * 0.92, h * 0.6, 12); under.translate(0, y + h * 0.2 - 1.2, 0);
+      parts.push(withUV(under, green));
     });
     const trunk = new THREE.CylinderGeometry(0.3, 0.4, 2, 6); trunk.translate(0, 0.5, 0);
-    parts.push(clean(tint(trunk, '#5b3d27')));
+    parts.push(withUV(trunk, '#5b3d27'));
     return mergeGeometries(parts);
   };
   const kinds = [
@@ -1214,7 +1216,7 @@ function forest(L, rand, count) {
   const g = new THREE.Group();
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
   keep.forEach((list, k) => {
-    const mesh = new THREE.InstancedMesh(kinds[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), list.length);
+    const mesh = new THREE.InstancedMesh(kinds[k], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, userData: { tree: true } }), list.length);
     list.forEach(([x, y, s, zg], i) => {
       e.set((rand() - 0.5) * 0.08, rand() * 6.28, (rand() - 0.5) * 0.08); q.setFromEuler(e);
       m.compose(V(x, y, (zg ?? L.landHeight(x, y)) - 0.2), q, new THREE.Vector3(s * (0.9 + rand() * 0.2), s * (0.85 + rand() * 0.6), s * (0.9 + rand() * 0.2)));
