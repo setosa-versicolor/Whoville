@@ -16,17 +16,30 @@ export class Player {
     this.heading = 0;         // world angle the Grinch faces
     this.yaw = 0; this.pitch = 0.35; this.dist = 11;
     this.keys = new Set();
-    this.phase = 0;
     this.camPos = new THREE.Vector3();
     this.onStep = null;   // (x, y, z, heading, side, running) when a foot plants
     this.onLand = null;   // (x, y, z, impactSpeed) after a jump or fall
     this.onMove = null;   // (x, y, z, heading, dist) every frame he moves
-    this.lastSin = 0;
     this.load = 0; this.maxLoad = 20; this.balance = 0; this.tumble = null;
     this.hv = { x: 0, y: 0 }; this.skidT = 0; this.sliding = false;
     this.stick = { x: 0, y: 0 };   // analog input from the touch thumbstick (y = forward)
     this.touchMode = false;          // camera swings behind him as he walks
     this.lastLook = 0; this.jumpQueued = false;
+    this.crouchT = 0;
+    // Where a foot rests at (x, y): the walkable surface near his own height (never down a
+    // drop he's standing at the edge of), sunk to the bottom of its print.
+    this.footGround = (x, y) => {
+      let g = -Infinity;
+      for (const h of this.L.surfaces(x, y)) if (h <= this.pos.z + 1.1 && h > g) g = h;
+      if (g < this.pos.z - 0.7) g = this.pos.z;
+      return g + this.L.snowDepthAt(x, y) * 0.15;
+    };               // winding up a jump
+    this.look = 0;                  // how far the way he wants to go is from where he faces
+    this.prevHv = { x: 0, y: 0 }; this.acc = { f: 0, l: 0 };
+    // Footprints come from the gait, where each foot actually lands.
+    this.rig.gait.onFootDown = (x, y, z, heading, side, run) => {
+      if (!this.tumble && !this.sliding) this.onStep?.(x + Math.cos(heading) * 0.12, y + Math.sin(heading) * 0.12, z, heading, side, run);
+    };
     this.bindInput();
   }
 
@@ -122,7 +135,8 @@ export class Player {
       tx = Math.cos(dir) * speed; ty = Math.sin(dir) * speed;
       let d = dir - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.heading += d * Math.min(1, dt * (onIce ? 5 : 12));
-    }
+      this.look = d;
+    } else this.look = 0;
     this.skidT = Math.max(0, (this.skidT ?? 0) - dt);
     let grip = !this.onGround ? 0.8 : onIce ? 1.3 : 12 - Math.min(5, depth * 14);
     if (this.onGround && this.skidT > 0) grip *= onIce ? 0.35 : 0.16;
@@ -164,8 +178,13 @@ export class Player {
     }
     // Vertical: gravity toward the highest surface underfoot.
     const g = Math.max(-5, ...this.L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
-    if ((k.has('Space') || this.jumpQueued) && this.onGround) { this.vz = 7.5; this.onGround = false; }
+    // Jumping: a quick crouch to wind up (under a tenth of a second), then the spring.
+    if ((k.has('Space') || this.jumpQueued) && this.onGround && this.crouchT === 0) this.crouchT = 0.075;
     this.jumpQueued = false;
+    if (this.crouchT > 0) {
+      this.crouchT = Math.max(0, this.crouchT - dt);
+      if (this.crouchT === 0 && this.onGround) { this.vz = 7.5; this.onGround = false; }
+    }
     // On touch, the camera drifts round behind him while he walks forward.
     if (this.touchMode && moving && fwd > 0.2 && performance.now() - this.lastLook > 700) {
       const d = Math.atan2(Math.sin(this.heading - this.yaw), Math.cos(this.heading - this.yaw));
@@ -177,6 +196,7 @@ export class Player {
     if (this.pos.z <= g) {
       this.pos.z = g; this.vz = 0; this.onGround = true;
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
+      if (!wasOnGround && vzBefore < -2) this.rig.land(-vzBefore);
       if (!wasOnGround) {
         const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.L.snowDepthAt(this.pos.x, this.pos.y);
         this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
@@ -189,24 +209,24 @@ export class Player {
     else if (this.onGround && this.vz <= 0 && this.pos.z - g < 0.7) { this.pos.z = g; this.vz = 0; } // walking down slopes and stairs
     else this.onGround = false;
 
-    // Footsteps: a foot plants each time the stride swings through zero.
     const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
     if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
-    const sinNow = Math.sin(this.phase + (moving ? dt * (run ? 11 : 7.5) : 0));
-    if (moving && !this.sliding && this.onGround && Math.sign(sinNow) !== Math.sign(this.lastSin) && this.lastSin !== 0) {
-      const side = sinNow > 0 ? 1 : -1;
-      const lx = -Math.sin(this.heading) * 0.24 * side, ly = Math.cos(this.heading) * 0.24 * side;
-      this.onStep?.(this.pos.x + lx + Math.cos(this.heading) * 0.2, this.pos.y + ly + Math.sin(this.heading) * 0.2, this.pos.z, this.heading, side, run);
-    }
-    this.lastSin = sinNow;
     if (hardLanding) { this.stumble(vzBefore < -11 ? 'fall' : 'trip'); return; }
     if (this.tripNext) { this.tripNext = false; this.stumble('trip'); return; }
 
     // Model: its face points along three.js +z, so turn it to the heading.
     // His feet sink to the bottom of his own footprints.
-    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + depth * 0.15));
+    const rootZ = this.pos.z + depth * 0.15;
+    this.model.position.copy(V(this.pos.x, this.pos.y, rootZ));
     this.model.rotation.y = this.heading + Math.PI / 2;
-    this.phase += moving && !this.sliding ? dt * (run ? 11 : 7.5) * Math.min(1.2, Math.max(0.3, hsp / (run ? 14 : 6))) : 0;
+    // His acceleration, along his heading and to his left (lightly smoothed): he leans into it.
+    if (dt > 0) {
+      const ax = (this.hv.x - this.prevHv.x) / dt, ay = (this.hv.y - this.prevHv.y) / dt, ch = Math.cos(this.heading), sh = Math.sin(this.heading);
+      const kA = Math.min(1, dt * 12);
+      this.acc.f += (ax * ch + ay * sh - this.acc.f) * kA;
+      this.acc.l += (-ax * sh + ay * ch - this.acc.l) * kA;
+    }
+    this.prevHv.x = this.hv.x; this.prevHv.y = this.hv.y;
     // Snow settles on him while he stands still; when he sets off, he shakes it off.
     const snowfall = this.wind?.snowfall ?? 0.5;
     if (!moving) this.rig.snow = Math.min(1, this.rig.snow + dt * (0.01 + 0.05 * snowfall));
@@ -216,16 +236,18 @@ export class Player {
     if (this.rig.cover > 0) this.rig.setCover(this.rig.cover - dt / 16);
     this.breathT = (this.breathT ?? 1) - dt;
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
-    this.rig.animate(dt, { phase: this.phase, moving: moving && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0 });
+    this.rig.animate(dt, {
+      moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
+      speed: hsp, vx: this.hv.x, vy: this.hv.y, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
+      accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround,
+    });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
-    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
+    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, rootZ);
 
     // Balance: carrying sacks makes him wobbly. Running, sharp turns, deep snow and rushing
     // down stairs tip him toward a tumble; walking gently or standing still steadies him.
     const turnRate = dt > 0 ? Math.abs(Math.atan2(Math.sin(this.heading - (this.prevHeading ?? this.heading)), Math.cos(this.heading - (this.prevHeading ?? this.heading)))) / dt : 0;
     this.prevHeading = this.heading;
-    const hs = dt > 0 ? moved / dt : 0, accel = dt > 0 ? (hs - (this.prevSpeed ?? hs)) / dt : 0;
-    this.prevSpeed = hs;
     if (this.load > 0) {
       let gain = (moving && run ? 0.55 : moving ? 0.1 : 0) + Math.min(4, turnRate) * 0.07;
       if (moving && depth > 0.3) gain += 0.12;
@@ -237,8 +259,7 @@ export class Player {
       this.balance = Math.max(0, this.balance + (gain - recover) * dt);
       if (this.balance >= 1 && this.onGround) { this.stumble('balance'); }
     } else this.balance = Math.max(0, this.balance - dt);
-    this.rig.updateStack(dt, accel, turnRate * Math.sign(Math.sin(this.heading - (this.prevHeading2 ?? this.heading))), this.balance);
-    this.prevHeading2 = this.heading;
+    this.rig.updateStack(dt, this.acc.f, this.acc.l, this.balance);
     this.updateCamera(dt);
   }
 
@@ -346,7 +367,7 @@ export class Player {
     const lift = stage === 'push' ? 0.24 + 0.2 * Math.min(1, T.t / 0.5) : stage === 'lie' ? 0.2 : 0.26;
     this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + lift * lie));
     this.vel.set(this.tumble ? T.vx : 0, 0, this.tumble ? -T.vy : 0);
-    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust);
+    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, this.pos.z + depth * 0.15);
     this.updateCamera(dt);
   }
 

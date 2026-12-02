@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { canvasTexture } from './util3d.js';
 import { sackGeometry, SACK_MAT } from './heist.js';
+import { Spring, Gait, PointTracker, solveLeg, ANKLE_H } from './locomotion.js';
 
 // Our own original character: a tall, lanky, hunched green grump with shaggy fur,
 // long floppy ears, heavy-lidded amber eyes and a knitted mustard-and-plum scarf.
@@ -49,7 +50,7 @@ function furMaterial(uniforms) {
   m.userData.fur = uniforms;   // the WebGPU path rebuilds this as nodes (gpumats.js)
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind, uInertia; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
       '#include <project_vertex>', /* glsl */ `
   vec4 lp = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -68,7 +69,8 @@ function furMaterial(uniforms) {
   vec3 sway = wd * strength * 0.55 * (0.75 + 0.25 * sin(uTime * (6.0 + 5.0 * uGust) + ph));
   sway += vec3(sin(uTime * 2.1 + ph), 0.0, cos(uTime * 1.7 + ph * 1.3)) * 0.06;
   sway.y -= 0.12 * strength;
-  wp.xyz += sway * tip * hairLen;
+  // Inertia: strands lag behind the body's accelerations and whip on after it stops.
+  wp.xyz += (sway + uInertia) * tip * hairLen;
   // Snow settles on the tips of strands that point upward.
   #ifdef USE_INSTANCING
     float upness = normalize((modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz).y;
@@ -176,7 +178,7 @@ class ClothStrip {
   }
 
   // anchors: world positions for the top row; wind: apparent wind (m/s, world); body: [{c, r}] spheres
-  update(dt, anchors, wind, body) {
+  update(dt, anchors, wind, body, groundY = -Infinity) {
     const { cols, rows, p, o } = this;
     if (!(dt > 0)) return;                 // first frame can have dt = 0
     if (this.ready && Math.hypot(anchors[0].x - this.p[0], anchors[0].y - this.p[1], anchors[0].z - this.p[2]) > 3) this.ready = false;
@@ -222,6 +224,8 @@ class ClothStrip {
             const dx = p[i] - s.c.x, dy = p[i + 1] - s.c.y, dz = p[i + 2] - s.c.z, d = Math.hypot(dx, dy, dz);
             if (d < s.r && d > 1e-6) { const m = s.r / d; p[i] = s.c.x + dx * m; p[i + 1] = s.c.y + dy * m; p[i + 2] = s.c.z + dz * m; }
           }
+          // Lie on the snow rather than through it, with a little friction.
+          if (p[i + 1] < groundY + 0.03) { p[i + 1] = groundY + 0.03; o[i] += (p[i] - o[i]) * 0.3; o[i + 2] += (p[i + 2] - o[i + 2]) * 0.3; o[i + 1] = p[i + 1]; }
         }
       }
     }
@@ -235,13 +239,16 @@ class ClothStrip {
 export class CharacterRig {
   constructor({ lite = false } = {}) {
     const furScale = lite ? 0.45 : 1;
-    this.uniforms = { uWind: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 } };
+    this.uniforms = { uWind: { value: new THREE.Vector3() }, uInertia: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 } };
+    // The head's fur (and the mop and ears) gets its own inertia, so it flings when he shakes his head.
+    this.headU = { ...this.uniforms, uInertia: { value: new THREE.Vector3() } };
     this.coverU = { value: 0 }; this.cover = 0;
     this.snow = 0; this.shakeT = 0;
     const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
     const skin = mat(SKIN), dark = mat(DARK);
-    this.skinMats = [skin, dark, furMat];
-    const furOpts = { material: furMat, strand };
+    const headFurMat = furMaterial(this.headU);
+    this.skinMats = [skin, dark, furMat, headFurMat];
+    const furOpts = { material: furMat, strand }, headFurOpts = { material: headFurMat, strand };
     const root = this.root = new THREE.Group();
 
     // Hips and hunched torso.
@@ -276,14 +283,17 @@ export class CharacterRig {
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.12, 4, 8), dark);
       brow.position.set(s * 0.1, 0.375, 0.24); brow.rotation.z = Math.PI / 2 + s * 0.38; head.add(brow);
       const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
+      // Each ear hangs from a pivot at its root, so it can flop on springs (see secondary()).
+      const pivot = new THREE.Group(); pivot.position.set(s * 0.22, 0.36, -0.02); head.add(pivot);
       const ear = new THREE.Mesh(earGeo, skin);
-      ear.position.set(s * 0.22, 0.36, -0.02); ear.rotation.set(-0.35, 0, -s * 1.25); head.add(ear);
-      grow(ear, earGeo, Math.round(70 * furScale), { ...furOpts, len: [0.04, 0.07], lie: 0.35 });
+      ear.rotation.set(-0.35, 0, -s * 1.25); pivot.add(ear);
+      grow(ear, earGeo, Math.round(70 * furScale), { ...headFurOpts, len: [0.04, 0.07], lie: 0.35 });
+      (this.ears ??= []).push({ pivot, side: s, b: 0, bv: 0, e: 0, ev: 0 });
     }
     // Fur on the head, but not over the face; a long shaggy mop on top.
     const faceSkip = (p, n) => n.z > 0.35 && p.y < 0.42;
-    grow(head, skullGeo, Math.round(700 * furScale), { ...furOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip });
-    grow(head, skullGeo, Math.round(220 * furScale), { ...furOpts, len: [0.16, 0.29], lie: 0.25, skip: (p, n) => n.y < 0.62 || n.z > 0.35 });
+    grow(head, skullGeo, Math.round(700 * furScale), { ...headFurOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip });
+    grow(head, skullGeo, Math.round(220 * furScale), { ...headFurOpts, len: [0.16, 0.29], lie: 0.25, skip: (p, n) => n.y < 0.62 || n.z > 0.35 });
 
     // Scarf: a thick knitted ring around the neck, and two tails knotted at the front-left.
     const knit = knitTexture(); knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
@@ -302,6 +312,7 @@ export class CharacterRig {
     const sphereAt = (x, y, z, r) => { const o = new THREE.Object3D(); o.position.set(x, y, z); return { o, r }; };
     this.bodySpheres = [sphereAt(0, 0.3, 0, 0.47), sphereAt(0, 0.66, 0.02, 0.36)];
     for (const s of this.bodySpheres) torso.add(s.o);
+    const headSphere = sphereAt(0, 0.22, 0.04, 0.3); head.add(headSphere.o); this.bodySpheres.push(headSphere);
 
     // Long arms with elbows and three-fingered hands.
     this.arms = [-1, 1].map((s) => {
@@ -324,7 +335,7 @@ export class CharacterRig {
 
     // Bowed legs with knees and long flat feet.
     this.legs = [-1, 1].map((s) => {
-      const hip = new THREE.Group(); hip.position.set(s * 0.17, 0, 0); hips.add(hip);
+      const hip = new THREE.Group(); hip.position.set(s * 0.17, 0, 0); hip.rotation.order = 'ZXY'; hips.add(hip);
       const thigh = capsule(0.085, 0.36, skin); hip.add(thigh);
       grow(hip, thigh.geometry, Math.round(330 * furScale), { ...furOpts, len: [0.055, 0.095], lie: 0.69 });
       const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
@@ -373,6 +384,12 @@ export class CharacterRig {
     this.J = null;
     this.t = 0;
     this.tmp = new THREE.Vector3();
+    // Locomotion: a gait that plants the feet, and springs for every pose change.
+    this.gait = new Gait();
+    this.S = null;
+    this.trackBody = new PointTracker(); this.trackHead = new PointTracker();
+    this.furOff = [new THREE.Vector3(), new THREE.Vector3()]; this.furVel = [new THREE.Vector3(), new THREE.Vector3()];
+    this.headQ = new THREE.Quaternion(); this.headW = new THREE.Vector3(); this.headA = new THREE.Vector3(); this.headQReady = false;
   }
 
   setSacks(n) {
@@ -388,17 +405,20 @@ export class CharacterRig {
     while (this.sackMeshes.length > n) this.stack.remove(this.sackMeshes.pop());
   }
 
-  // Sway the pile: it lags behind his accelerations and turns, and wobbles near the tipping point.
-  updateStack(dt, accel, turn, balance) {
+  // Sway the pile: a spring that lags behind his accelerations (forward and sideways, so it
+  // swings out in turns), bounces on landings, and wobbles near the tipping point.
+  updateStack(dt, accF, accL, balance) {
     const s = this.sway, n = this.sackMeshes.length;
-    if (!n) { s.x = s.z = s.vx = s.vz = 0; this.stack.rotation.set(0, 0, 0); return; }
-    const k = 30 / (1 + n * 0.08), c = 4;
-    s.vx += (-k * s.x - c * s.vx - accel * 0.06) * dt;
-    s.vz += (-k * s.z - c * s.vz + turn * 0.05 * n * 0.15) * dt;
-    s.x += s.vx * dt; s.z += s.vz * dt;
+    if (!n) { s.x = s.z = s.vx = s.vz = 0; this.stack.rotation.set(0, 0, 0); this.stack.position.y = 0.35; return; }
+    const k = 30 / (1 + n * 0.08), c = 3.2 + 0.1 * n, tall = 0.6 + n * 0.06;
+    s.vx += (-k * s.x - c * s.vx - accF * 0.03 * tall) * dt;
+    s.vz += (-k * s.z - c * s.vz + accL * 0.03 * tall) * dt;
+    s.x = Math.max(-0.6, Math.min(0.6, s.x + s.vx * dt)); s.z = Math.max(-0.6, Math.min(0.6, s.z + s.vz * dt));
     const wob = balance * balance * 0.25;
     this.stack.rotation.x = s.x - 0.15 + Math.sin(this.t * 7) * wob;
     this.stack.rotation.z = s.z + Math.sin(this.t * 5.3 + 1) * wob;
+    // The pile squashes down a little and rebounds as his hips bounce.
+    this.stack.position.y = 0.35 + Math.max(-0.08, Math.min(0.05, (this.S?.hipY.vel ?? 0) * -0.012));
   }
 
   // ---------- tumbles ----------
@@ -407,6 +427,7 @@ export class CharacterRig {
   // moves between poses with natural overshoot and follow-through instead of snapping.
   joints() {
     if (this.J) return this.J;
+    this.hips.rotation.set(0, 0, 0); this.torso.rotation.y = 0;
     const J = {}, add = (key, o, ax) => { J[key] = { o, ax, a: o.rotation[ax], v: 0 }; };
     this.arms.forEach((arm) => { const s = arm.side < 0 ? 'L' : 'R'; add('sh' + s + 'x', arm.shoulder, 'x'); add('sh' + s + 'z', arm.shoulder, 'z'); add('el' + s, arm.elbow, 'x'); });
     this.legs.forEach((leg) => { const s = leg.side < 0 ? 'L' : 'R'; add('hip' + s + 'x', leg.hip, 'x'); add('hip' + s + 'z', leg.hip, 'z'); add('knee' + s, leg.knee, 'x'); add('ank' + s, leg.ankle, 'x'); });
@@ -488,7 +509,7 @@ export class CharacterRig {
     this.hips.position.y = 0.96 - J.drop.a;
   }
   kickFlop(strength) { for (const j of Object.values(this.J ?? {})) j.v += (Math.random() - 0.5) * 16 * strength; }
-  endFlop() { this.J = null; this.hips.position.y = 0.96; this.torso.rotation.z = 0; }
+  endFlop() { this.J = null; this.hips.position.y = 0.96; this.torso.rotation.z = 0; this.resync = true; }
   flop(dt, mode) { this.tumblePose(dt, mode === 'stand' ? 'rise' : 'slide', 0, 0); }
 
   // ---------- snow coat ----------
@@ -511,68 +532,189 @@ export class CharacterRig {
 
   setNight(on) { for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000'); }
 
-  // phase: stride phase; speed01: 0 idle .. 1 full run
-  animate(dt, { phase, moving, run, onGround, slide = 0 }) {
+  // ---------- locomotion ----------
+  springs() {
+    if (this.S) return this.S;
+    const S = (this.S = {}), mk = (k, z, v = 0) => new Spring(v, k, z);
+    Object.assign(S, {
+      hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
+      hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
+      ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85),
+    });
+    for (const arm of this.arms) {
+      const s = arm.side < 0 ? 'L' : 'R';
+      S['shX' + s] = mk(110, 0.5); S['shZ' + s] = mk(110, 0.5, arm.side * 0.12); S['el' + s] = mk(120, 0.6, -0.25);
+    }
+    return S;
+  }
+
+  // After a tumble the springs pick up from wherever the floppy joints left off, so nothing snaps.
+  resyncPose() {
+    const S = this.springs();
+    S.hipY.set(this.hips.position.y); S.hunch.set(this.torso.rotation.x); S.torsoZ.set(this.torso.rotation.z);
+    S.headX.set(this.head.rotation.x); S.headY.set(this.head.rotation.y); S.leanX.set(0); S.leanZ.set(0); S.pelvisY.set(0);
+    for (const arm of this.arms) {
+      const s = arm.side < 0 ? 'L' : 'R';
+      S['shX' + s].set(arm.shoulder.rotation.x); S['shZ' + s].set(arm.shoulder.rotation.z); S['el' + s].set(arm.elbow.rotation.x);
+    }
+    this.gait.ready = false;
+  }
+
+  // A landing: the hips drop and spring back, the head nods, the arms swing down.
+  land(impact) {
+    const S = this.springs(), k = Math.min(impact, 14);
+    S.hipY.vel -= k * 0.2; S.headX.vel += k * 0.35; S.hunch.vel += k * 0.25;
+    for (const s of ['L', 'R']) S['shX' + s].vel += k * 0.25;
+  }
+
+  // c: { moving, run, onGround, slide (0..1), speed, vx, vy (world m/s), heading, pos (world, feet),
+  //      rootZ (model height), depth (snow), ground(x, y) -> foot height, look (rad), accF, accL
+  //      (m/s², along heading and to his left), crouch (0..1, winding up a jump) }
+  animate(dt, c) {
     this.t += dt;
     this.uniforms.uSnow.value = this.snow;
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
-    const amp = moving ? (run ? 1 : 0.65) : 0;
-    const s = Math.sin(phase);
-    for (const leg of this.legs) {
-      const ph = phase + (leg.side > 0 ? Math.PI : 0), sw = Math.sin(ph) * amp;
-      leg.hip.rotation.x = -sw * 0.7;
-      leg.knee.rotation.x = Math.max(0, -Math.cos(ph)) * amp * (run ? 1.3 : 0.9);  // bend while the leg swings through
-      leg.ankle.rotation.x = -(leg.hip.rotation.x + leg.knee.rotation.x) * 0.8;
-      if (!onGround) { leg.hip.rotation.x = -0.5; leg.knee.rotation.x = 0.9; leg.ankle.rotation.x = -0.3; }
-    }
-    for (const arm of this.arms) {
-      const ph = phase + (arm.side > 0 ? 0 : Math.PI), sw = Math.sin(ph) * amp;
-      arm.shoulder.rotation.x = -sw * 0.6;
-      arm.elbow.rotation.x = -0.25 - amp * 0.4;
-      arm.shoulder.rotation.z = arm.side * (0.12 + (onGround ? 0 : 0.8));
-    }
-    // Hunch more when running; breathe when standing; bob with each step.
-    this.torso.rotation.x = 0.16 + (run && moving ? 0.22 : moving ? 0.06 : 0);
-    this.torso.rotation.z = moving ? s * 0.04 * amp : 0;
-    this.hips.position.y = 0.96 + (moving ? Math.abs(s) * 0.05 * amp - 0.02 * amp : Math.sin(this.t * 1.6) * 0.008);
-    this.head.rotation.x = moving ? -0.06 : Math.sin(this.t * 0.7) * 0.04;
-    this.head.rotation.y = moving ? 0 : Math.sin(this.t * 0.31) * 0.25;
-    // Sliding: lean back, arms out for balance, one foot braced forward, wobbling.
-    this.slideAmt = (this.slideAmt ?? 0) + (slide - (this.slideAmt ?? 0)) * Math.min(1, dt * 10);
-    const sa = this.slideAmt;
-    if (sa > 0.01) {
-      const wob = Math.sin(this.t * 9) * 0.12 * sa;
-      this.torso.rotation.x = this.torso.rotation.x * (1 - sa) + (-0.28 + wob) * sa;
-      this.torso.rotation.z = this.torso.rotation.z * (1 - sa) + Math.sin(this.t * 6.5) * 0.1 * sa;
-      for (const arm of this.arms) {
-        arm.shoulder.rotation.z = arm.shoulder.rotation.z * (1 - sa) + arm.side * (1.25 + Math.sin(this.t * 8 + arm.side) * 0.25) * sa;
-        arm.shoulder.rotation.x = arm.shoulder.rotation.x * (1 - sa) + -0.3 * sa;
-        arm.elbow.rotation.x = arm.elbow.rotation.x * (1 - sa) + -0.2 * sa;
+    const S = this.springs(), G = this.gait;
+    if (this.resync) { this.resync = false; this.resyncPose(); }
+    G.update(dt, { ...c, sliding: c.slide > 0.05 });
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const run = c.run && c.moving, amp = c.moving ? clamp(c.speed / (c.run ? 14 : 6.5), 0, 1.1) : 0;
+    const wade = c.moving ? clamp((c.depth - 0.2) / 0.2, 0, 1) : 0;
+    const crouch = c.crouch ?? 0;
+    const air = S.air.step(c.onGround ? 0 : 1, dt);
+    const slide = S.slide.step(c.slide, dt);
+    const ik = clamp(S.ik.step(c.onGround ? 1 : 0, dt), 0, 1);
+    // Where each foot is relative to the body (-1 behind .. 1 ahead): drives arms and pelvis.
+    const fr = {};
+    for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
+
+    // Pelvis: leans into accelerations and turns, twists with the stride.
+    const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 : 0), dt);
+    const leanZ = S.leanZ.step(clamp(-c.accL * 0.016, -0.3, 0.3), dt);
+    const pelvisYaw = S.pelvisY.step(-0.14 * Math.min(1, amp) * (fr[1] - fr[-1]) / 2, dt);
+    this.hips.rotation.set(leanX, pelvisYaw, leanZ);
+    // Hip height: as high as the planted feet allow (so he rises over the stance foot and dips as
+    // it reaches forward and back), lower when wading, crouching or running.
+    let hy = 0.93 - (run ? 0.05 : 0) - wade * 0.06 - crouch * 0.22 - slide * 0.1;
+    if (c.onGround) {
+      let planted = 0;
+      for (const f of G.feet) {
+        if (!f.planted) continue;
+        planted++;
+        const hx = c.pos.x - Math.sin(c.heading) * f.side * 0.17, hyw = c.pos.y + Math.cos(c.heading) * f.side * 0.17;
+        const horiz = Math.hypot(f.p.x - hx, f.p.y - hyw);
+        hy = Math.min(hy, f.p.z + ANKLE_H - c.rootZ + Math.sqrt(Math.max(0.02, 0.87 * 0.87 - horiz * horiz)));
+        if (run && G.mode === 'walk') hy -= 0.05 * Math.sin(Math.PI * f.stance);   // sink into the stance leg
       }
-      for (const leg of this.legs) {
-        const fwd = leg.side > 0 ? -0.55 : 0.25;
-        leg.hip.rotation.x = leg.hip.rotation.x * (1 - sa) + fwd * sa;
-        leg.knee.rotation.x = leg.knee.rotation.x * (1 - sa) + (leg.side > 0 ? 0.15 : 0.45) * sa;
-        leg.ankle.rotation.x = leg.ankle.rotation.x * (1 - sa) + (-(fwd + (leg.side > 0 ? 0.15 : 0.45)) * 0.8) * sa;
-      }
-      this.hips.position.y -= 0.08 * sa;
+      if (!planted && G.mode === 'walk') hy += 0.04;                                   // floating between strides
     }
+    this.hips.position.y = S.hipY.step(Math.max(0.45, hy), dt);
+
+    // Torso: hunches more running and wading, leans back to brace a skid, winds up for a jump.
+    const hunch = 0.16 + 0.05 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12);
+    this.torso.rotation.x = S.hunch.step(hunch, dt);
+    this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp, dt);
+    let torsoYaw = -pelvisYaw * 1.4;
     // A dog-like shake to throw off the snow.
     if (this.shakeT > 0) {
       const k = this.shakeT / 0.7, w = Math.sin(this.t * 38) * k;
-      this.torso.rotation.y = w * 0.35; this.head.rotation.y = -w * 0.5; this.torso.rotation.z += w * 0.08;
-    } else this.torso.rotation.y = 0;
+      torsoYaw += w * 0.35; this.torso.rotation.z += w * 0.08;
+      this.head.rotation.y = -w * 0.5;
+    }
+    this.torso.rotation.y = torsoYaw;
+
+    // Head: keeps his gaze level, looks into turns before his body follows, glances about idle.
+    const idle = c.moving ? 0 : 1;
+    this.head.rotation.x = S.headX.step(-(this.torso.rotation.x - 0.16) * 0.55 - leanX * 0.6 + (idle ? Math.sin(this.t * 0.7) * 0.04 : -0.06) + air * 0.12, dt);
+    const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idle * Math.sin(this.t * 0.31) * 0.25 + 0.4 * pelvisYaw, dt);
+    if (this.shakeT <= 0) this.head.rotation.y = headY;
+
+    // Arms: swing against the legs, out for balance wading or in the air, back for a jump.
+    for (const arm of this.arms) {
+      const s = arm.side < 0 ? 'L' : 'R', sd = arm.side;
+      const swing = (0.3 + 0.5 * Math.min(1, amp)) * (run ? 1.3 : 1);
+      let x = swing * fr[arm.side] * 0.9 - wade * 0.35 - air * 0.6 + crouch * 0.8;
+      let z = sd * (0.12 + wade * 0.45 + air * 0.75);
+      let el = -0.25 - 0.35 * Math.min(1, amp) - (run ? 0.55 : 0) - wade * 0.3 - air * 0.3;
+      x = x * (1 - slide) - 0.3 * slide;
+      z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide;
+      el = el * (1 - slide) - 0.2 * slide;
+      arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
+      arm.shoulder.rotation.z = S['shZ' + s].step(z, dt);
+      arm.elbow.rotation.x = S['el' + s].step(el, dt);
+    }
+
+    // Legs: IK to the gait's feet on the ground; tucked up in the air.
+    this.root.updateMatrixWorld(true);
+    const t = this.tmp;
+    for (const leg of this.legs) {
+      const f = G.feet[leg.side < 0 ? 0 : 1];
+      let hx = -0.5, hz = 0, kn = 0.9, an = -0.3;
+      if (ik > 0.01) {
+        t.set(f.p.x, f.p.z + ANKLE_H, -f.p.y);
+        this.hips.worldToLocal(t).sub(leg.hip.position);
+        const sol = solveLeg(t, 0.46, 0.45);
+        const ank = clamp(f.pitch - leanX - sol.hipX - sol.knee, -1.2, 1.2);   // sole flat on the ground
+        hx += (sol.hipX - hx) * ik; hz += (sol.hipZ - hz) * ik; kn += (sol.knee - kn) * ik; an += (ank - an) * ik;
+      }
+      leg.hip.rotation.x = hx; leg.hip.rotation.z = hz; leg.knee.rotation.x = kn; leg.ankle.rotation.x = an;
+    }
   }
 
-  // wind: world wind (three.js m/s); vel: his own velocity (three.js m/s)
-  updateWind(dt, wind, vel, gust) {
+  // Secondary motion: things hanging off him lag behind his movements and carry on after.
+  //   fur: each region's strands are pushed opposite to that region's acceleration (a spring
+  //        per region, passed to the shader as one world-space offset);
+  //   ears: each ear hangs on a floppy hinge, swung by the head's acceleration and its turning,
+  //        and streamed back by the apparent wind.
+  secondary(dt, apparent) {
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const p = this.tmp;
+    p.set(0, 0.5, 0.2); this.torso.localToWorld(p);
+    const aBody = this.trackBody.update(dt, p.x, p.y, p.z);
+    p.set(0, 0.45, 0.05); this.head.localToWorld(p);
+    const aHead = this.trackHead.update(dt, p.x, p.y, p.z);
+    [[aBody, this.uniforms], [aHead, this.headU]].forEach(([a, U], i) => {
+      const o = this.furOff[i], v = this.furVel[i], K = 55, C = 2 * Math.sqrt(K) * 0.3, G = 1.4;
+      for (const ax of ['x', 'y', 'z']) { v[ax] += (-K * o[ax] - C * v[ax] - a[ax] * G) * dt; o[ax] += v[ax] * dt; }
+      if (o.length() > 0.9) o.setLength(0.9);
+      U.uInertia.value.copy(o);
+    });
+    // The head's acceleration and turning, in its own frame.
+    const q = this.head.getWorldQuaternion(new THREE.Quaternion());
+    const inv = q.clone().invert();
+    const aLocal = new THREE.Vector3(aHead.x, aHead.y, aHead.z).applyQuaternion(inv);
+    const wind = apparent.clone().applyQuaternion(inv);
+    if (this.headQReady) {
+      const dq = inv.clone().multiply(this.headQ).invert();         // this frame's rotation, local
+      const w = new THREE.Vector3(dq.x, dq.y, dq.z).multiplyScalar((dq.w < 0 ? -2 : 2) / dt);
+      this.headA.lerp(w.clone().sub(this.headW).divideScalar(dt), Math.min(1, dt * 30));
+      this.headW.copy(w);
+    }
+    this.headQ.copy(q); this.headQReady = true;
+    const alphaY = clamp(this.headA.y, -600, 600), omegaY = this.headW.y;
+    const K = 70, C = 2 * Math.sqrt(K) * 0.22;
+    for (const e of this.ears) {
+      // b: swung back (+) / forward; e: raised (+) / drooped.
+      const fb = aLocal.z * 1.4 - wind.z * 2.2 - e.side * alphaY * 0.8;
+      const fe = -aLocal.y * 1.1 + omegaY * omegaY * 0.02 + Math.abs(wind.z) * 0.4;
+      e.bv += (-K * e.b - C * e.bv + fb) * dt; e.b = clamp(e.b + e.bv * dt, -0.9, 0.9);
+      e.ev += (-K * e.e - C * e.ev + fe) * dt; e.e = clamp(e.e + e.ev * dt, -0.7, 0.8);
+      e.pivot.rotation.set(0, e.side * e.b, e.side * e.e);
+    }
+  }
+
+  // wind: world wind (three.js m/s); vel: his own velocity (three.js m/s); groundY: the snow
+  // surface under him (three.js y), which the scarf tails lie on rather than pass through.
+  updateWind(dt, wind, vel, gust, groundY = -Infinity) {
     if (!(dt > 0)) return;
-    const apparent = this.tmp.copy(wind).sub(vel);
+    const apparent = this.tmp.copy(wind).sub(vel).clone();
     this.uniforms.uWind.value.copy(apparent);
     this.uniforms.uTime.value += dt;
     this.uniforms.uGust.value = gust;
     this.root.updateMatrixWorld(true);
+    this.secondary(dt, apparent);
     const body = this.bodySpheres.map((s) => ({ c: s.o.getWorldPosition(new THREE.Vector3()), r: s.r }));
-    this.tails.forEach((tail, i) => tail.update(dt, this.anchors[i].map((o) => o.getWorldPosition(new THREE.Vector3())), apparent, body));
+    this.tails.forEach((tail, i) => tail.update(dt, this.anchors[i].map((o) => o.getWorldPosition(new THREE.Vector3())), apparent, body, groundY));
   }
+
 }
