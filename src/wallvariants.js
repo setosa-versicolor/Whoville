@@ -59,11 +59,33 @@ export const WALL_VARIANTS = {
       mossy: { label: 'Old scales', note: 'curled, uneven scales, darker and rougher' },
     },
   },
+  trim: {
+    label: 'Window frames and trim',
+    variants: {
+      painted: { label: 'Glossy paint', note: 'thick enamel with brush marks and the grain showing through' },
+      weathered: { label: 'Weathered paint', note: 'crazed, flaking paint worn back to grey wood' },
+    },
+  },
+  door: {
+    label: 'Doors',
+    variants: {
+      planked: { label: 'Planked with iron', note: 'V-jointed planks on two ledges, iron straps and nail heads, worn by the handle' },
+      panelled: { label: 'Raised panels', note: 'six bevelled panels in a painted frame' },
+    },
+  },
+  shutter: {
+    label: 'Shutters',
+    variants: {
+      louvred: { label: 'Louvred', note: 'angled slats with deep shadows between' },
+      boarded: { label: 'Boarded', note: 'vertical boards held by a Z-brace' },
+    },
+  },
 };
 
 // What the town uses.
 export const WALL_PICKS = {
   timber: 'storybook', stucco: 'chipped', brick: 'oldred', stone: 'fieldstone', clapboard: 'worn', wood: 'honey', shingles: 'plain',
+  trim: 'painted', door: 'planked', shutter: 'louvred',
 };
 
 // Picks with any URL overrides (?walls=surface:variant,...) applied.

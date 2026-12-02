@@ -267,6 +267,77 @@ function plain(q, c, v, X) {
   return { col: c.mul(X.fbm(q, 1.5).mul(0.08).add(0.95)), h: X.n(q, 5).mul(0.003), r: float(0.8) };
 }
 
+// ---------- joinery: window frames, doors, shutters ----------
+const IRON = vec3(0.075, 0.07, 0.068);
+
+function trim(q, c, v, X) {
+  const grain = X.n(q, [38, 3]), brush = X.n(q, [22, 4], 5);   // running up the uprights
+  if (v === 'weathered') {
+    const vc = X.vor(q, [9, 7], 1.7);
+    const craze = float(1).sub(smoothstep(0.0, 0.035, vc.edge));
+    const bare = smoothstep(0.58, 0.66, X.fbm(q, 2.2, vc.id.mul(3))).max(craze.mul(smoothstep(0.45, 0.6, X.n(q, 3))));
+    const wood = vec3(0.5, 0.47, 0.43).mul(grain.mul(0.35).add(0.75));
+    const col = mix(c.mul(brush.mul(0.08).add(0.92)), wood, bare).mul(float(1).sub(craze.mul(0.4)));
+    return { col, h: bare.mul(-0.0025).sub(craze.mul(0.0015)).add(grain.mul(0.001)), r: mix(float(0.6), 0.85, bare) };
+  }
+  // Thick enamel: brush strokes running along the wood, the grain just showing through.
+  const col = c.mul(brush.mul(0.05).add(0.96)).mul(grain.mul(0.06).add(0.95));
+  return { col, h: brush.mul(0.0012).add(grain.mul(0.0008)), r: float(0.38) };
+}
+
+function door(q, c, v, X) {
+  if (v === 'panelled') {
+    // Two columns by three rows of raised, bevelled panels in a frame of stiles and rails.
+    const cx = fract(q.x.div(0.6)), rows = [0.15, 0.75, 1.3, 1.85];
+    const y = fract(q.y.div(X.T[1])).mul(X.T[1]);
+    const ry = y.lessThan(0.75).select(y.sub(0.15).div(0.6), y.lessThan(1.3).select(y.sub(0.75).div(0.55), y.sub(1.3).div(0.55)));
+    const inY = step(0.15, y).mul(step(y, 1.85));
+    const ex = min(cx.sub(0.12), float(0.88).sub(cx)).mul(0.6), ey = min(ry.sub(0.09), float(0.91).sub(ry)).mul(0.58);
+    const e = min(ex, ey).mul(inY).sub(inY.oneMinus());          // distance into the panel (m), <0 on the frame
+    const bevel = smoothstep(0.0, 0.05, e), groove = smoothstep(-0.006, 0.0, e).mul(float(1).sub(smoothstep(0.0, 0.006, e)));
+    const h = mix(float(0.004), bevel.mul(0.012).add(0.0), step(0, e)).sub(groove.mul(0.006));
+    const col = c.mul(X.n(q, [6, 26]).mul(0.06).add(0.95)).mul(float(1).sub(groove.mul(0.4))).mul(mix(1.0, 0.9, step(0, e).mul(bevel.oneMinus())));
+    return { col, h, r: float(0.42) };
+  }
+  // Planks with V-joints, on two ledges held with iron straps and nails.
+  const PW = X.T[0] / 8, f = fract(q.x.div(PW)), plank = floor(q.x.div(PW));
+  const vj = smoothstep(0.0, 0.07, f).mul(smoothstep(1.0, 0.93, f));
+  const hp = X.h(vec2(plank, 0), [8, 1]);
+  const grain = X.n(q, [22, 1.4], hp.mul(9));
+  const y = fract(q.y.div(X.T[1])).mul(X.T[1]);
+  const ledge = (y0) => smoothstep(y0, y0 + 0.012, y).mul(float(1).sub(smoothstep(y0 + 0.13, y0 + 0.142, y)));
+  const L = max(ledge(0.42), ledge(1.38));
+  const strap = max(ledge(0.445).mul(step(y, 0.53)), ledge(1.405).mul(step(y, 1.49))).mul(step(fract(q.x.div(X.T[0])), 0.62));
+  const nailC = vec2(plank.add(0.5).mul(PW), y.lessThan(1).select(float(0.49), float(1.45)));
+  const nail = float(1).sub(smoothstep(0.008, 0.013, length(vec2(fract(q.x.div(PW)).sub(0.5).mul(PW), y.sub(nailC.y))))).mul(L);
+  const wear = smoothstep(0.55, 0.8, X.fbm(q, 2.5)).mul(float(1).sub(smoothstep(0.1, 0.55, y)).add(smoothstep(0.7, 0.9, X.n(q, 3, 4)).mul(0.6)).min(1));
+  let col = c.mul(hp.mul(0.18).add(0.86)).mul(grain.mul(0.16).add(0.9)).mul(mix(0.55, 1.0, vj));
+  col = mix(col, vec3(0.42, 0.3, 0.2).mul(grain.mul(0.3).add(0.8)), wear.mul(0.8));
+  col = mix(col, col.mul(0.9), L.mul(0.5));
+  col = mix(col, IRON.mul(X.n(q, 30).mul(0.4).add(0.8)), max(strap, nail));
+  const h = vj.mul(0.006).add(grain.mul(0.0015)).add(L.mul(0.014)).add(strap.mul(0.004)).add(nail.mul(0.006));
+  return { col, h, r: mix(mix(float(0.55), 0.8, wear), 0.45, max(strap, nail)) };
+}
+
+function shutter(q, c, v, X) {
+  if (v === 'boarded') {
+    const BW = X.T[0] / 5, f = fract(q.x.div(BW)), seam = smoothstep(0.0, 0.06, f).mul(smoothstep(1.0, 0.94, f));
+    const y = fract(q.y.div(X.T[1])).mul(X.T[1]);
+    const bat = max(smoothstep(0.08, 0.09, y).mul(step(y, 0.2)), smoothstep(X.T[1] - 0.2, X.T[1] - 0.19, y).mul(step(y, X.T[1] - 0.09)));
+    const dx = fract(q.x.div(X.T[0])).mul(X.T[0]);
+    const diag = float(1).sub(smoothstep(0.05, 0.06, abs(y.sub(0.2).sub(dx.mul((X.T[1] - 0.4) / X.T[0]))))).mul(step(0.2, y)).mul(step(y, X.T[1] - 0.2));
+    const brace = max(bat, diag), grain = X.n(q, [20, 1.2]);
+    const col = c.mul(grain.mul(0.12).add(0.92)).mul(mix(0.6, 1.0, seam)).mul(mix(1.0, 0.92, brace));
+    return { col, h: seam.mul(0.004).add(brace.mul(0.012)).add(grain.mul(0.001)), r: float(0.6) };
+  }
+  // Louvres: each slat leans out at its foot, a deep shadowed gap under it.
+  const SL = X.T[1] / 10, f = fract(q.y.div(SL));
+  const slat = float(1).sub(f).mul(0.013).mul(smoothstep(0.0, 0.1, f));
+  const gap = float(1).sub(smoothstep(0.0, 0.12, f));
+  const col = c.mul(X.n(q, [6, 30]).mul(0.06).add(0.95)).mul(mix(1.0, 0.3, gap)).mul(mix(0.82, 1.05, f));
+  return { col, h: slat, r: float(0.5) };
+}
+
 // Tile size (m), relief range (m) and drawing function of each surface.
 const SURFACES = {
   timber: { fn: timber, tile: (v) => [v === 'close' ? 3.1 : 3.0, 2.6], lo: -0.06, hi: 0.06 },
@@ -279,6 +350,9 @@ const SURFACES = {
   batten: { fn: batten, tile: () => [2.52, 2.52], lo: 0, hi: 0.025 },
   logs: { fn: logs, tile: () => [2.72, 2.72], lo: 0, hi: 0.07 },
   plain: { fn: plain, tile: () => [3, 3], lo: 0, hi: 0.004 },
+  trim: { fn: trim, tile: () => [1.2, 1.2], lo: -0.004, hi: 0.004 },
+  door: { fn: door, tile: () => [1.2, 2.0], lo: -0.008, hi: 0.022 },
+  shutter: { fn: shutter, tile: (v) => (v === 'boarded' ? [0.6, 1.4] : [0.6, 0.6]), lo: 0, hi: 0.016 },
 };
 const variantsOf = (fam) => Object.keys(WALL_VARIANTS[fam]?.variants ?? { std: 1 });
 
@@ -377,8 +451,9 @@ export const allPairs = () => Object.keys(SURFACES).flatMap((fam) => variantsOf(
 const WEATHER = {
   storybook: 0.8, close: 0.5, cross: 1, chipped: 0.8, rough: 0.5, cracked: 1, oldred: 0.8, clinker: 0.6, whitewash: 0.9,
   fieldstone: 0.6, ashlar: 0.4, mossy: 1, worn: 0.7, fresh: 0.25, peeling: 1, honey: 0.5, aged: 0.9, plain: 0.4, std: 0.5,
+  painted: 0.3, weathered: 0.8, planked: 0.6, panelled: 0.4, louvred: 0.4, boarded: 0.6,
 };
-const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs'];
+const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs', 'trim', 'door', 'shutter'];
 const famOf = (id) => SURF_ORDER.find((k) => SURF[k] === id) ?? 'plain';
 
 // baked: from bakeWalls. force: { surf, band } draws one surface everywhere (the board's panels).

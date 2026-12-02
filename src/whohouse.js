@@ -215,8 +215,8 @@ function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, 
     const R = w / 2;
     out.glow.push(onWall(glassAttrs(clean(tint(new THREE.CircleGeometry(R, 16), glow)), seed, -R, 2 * R, -R, 2 * R), x, y, z, face, 0.04));
     if (lights) for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2; out.glow.push(onWall(bulb(Math.cos(a) * (R + 0.2), Math.sin(a) * (R + 0.2), lights[k % lights.length]), x, y, z, face, 0.04)); }
-    out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R + 0.07, 0.1, 5, 16), trim)), x, y, z, face, 0.06));
-    out.body.push(onWall(clean(tint(new THREE.BoxGeometry(R * 2, 0.06, 0.05), trim)), x, y, z, face, 0.07));
+    out.body.push(onWall(setSurf(clean(tint(new THREE.TorusGeometry(R + 0.07, 0.1, 5, 16), trim)), SURF.trim), x, y, z, face, 0.06));
+    out.body.push(onWall(setSurf(clean(tint(new THREE.BoxGeometry(R * 2, 0.06, 0.05), trim)), SURF.trim), x, y, z, face, 0.07));
     return;
   }
   const make = outline[kind];
@@ -229,7 +229,7 @@ function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, 
   // A window box heaped with snow, a few hardy flowers poking through.
   if (flowers) {
     const bx = new THREE.BoxGeometry(w + 0.34, 0.3, 0.36); bx.translate(0, -0.3, 0.24);
-    out.body.push(onWall(clean(tint(bx, flowers.box)), x, y - h / 2, z, face, 0.02));
+    out.body.push(onWall(setSurf(clean(tint(bx, flowers.box)), SURF.wood), x, y - h / 2, z, face, 0.02));
     const sn = new THREE.CapsuleGeometry(0.13, w + 0.2, 3, 6); sn.rotateZ(Math.PI / 2); sn.scale(1, 0.8, 1.2); sn.translate(0, -0.1, 0.24);
     out.snow.push(onWall(clean(sn), x, y - h / 2, z, face, 0.02));
     const n = 2 + Math.floor(r() * 4);
@@ -244,15 +244,18 @@ function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, 
   if (wreathOn) wreath(out, x, y + h * 0.15, z, face, 0.2);
   const frame = make(w + 0.28, h + 0.12); frame.holes.push(make(w, h));
   const fg = shapeGeo(frame, 0.12, trim); fg.translate(0, -0.06, 0);
-  out.body.push(onWall(fg, x, y - h / 2, z, face, 0.02));
+  out.body.push(onWall(setSurf(fg, SURF.trim), x, y - h / 2, z, face, 0.02));
   const mull = new THREE.BoxGeometry(0.05, h + w * 0.55, 0.05); mull.translate(0, h / 2 + 0.08, 0.03);
-  out.body.push(onWall(clean(tint(mull, trim)), x, y - h / 2, z, face, 0.04));
-  const sill = new THREE.CapsuleGeometry(0.11, w + 0.1, 3, 6); sill.rotateZ(Math.PI / 2); sill.translate(0, -0.08, 0.15);
+  out.body.push(onWall(setSurf(clean(tint(mull, trim)), SURF.trim), x, y - h / 2, z, face, 0.04));
+  // A sill board jutting out under the window, snow heaped along it.
+  const board = new THREE.BoxGeometry(w + 0.42, 0.08, 0.26); board.translate(0, -0.15, 0.12);
+  out.body.push(onWall(setSurf(clean(tint(board, trim)), SURF.trim), x, y - h / 2, z, face, 0.02));
+  const sill = new THREE.CapsuleGeometry(0.09, w + 0.16, 3, 6); sill.rotateZ(Math.PI / 2); sill.scale(1, 0.75, 1.1); sill.translate(0, -0.07, 0.14);
   out.snow.push(onWall(clean(sill), x, y - h / 2, z, face, 0.02));
   if (shutter) for (const side of [-1, 1]) {
     const sh = new THREE.Shape(), sw = w * 0.5, tp = h + w * 0.25;
     sh.moveTo(0, 0); sh.lineTo(side * (sw + 0.12), 0); sh.lineTo(side * sw, tp); sh.lineTo(0, tp); sh.lineTo(0, 0);
-    const sg = shapeGeo(sh, 0.05, shutter); sg.rotateY(side * 0.3); sg.translate(side * (w / 2 + 0.15), 0, 0.05);
+    const sg = setSurf(shapeGeo(sh, 0.05, shutter), SURF.shutter); sg.rotateY(side * 0.3); sg.translate(side * (w / 2 + 0.15), 0, 0.05);
     out.body.push(onWall(sg, x, y - h / 2, z, face, 0.02));
   }
 }
@@ -269,12 +272,12 @@ export function wreath(out, x, y, z, face = 0, R = 0.3) {
 
 export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, lantern = false, garland = null }) {
   const make = outline[kind === 'porthole' ? 'roundtop' : kind];
-  out.body.push(onWall(shapeGeo(make(1.2, 1.75), 0.1, color), x, y + 0.15, z, 0, 0));
+  out.body.push(onWall(setSurf(shapeGeo(make(1.2, 1.75), 0.1, color), SURF.door), x, y + 0.15, z, 0, 0));
   const frame = make(1.55, 1.85); frame.holes.push(make(1.2, 1.75));
-  out.body.push(onWall(shapeGeo(frame, 0.14, trim), x, y + 0.1, z, 0, 0));
+  out.body.push(onWall(setSurf(shapeGeo(frame, 0.14, trim), SURF.trim), x, y + 0.1, z, 0, 0));
   const knob = new THREE.SphereGeometry(0.07, 6, 5); knob.translate(0.38, 1.0, 0.14);
   out.body.push(onWall(clean(tint(knob, '#f4c542')), x, y + 0.15, z, 0, 0));
-  if (y === 0) { const step = new THREE.BoxGeometry(1.9, 0.22, 0.9); step.translate(0, 0.11, 0.45); out.body.push(onWall(clean(tint(step, '#9a9ca5')), x, 0, z, 0, 0)); }
+  if (y === 0) { const step = new THREE.BoxGeometry(1.9, 0.22, 0.9); step.translate(0, 0.11, 0.45); out.body.push(onWall(setSurf(clean(tint(step, '#9a9ca5')), SURF.stone), x, 0, z, 0, 0)); }
   if (wreathOn) wreath(out, x, y + 1.2, z, 0, 0.27);
   // A lantern beside the door: a glowing glass box under a little iron cap.
   if (lantern) {

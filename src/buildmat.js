@@ -12,7 +12,7 @@ import * as THREE from 'three';
 //          house is home or away, each room's light comes on and goes off over time, and some
 //          flicker with a fire. aWin < 0 marks things that always glow (bulbs, signs, lanterns).
 
-export const SURF = { plain: 0, clapboard: 1, batten: 2, wood: 3, logs: 4, brick: 5, stucco: 6, shingles: 7, stone: 8, timber: 9 };
+export const SURF = { plain: 0, clapboard: 1, batten: 2, wood: 3, logs: 4, brick: 5, stucco: 6, shingles: 7, stone: 8, timber: 9, trim: 10, door: 11, shutter: 12 };
 
 const NOISE = /* glsl */ `
 float bHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -51,7 +51,7 @@ vec3 wallPattern(float s, vec3 p, vec3 n, vec3 c, float arc) {
   vec2 q = vec2(along, p.y);
   float grain = bNoise(vec2(q.x * 0.7, q.y * 22.0));
   gH = 0.0;
-  if (s < 0.5) return c * (0.96 + 0.06 * bNoise(p.xz * 3.0 + p.y));
+  if (s < 0.5 || s > 9.5) return c * (0.96 + 0.06 * bNoise(p.xz * 3.0 + p.y));   // plain (and trim, doors, shutters: drawn in detail on WebGPU)
   if (s < 1.5) {                                           // painted clapboard
     float f = fract(q.y / 0.21);
     float lap = mix(0.74, 1.0, smoothstep(0.0, 0.22, f)) * (1.0 - 0.06 * smoothstep(0.85, 1.0, f));
