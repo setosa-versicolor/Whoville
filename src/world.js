@@ -394,35 +394,117 @@ export function giantTree(L, colliders = [], animated = []) {
   const pm = new THREE.Mesh(withPlazaUV(plaza), streetMat('plaza', 2000)); pm.position.copy(V(x, y, 0.05)); pm.receiveShadow = true; g.add(pm);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(12, 0.6, 6, 40).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#b9505a' }));
   ring.position.copy(V(x, y, 0.4)); g.add(ring);
-  const tiers = [[11, 10, 4], [9, 9, 11], [7, 8, 17.5], [5, 7, 23.5], [3, 5, 28.5]];
-  // (Coloured per vertex, texture coordinates kept: on WebGPU it gets the pine material, needled
-  // boughs with snow resting on them.)
-  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } });
-  for (const [r, h, base] of tiers) {
-    const cg = tint(new THREE.ConeGeometry(r, h, 28, 3, true), '#2f7d46');
-    const c = new THREE.Mesh(cg, treeMat);
-    c.position.copy(V(x, y, base + h / 2)); c.castShadow = true; g.add(c);
+  // The tree: whorls of drooping, pointed boughs heaped with snow, round a twisted trunk, its top
+  // curling over in a Seussian lean. Built in three.js coords about (0, 0, 0), then placed.
+  const r = rng('giant-tree'), TAU2 = Math.PI * 2, TOP = 31.5;
+  const env = (h) => Math.max(0.4, 11.5 * Math.pow(1 - (h - 3.5) / (TOP - 3.5), 0.92));     // bough reach at height h
+  const lean = (h) => { const t = Math.max(0, (h - 18) / (TOP - 18)); return [2.6 * t * t * t, 0]; };   // the curl at the top
+  const green = [], snowParts = [], tips = [];
+  const C = new THREE.Color(), shades = ['#2b7343', '#2f7d46', '#27693e', '#34864c'];
+  const bough = (h, ang, len, wid, droop, shade) => {
+    const S = 9, A = 5, pos = [], col = [], uvs = [], idx = [], [lx, lz] = lean(h);
+    const ca = Math.cos(ang), sa = Math.sin(ang), px = -sa, pz = ca;
+    C.set(shade);
+    const at = (s, t, lift = 0) => {
+      const d = 0.6 + s * len, w = wid * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, s * 1.05))) * (1 - s * 0.55);
+      const hh = h + 0.5 * (1 - s) - droop * s * s * len * 0.32 + (1 - t * t) * w * 0.28 + lift;
+      return [lx + ca * d + px * t * w, hh, lz + sa * d + pz * t * w];
+    };
+    for (let i = 0; i <= S; i++) for (let j = 0; j <= A; j++) {
+      const s = i / S, t = (j / A) * 2 - 1, p = at(s, t);
+      pos.push(...p); const k = 0.75 + 0.35 * s; col.push(C.r * k, C.g * k, C.b * k); uvs.push(ang / TAU2, 1 - s);
+    }
+    for (let i = 0; i < S; i++) for (let j = 0; j < A; j++) { const q = i * (A + 1) + j; idx.push(q, q + A + 1, q + 1, q + 1, q + A + 1, q + A + 2); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    g.setIndex(idx); green.push(g.toNonIndexed());
+    // Snow heaped along the top of the bough (a narrower ridge, lifted).
+    const sp = [], su = [], sc = [], si = [], SS = 6;
+    for (let i = 0; i <= SS; i++) for (let j = 0; j <= 2; j++) {
+      const s = 0.2 + (i / SS) * 0.55, t = (j - 1) * 0.28, p = at(s, t, 0.06 + (j === 1 ? 0.1 : 0) * Math.sin(Math.PI * i / SS));
+      sp.push(...p); su.push(ang / TAU2, 1); sc.push(0.96, 0.97, 1.0);
+    }
+    for (let i = 0; i < SS; i++) for (let j = 0; j < 2; j++) { const q = i * 3 + j; si.push(q, q + 3, q + 1, q + 1, q + 3, q + 4); }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(su, 2));
+    sg.setIndex(si); snowParts.push(sg.toNonIndexed());
+    tips.push(at(0.9, 0, -0.15));
+  };
+  const WH = 15;
+  for (let k = 0; k < WH; k++) {
+    const h = 3.6 + (k / (WH - 1)) * (TOP - 5.5) + (r() - 0.5) * 0.4, R = env(h), n = Math.max(5, Math.round(R * 1.9 + 4)), off = r() * TAU2;
+    for (let b = 0; b < n; b++) {
+      const ang = off + (b / n) * TAU2 + (r() - 0.5) * 0.2;
+      bough(h, ang, R * (0.85 + r() * 0.25), Math.max(0.6, R * 0.42), 0.9 + r() * 0.4, shades[(k + b) % 4]);
+    }
   }
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.6, 5, 10), new THREE.MeshStandardMaterial({ color: '#6b4426' }));
-  trunk.position.copy(V(x, y, 2.5)); g.add(trunk);
-  // Ornaments.
-  const colors = ['#e63946', '#f4d35e', '#4cc9f0', '#f72585', '#ffffff', '#ff9f1c'];
-  const orn = new THREE.InstancedMesh(new THREE.SphereGeometry(0.38, 10, 8), new THREE.MeshBasicMaterial(), 160);
-  const r = rng('ornaments'), m = new THREE.Matrix4();
-  for (let i = 0; i < 160; i++) {
-    // Sit each ornament on the surface of whichever tier is widest at its height.
-    const h = 4.5 + r() * 27.5, a = r() * Math.PI * 2;
-    let rad = 0;
-    for (const [tr, th, tb] of tiers) if (h >= tb && h <= tb + th) rad = Math.max(rad, tr * (1 - (h - tb) / th));
-    rad *= 0.93;
-    orn.setMatrixAt(i, m.makeTranslation(x + Math.cos(a) * rad, h, -(y + Math.sin(a) * rad)));
-    orn.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+  const treeMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, userData: { tree: true } });
+  const bg2 = mergeGeometries([...green, ...snowParts]); bg2.computeVertexNormals();
+  const boughs = new THREE.Mesh(bg2, treeMat);
+  boughs.castShadow = true; boughs.receiveShadow = true;
+  boughs.position.copy(V(x, y, 0)); g.add(boughs);
+  // A twisted trunk, flaring at the foot.
+  const tg = new THREE.CylinderGeometry(0.9, 1.9, 7, 14, 8);
+  { const P = tg.attributes.position; for (let i = 0; i < P.count; i++) { const yy = P.getY(i), a = 0.35 * (yy + 3.5); const xx = P.getX(i), zz = P.getZ(i); P.setXYZ(i, xx * Math.cos(a) - zz * Math.sin(a), yy, xx * Math.sin(a) + zz * Math.cos(a)); } tg.computeVertexNormals(); }
+  const trunk = new THREE.Mesh(tg, new THREE.MeshStandardMaterial({ color: '#5e3b22', roughness: 0.95 }));
+  trunk.position.copy(V(x, y, 3.5)); g.add(trunk);
+
+  // ---- Ornaments: whimsical, every one hanging from a bough tip on a thread ----
+  const orn = [], glow = [], tipsLeft = tips.filter(() => r() < 0.55);
+  const PAL = ['#e63946', '#f4d35e', '#4cc9f0', '#f72585', '#ffffff', '#ff9f1c', '#8a5cf6', '#2ec4b6'];
+  const pick2 = () => PAL[Math.floor(r() * PAL.length)];
+  const stripy = (geo, c1, c2, turns, bands) => {   // spiral stripes, painted per vertex
+    const P = geo.attributes.position, cols = new Float32Array(P.count * 3), a = new THREE.Color(c1), b2 = new THREE.Color(c2);
+    geo.computeBoundingBox(); const y0 = geo.boundingBox.min.y, hgt = geo.boundingBox.max.y - y0 || 1;
+    for (let i = 0; i < P.count; i++) { const u = Math.atan2(P.getZ(i), P.getX(i)) / TAU2 + ((P.getY(i) - y0) / hgt) * turns; const c = Math.floor(u * bands * 2) % 2 ? a : b2; cols.set([c.r, c.g, c.b], i * 3); }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); return geo;
+  };
+  const lathe = (prof, segs = 16) => new THREE.LatheGeometry(prof.map(([rr, yy]) => new THREE.Vector2(rr, yy)), segs);
+  const kinds = [
+    (s) => stripy(new THREE.SphereGeometry(0.42 * s, 16, 12), pick2(), '#ffffff', 1.5, 3),                               // spiral bauble
+    (s) => stripy(lathe([[0, -0.9], [0.18, -0.7], [0.42, -0.3], [0.45, 0], [0.3, 0.3], [0.08, 0.55], [0, 0.6]].map(([a, b]) => [a * s, b * s])), pick2(), pick2(), 0, 4),   // onion dome
+    (s) => stripy(lathe([[0, -1.1], [0.1, -0.8], [0.32, -0.25], [0.36, 0.05], [0.2, 0.32], [0, 0.4]].map(([a, b]) => [a * s, b * s])), pick2(), '#fff6ea', 2.5, 2),   // teardrop
+    (s) => { const bx = new THREE.BoxGeometry(0.55 * s, 0.5 * s, 0.55 * s); const t = tint(bx, pick2()); return t; },         // a tiny present
+    (s) => { const sh = new THREE.Shape(); for (let q = 0; q <= 10; q++) { const a = (q / 10) * TAU2 + Math.PI / 2, rr = q % 2 ? 0.22 * s : 0.55 * s; q ? sh.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sh.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); } return tint(new THREE.ExtrudeGeometry(sh, { depth: 0.12 * s, bevelEnabled: false }), '#ffd166'); },   // star
+  ];
+  for (const [tx, ty, tz] of tipsLeft) {
+    const drop = 0.4 + r() * 0.6, kind = Math.floor(r() * (kinds.length + 1)), s = 1.3 + r() * 1.0;
+    const thread = new THREE.CylinderGeometry(0.015, 0.015, drop, 3); thread.translate(tx, ty - drop / 2, tz); orn.push(clean(tint(thread, '#d8c69a')));
+    let geo;
+    if (kind === kinds.length) {   // a candy cane, hooked over the bough
+      for (const cg of candyCane(r)) { cg.scale(0.45, 0.45, 0.45); cg.rotateY(r() * TAU2); cg.translate(tx, ty - drop - 0.9, tz); orn.push(clean(cg)); }
+      continue;
+    }
+    geo = kinds[kind](s);
+    geo.rotateY(r() * TAU2); geo.computeBoundingBox();
+    geo.translate(tx, ty - drop - geo.boundingBox.max.y, tz);
+    orn.push(clean(geo));
+    const cap = new THREE.CylinderGeometry(0.07 * s, 0.09 * s, 0.12 * s, 8); cap.translate(tx, ty - drop, tz); orn.push(clean(tint(cap, '#d4a72c')));
   }
-  g.add(orn);
-  const star = new THREE.Mesh(new THREE.OctahedronGeometry(1.8), new THREE.MeshBasicMaterial({ color: '#ffe066' }));
-  star.position.copy(V(x, y, 34)); g.add(star);
+  if (orn.length) {
+    const om = new THREE.Mesh(mergeGeometries(orn), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.25 }));
+    om.position.copy(V(x, y, 0)); om.castShadow = true; g.add(om);
+  }
+  // A string of glowing bulbs spiralling up round the tree (each gets a twinkling halo at night).
+  const bulbsAt = [];
+  for (let t = 0; t < 1; t += 0.0045) {
+    const h = 4 + t * (TOP - 7), a = t * TAU2 * 6.5, R = env(h) * 0.86, [lx, lz] = lean(h);
+    bulbsAt.push([lx + Math.cos(a) * R, h - 0.35 * Math.abs(Math.sin(a * 7)), lz + Math.sin(a) * R]);
+  }
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshBasicMaterial(), bulbsAt.length);
+  const mm = new THREE.Matrix4(), BUL = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'];
+  bulbsAt.forEach(([bx, by, bz], i) => { bulbs.setMatrixAt(i, mm.makeTranslation(x + bx, by, -y + bz)); bulbs.setColorAt(i, new THREE.Color(BUL[i % 6])); });
+  g.add(bulbs);
+  // The topper: a big golden star on a corkscrew stem, spinning slowly.
+  const [lx, lz] = lean(TOP);
+  const helix = []; for (let q = 0; q <= 40; q++) { const t = q / 40; helix.push(new THREE.Vector3(x + lx + Math.cos(t * TAU2 * 3) * 0.25, TOP - 0.3 + t * 2.2, -y + lz + Math.sin(t * TAU2 * 3) * 0.25)); }
+  g.add(new THREE.Mesh(sweep(helix, 0.08, '#d4a72c', { radial: 6, tubular: 60 }), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.3 })));
+  const ss = new THREE.Shape(); for (let q = 0; q <= 10; q++) { const a = (q / 10) * TAU2 + Math.PI / 2, rr = q % 2 ? 0.75 : 1.9; q ? ss.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : ss.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  const sgeo = new THREE.ExtrudeGeometry(ss, { depth: 0.4, bevelEnabled: true, bevelThickness: 0.15, bevelSize: 0.12, bevelSegments: 2 }); sgeo.translate(0, 0, -0.2);
+  const star = new THREE.Mesh(sgeo, new THREE.MeshBasicMaterial({ color: '#ffe066' }));
+  star.position.set(x + lx, TOP + 3.6, -y + lz); g.add(star);
   animated.push((t) => { star.rotation.y = t * 0.8; });
-  colliders.push({ x, y, r: 11.5, zMin: -1, zMax: 35 });
+  colliders.push({ x, y, r: 11.5, zMin: -1, zMax: 37 });
   return g;
 }
 
