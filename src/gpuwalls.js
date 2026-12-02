@@ -580,7 +580,9 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     return mat3(col, nrm, vec3(rough, h0, 0));
   })();
   // Hanging signs rock about their brackets: a slow swing with a quicker shiver on top.
-  if (!force && new URLSearchParams(location.search).get('swing') !== '0') {   // (?swing=0: no swinging signs)
+  // Swinging signs move the wall's vertices, which some phones' WebGPU can't take (the walls
+  // vanish), so it's opt-in for now: ?swing=1.
+  if (!force && new URLSearchParams(location.search).get('swing') === '1') {
     // The hinge is packed into aAlong on sign vertices (see setSwing); everything else is left alone.
     const al = attribute('aAlong', 'float'), isSign = al.lessThan(-5);
     const code = al.negate().sub(10).max(0), y0 = floor(code.div(4096)).div(100), z0 = mod(code, 4096).sub(2048).div(100);

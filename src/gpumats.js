@@ -362,7 +362,7 @@ export function furNodeMaterial(src, { lamps = null } = {}) {
       const acc = float(0).toVar();
       Loop(lamps.uLamps.value.length, ({ i }) => {
         const d = L.element(i).sub(wp), dist = length(d), Ld = d.div(dist.max(0.01));
-        const back = pow(max(dot(V.negate(), Ld), 0), 3).mul(1.8).add(0.18);
+        const back = pow(max(dot(V.negate(), Ld), 0), 4).mul(0.65).add(0.05);
         acc.addAssign(back.div(dist.mul(dist).mul(0.012).add(1)).mul(step(float(i), count.sub(0.5))));
       });
       return acc;
@@ -371,8 +371,8 @@ export function furNodeMaterial(src, { lamps = null } = {}) {
   }
   const MOON = normalize(vec3(-1400, 1500, -3000));
   const moonRim = pow(float(1).sub(max(dot(V, MOON), 0)), 2).mul(0.05);
-  const strandGlow = varying(glowV.mul(tip.mul(1.2).add(0.25)).add(vec3(0.55, 0.68, 1.0).mul(moonRim).mul(tip)));
-  m.emissiveNode = strandGlow.mul(mix(vertexColor().rgb, vec3(1), 0.55)).mul(uNight).add(vertexColor().rgb.mul(uNight).mul(0.07));
+  const strandGlow = varying(glowV.mul(tip.mul(0.8).add(0.1)).add(vec3(0.55, 0.68, 1.0).mul(moonRim).mul(tip)));
+  m.emissiveNode = strandGlow.mul(mix(vertexColor().rgb, vec3(1), 0.3)).mul(uNight).add(vertexColor().rgb.mul(uNight).mul(0.035));
   return m;
 }
 export function skinSnowNodeMaterial(src) {
