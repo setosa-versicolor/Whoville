@@ -167,7 +167,7 @@ player.onStep = (x, y, z, heading, side, run) => {
   // No two prints alike: a little turn of the foot, size and depth; a toed-out stance.
   const j = () => Math.random() - 0.5;
   trail.stamp(x, -y, heading + j() * 0.2 + side * 0.12, (run ? 0.62 : 0.5) * (1 + j() * 0.16), 0.26 * (1 + j() * 0.2), 0.9 + j() * 0.2, (0.55 + d) * (1 + j() * 0.3), { side, kick: run ? 1 : 0.2 });
-  puffs.kick(x, -y, z + d * 0.6, heading, run, Math.round((run ? 12 : 6) * Math.min(1.4, d / 0.25)));
+  puffs.kick(x, -y, z + d * 0.6, heading, run, Math.round((run ? 12 : 6) * Math.min(2.6, d / 0.25)));   // more spray the deeper it is
 };
 // In deep snow he plows a continuous trench: each stretch joins where he was to where he is.
 let furrow = 0, furrowFrom = null;
@@ -180,6 +180,11 @@ player.onMove = (x, y, z, heading, dist) => {
     const from = furrowFrom && Math.hypot(furrowFrom[0] - x, furrowFrom[1] - y) < 1.2 ? furrowFrom : [x - Math.cos(heading) * 0.3, y - Math.sin(heading) * 0.3];
     trail.furrow(from[0], -from[1], x, -y, 0.62, 0.32, 0.3);
     furrowFrom = [x, y];
+    // The bow wave: powder shoved ahead and aside, heaped into berms either side of his trench.
+    if (d > 0.35) {
+      const c = Math.cos(heading), s2 = Math.sin(heading), h = Math.min(0.9, 0.3 + d * 0.6);
+      for (const side of [-1, 1]) trail.mound(x + c * 0.5 - s2 * side * 0.55, -(y + s2 * 0.5 + c * side * 0.55), 0.22 + Math.random() * 0.08, h * (0.7 + Math.random() * 0.4));
+    }
   } else furrowFrom = null;
 };
 player.onLand = (x, y, z, impact) => {
@@ -194,7 +199,8 @@ let nearRoofs = [], nearTrees = [], nearWalls = [], roofTimer = 0;
 player.onSlide = (x, y, z, dir, speed, ice) => {
   if (!ice) {
     const d = L.snowDepthAt(x, y);
-    if (d > 0) trail.stamp(x, -y, dir, 0.9, 0.55, 0.75, 0.45 + d);
+    // Belly-sliding leaves a body-wide groove (a furrow joined up behind him); skids a narrower one.
+    if (d > 0) { if (player.belly) trail.furrow(x - Math.cos(dir) * 0.4, -(y - Math.sin(dir) * 0.4), x, -y, 0.95, 0.8, 0.55 + d); else trail.stamp(x, -y, dir, 0.9, 0.55, 0.75, 0.45 + d); }
     puffs.kick(x, -y, z + d * 0.5, dir, true, Math.round(4 + speed * 0.8));
   } else if (Math.random() < 0.5) puffs.kick(x, -y, z + 0.05, dir, false, 3);
 };

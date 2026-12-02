@@ -169,6 +169,15 @@ export async function portSnow(trail, layer) {
 export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }) {
   const S = await import('./gpusnow.js');
   const map = S.bakeSnowMap(L);
+  // The game reads snow depth too (wading, tripping, footprints): include the baked drifts.
+  {
+    const F = map.fine, data = map.tex.image.data, W = map.tex.image.width, base = L.snowDepthAt;
+    L.snowDepthAt = (x, y) => {
+      const d = base(x, y), i = Math.round((x - F.x0) / F.s), j = Math.round((y - F.y0) / F.s);
+      if (i < 0 || j < 0 || i >= F.nx || j >= F.ny) return d;
+      return Math.max(d, data[(j * W + i) * 4 + 1]);
+    };
+  }
   const mainFlakes = [];
   scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uLamps && !('NEAR' in (o.material.defines ?? {})) && !('DRIFT' in (o.material.defines ?? {}))) mainFlakes.push(o); });
   // The cover reflects the lamps nearest the camera (the flakes' list, kept up to date by the game).

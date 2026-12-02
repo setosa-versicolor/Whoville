@@ -239,7 +239,7 @@ class ClothStrip {
 export class CharacterRig {
   constructor({ lite = false } = {}) {
     const furScale = lite ? 0.45 : 1;
-    this.uniforms = { uWind: { value: new THREE.Vector3() }, uInertia: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 } };
+    this.uniforms = { uWind: { value: new THREE.Vector3() }, uInertia: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 }, uWet: { value: 0 }, uFeetY: { value: 0 } };
     // The head's fur (and the mop and ears) gets its own inertia, so it flings when he shakes his head.
     this.headU = { ...this.uniforms, uInertia: { value: new THREE.Vector3() } };
     this.coverU = { value: 0 }; this.cover = 0;
@@ -351,7 +351,14 @@ export class CharacterRig {
         const toe = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), dark);
         toe.position.set(t * 0.055, -0.03, 0.34 - Math.abs(t) * 0.03); toe.scale.set(1, 0.8, 1.3); ankle.add(toe);
       }
-      return { hip, knee, ankle, side: s };
+      // Clumps of snow that build up on the foot in powder (scaled by footSnow).
+      const clumps = new THREE.Group(); ankle.add(clumps);
+      for (const [cx, cy, cz, cr] of [[0.05, 0.02, 0.2, 0.06], [-0.06, 0.03, 0.08, 0.055], [0.02, 0.05, -0.02, 0.05], [-0.03, 0.0, 0.3, 0.045]]) {
+        const cl = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9 }));
+        cl.position.set(cx, cy, cz); clumps.add(cl);
+      }
+      clumps.scale.setScalar(0.001);
+      return { hip, knee, ankle, side: s, clumps };
     });
 
     root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -541,7 +548,7 @@ export class CharacterRig {
     const S = (this.S = {}), mk = (k, z, v = 0) => new Spring(v, k, z);
     Object.assign(S, {
       hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
-      squash: mk(170, 0.32), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
+      squash: mk(170, 0.32), belly: mk(40, 0.7), windmill: mk(25, 0.8), haul: mk(20, 0.9), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
       hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
       ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85), fall: mk(60, 0.8),
     });
@@ -591,7 +598,7 @@ export class CharacterRig {
     // In the air: rising, the legs tuck; falling, they reach down for the landing.
     const fall = S.fall.step(!c.onGround && (c.vz ?? 0) < -1.5 ? 1 : 0, dt);
     const slide = S.slide.step(c.slide, dt);
-    const ik = clamp(S.ik.step(c.onGround ? 1 : 0, dt), 0, 1);
+    const ik = clamp(S.ik.step(c.onGround && !c.belly ? 1 : 0, dt), 0, 1);
     // Where each foot is relative to the body (-1 behind .. 1 ahead): drives arms and pelvis.
     const fr = {};
     for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
@@ -601,6 +608,13 @@ export class CharacterRig {
     // Cartoon squash and stretch: a little stretch leaping up, a squash on landing (volume kept).
     const sq = S.squash.step(!c.onGround && (c.vz ?? 0) > 1.5 ? 0.09 : 0, dt);
     this.root.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
+    // Belly-slide: tipped forward onto his tummy (about his feet), lifted so he rests on the snow.
+    const belly = S.belly.step(c.belly ?? 0, dt);
+    this.root.rotation.x = 1.35 * belly;
+    this.root.position.y = (this.rootBaseY ??= this.root.position.y) + 0.3 * belly;
+    // Snow on his feet, and the wet in his fur.
+    for (const leg of this.legs) leg.clumps.scale.setScalar(Math.max(0.001, (this.footSnow ?? 0) * (leg.side > 0 ? 1 : 0.85)));
+    if (this.uniforms.uWet) { this.uniforms.uWet.value = this.wet ?? 0; this.uniforms.uFeetY.value = c.pos.z; }
 
     // Pelvis: leans into accelerations and turns, twists with the stride.
     const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 : 0), dt);
@@ -682,6 +696,7 @@ export class CharacterRig {
         hx += (sol.hipX - hx) * ik; hz += (sol.hipZ - hz) * ik; kn += (sol.knee - kn) * ik; an += (ank - an) * ik;
       }
       an += A.ankle(leg.side);
+      const bl = this.S.belly.v; hx = hx * (1 - bl) + 0.15 * bl; hz = hz * (1 - bl) + leg.side * 0.1 * bl; kn = kn * (1 - bl) + 0.15 * bl; an = an * (1 - bl) + 0.6 * bl;   // belly-sliding: legs out behind
       leg.hip.rotation.x = hx; leg.hip.rotation.z = hz; leg.knee.rotation.x = kn; leg.ankle.rotation.x = an;
     }
   }
@@ -743,6 +758,17 @@ export class CharacterRig {
     for (const sd of [-1, 1]) addArm(sd, -0.55, -sd * 0.35, -1.9, shiv * (1 - rw) * (moving ? 0.4 : 1));
     out.hunch += shiv * 0.12;
     out.squint = S.squint.step(mood.squint ?? 0, dt);
+    // Belly-slide: arms out in front like a sledding superhero; no fidgets.
+    const belly = S.belly.v;
+    for (const sd of [-1, 1]) addArm(sd, -2.6, -sd * 0.25, 0.15, belly);
+    // Slipping about on ice: arms windmill for balance.
+    const wm = S.windmill.step(c.onIce && !c.belly && c.speed > 1 ? Math.min(1, c.speed / 4) : 0, dt);
+    for (const sd of [-1, 1]) { const a = t * 9 + (sd > 0 ? 0 : Math.PI); addArm(sd, Math.sin(a) * 1.3, sd * (0.9 + Math.cos(a) * 0.45), -0.15, wm * (1 - belly)); }
+    out.shiver += Math.sin(t * 7) * 0.08 * wm;
+    // Deep in a drift: big swimming strokes to haul himself through, sunk and leaning in.
+    const haul = S.haul.step(moving && c.depth > 0.55 ? Math.min(1, (c.depth - 0.55) / 0.35) : 0, dt);
+    for (const sd of [-1, 1]) { const a = t * 6.5 + (sd > 0 ? 0 : Math.PI); addArm(sd, -1.2 + Math.sin(a) * 1.1, sd * (0.5 + Math.cos(a) * 0.3), -0.6, haul * (1 - belly)); }
+    out.hunch += haul * 0.25; out.drop += haul * 0.08;
     out.armX = (sd) => arm.x[sd]; out.armZ = (sd) => arm.z[sd]; out.armEl = (sd) => arm.el[sd];
     out.ankle = (side) => ankle + (side > 0 ? tapFoot : 0);
     return out;

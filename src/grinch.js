@@ -122,7 +122,7 @@ export class Player {
     const run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
     // Deep powder slows him down; packed streets don't.
     const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
-    const speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
+    const speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
@@ -172,6 +172,15 @@ export class Player {
     // Sliding: carried along faster than his feet are going (after a landing, or on ice).
     const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
     this.sliding = sliding;
+    // Belly-slide: going fast enough on ice, or skidding fast down a steep snowy slope, he flops
+    // onto his tummy and toboggans; he pops back up when he slows.
+    {
+      const fast = Math.hypot(this.hv.x, this.hv.y);
+      const steep = this.L.slopeAt ? this.L.slopeAt(this.pos.x, this.pos.y) : 0;
+      const want = sliding && (onIce ? fast > 5.5 : fast > 7 && steep > 0.3);
+      this.belly = want ? true : this.belly && sliding && fast > 2.2;
+    }
+    this.onIceNow = onIce;
     if (sliding) {
       this.slideDist = (this.slideDist ?? 0) + hsp * dt;
       if (this.slideDist > 0.3) { this.slideDist = 0; this.onSlide?.(this.pos.x, this.pos.y, this.pos.z, Math.atan2(this.hv.y, this.hv.x), hsp, onIce); }
@@ -234,12 +243,17 @@ export class Player {
     if (this.rig.shakeT > 0) this.rig.snow = Math.max(0, this.rig.snow - dt * 2.2);
     else if (moving) this.rig.snow = Math.max(0, this.rig.snow - dt * 0.05);
     if (this.rig.cover > 0) this.rig.setCover(this.rig.cover - dt / 16);
+    // Snow clumps on his feet in powder (shed on packed streets); slush soaks the fur on his legs.
+    const ns = this.L.nearestStreet?.(this.pos.x, this.pos.y, 8), across = ns ? ns.d / ns.s.halfW : 9;
+    const inSlush = this.onGround && across > 0.6 && across < 0.95 && moving;
+    this.rig.footSnow = Math.max(0, Math.min(1, (this.rig.footSnow ?? 0) + dt * (moving && depth > 0.3 ? 0.25 * depth : -0.12)));
+    this.rig.wet = Math.max(0, Math.min(1, (this.rig.wet ?? 0) + dt * (inSlush ? 0.3 : -0.015)));
     this.breathT = (this.breathT ?? 1) - dt;
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
     this.rig.animate(dt, {
       moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
       speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
-      accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood,
+      accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood, belly: this.belly ? 1 : 0, onIce: this.onIceNow,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, rootZ);

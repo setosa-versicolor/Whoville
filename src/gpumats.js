@@ -347,7 +347,10 @@ export function furNodeMaterial(src, { lamps = null } = {}) {
   let snowy = uSnow.mul(smoothstep(-0.2, 0.7, upness)).mul(smoothstep(0.35, 0.9, aT));
   const frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1));
   snowy = max(snowy, frost.mul(mix(0.55, 0.97, smoothstep(0.1, 0.9, aT))));
-  m.colorNode = mix(vertexColor().rgb, vec3(0.97, 0.98, 1.0), clamp(varying(snowy), 0, 1));
+  // Slush soaks the fur on his feet and lower legs: darker, slicker, clumped.
+  const wetK = U.uWet ? reference('value', 'float', U.uWet).mul(float(1).sub(smoothstep(0.15, 0.55, wp.y.sub(reference('value', 'float', U.uFeetY))))) : float(0);
+  m.colorNode = mix(mix(vertexColor().rgb, vertexColor().rgb.mul(0.55), wetK), vec3(0.97, 0.98, 1.0), clamp(varying(snowy), 0, 1).mul(float(1).sub(wetK)));
+  m.roughnessNode = mix(float(0.85), float(0.45), wetK);
   // At night he must read against the dark snow: lamps behind him shine through his fur tips (a
   // warm glowing outline), the moon rims him cool, and a little lift keeps him from going black.
   // Worked out per strand (in the vertex stage), so it's cheap.
