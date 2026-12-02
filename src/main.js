@@ -104,7 +104,7 @@ flakes.lamps = lampGlobes;
 // Light falls off with the square of distance (decay 2), so each lamp makes a real pool. The
 // nearest lamp is a downward spotlight that casts shadows (posts, the Grinch, benches on the snow).
 const lampLights = [];
-for (let i = 0; i < (lite ? 3 : 6); i++) {
+for (let i = 0; i < (lite ? (GPU ? 4 : 3) : GPU ? 10 : 6); i++) {   // WebGPU handles more lights well
   const pl = new THREE.PointLight('#ffad5c', 0, 26, 2);
   scene.add(pl); lampLights.push(pl);
 }
@@ -113,6 +113,9 @@ lampSpot.castShadow = !lite;
 lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0006; lampSpot.shadow.camera.near = 0.3;
 scene.add(lampSpot, lampSpot.target);
 const nearLamps = [], lampTmp = new THREE.Vector3();
+const bulbLights = [];
+let bulbTick = 0;
+if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLight('#ffffff', 0, 4.5, 2); scene.add(bl); bulbLights.push(bl); }
 function updateLampLights(time) {
   const night = mode === 'night';
   nearLamps.length = 0;
@@ -135,6 +138,15 @@ function updateLampLights(time) {
     pl.position.copy(hit[1]);
     pl.intensity = 34 * flickAt(i + 1) * fade(hit);
   });
+  // The nearest Christmas bulbs (WebGPU) as small coloured lights, so the Grinch, the snow and
+  // the walls under a string of lights catch its colours.
+  const bulbs = scene.userData.bulbs;
+  if (bulbs && bulbLights.length && (bulbTick = (bulbTick + 1) % 8) === 0) {
+    const px = player.pos.x, py = player.pos.z, pz = -player.pos.y, best = [];
+    for (const b of bulbs) { const d = (b[0] - px) ** 2 + (b[1] - py) ** 2 + (b[2] - pz) ** 2; if (d < 144) best.push([d, b]); }
+    best.sort((a, b) => a[0] - b[0]);
+    bulbLights.forEach((bl, i) => { const h = best[i * 2]; if (!h || !night) { bl.intensity = 0; return; } bl.position.set(h[1][0], h[1][1], h[1][2]); bl.color.setRGB(h[1][3], h[1][4], h[1][5]); bl.intensity = 2.2; });
+  }
   // The baked pools breathe a touch too.
   if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
 }

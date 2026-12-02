@@ -113,7 +113,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: 512 });   // phones too: the detail is the point
   // Windows light the snow in front of them; set up before any snow material is built.
   if (L && houses) console.log('window light pools:', G.setupWindowLight(L, houses));
-  if (houses) console.log('bulb halos:', (await import('./gpulights.js')).bulbHalos(scene, houses)?.count ?? 0);
+  if (houses) { const h = (await import('./gpulights.js')).bulbHalos(scene, houses); scene.userData.bulbs = h?.bulbs ?? null; console.log('bulb halos:', h?.count ?? 0); }
   // Make sure the walls compile on this device; if not, use the earlier (procedural) walls.
   const check = await W.compilesHere(renderer, W.wallNodeMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), { baked, picks }));
   const wallsOK = check.ok;

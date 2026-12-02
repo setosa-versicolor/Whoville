@@ -62,5 +62,5 @@ export function bulbHalos(scene, houses) {
   const sprite = new THREE.Sprite(mat);
   sprite.count = bulbs.length; sprite.frustumCulled = false; sprite.renderOrder = 4;
   scene.add(sprite);
-  return { sprite, count: bulbs.length };
+  return { sprite, count: bulbs.length, bulbs };
 }

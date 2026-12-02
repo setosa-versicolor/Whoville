@@ -102,6 +102,24 @@ export function snowNodeMaterial(src, extra = {}) {
     stone = mix(stone, vec3(0.36, 0.33, 0.32), mortar.mul(0.8));
     col = mix(col, mix(stone, vec3(0.95), smoothstep(0.75, 0.95, fract(q.y)).mul(0.6)), wallMix);
   }
+  if (o.roof && src.__instanced) {
+    // Roofs: where the snow has slid or melted off a pitched face, shingles show through: rows of
+    // staggered tabs (slate, barn red or moss green, by house), dark in the gaps.
+    const nw = normalize(normalWorld), pg = positionGeometry;
+    const pitched = smoothstep(0.35, 0.5, nw.y).mul(float(1).sub(smoothstep(0.82, 0.93, nw.y))).mul(smoothstep(2.2, 3.0, pg.y));
+    const tang = normalize(cross(vec3(0, 1, 0), nw).add(vec3(1e-4, 0, 0)));
+    const u = dot(wp, tang), v = wp.y;
+    const seed = hash2(floor(wp.xz.div(12)));
+    const melt = smoothstep(0.6, 0.7, noise2(vec2(u.mul(0.45), v.mul(1.1)).add(seed.mul(50))).add(noise2(vec2(u.mul(2.2), v.mul(3))).mul(0.15)));
+    const bareR = melt.mul(pitched);
+    const row = floor(v.div(0.2)), f = fract(v.div(0.2)), tab = fract(u.div(0.28).add(mod(row, 2).mul(0.5)));
+    const tabId = hash2(vec2(floor(u.div(0.28).add(mod(row, 2).mul(0.5))), row));
+    const base = mix(mix(vec3(0.24, 0.26, 0.3), vec3(0.42, 0.14, 0.11), step(0.4, seed)), vec3(0.2, 0.3, 0.2), step(0.78, seed));
+    const gaps = smoothstep(0.0, 0.1, f).mul(smoothstep(0.0, 0.05, tab).mul(smoothstep(1.0, 0.95, tab)).mul(0.6).add(0.4));
+    const shingle = base.mul(tabId.mul(0.35).add(0.75)).mul(mix(0.45, 1.0, gaps)).mul(mix(1.15, 0.85, f));
+    const rim = smoothstep(0.52, 0.6, noise2(vec2(u.mul(0.45), v.mul(1.1)).add(seed.mul(50)))).sub(melt).max(0).mul(pitched);
+    col = mix(col.mul(float(1).sub(rim.mul(0.15))), shingle, bareR);
+  }
   if (o.colorHook) col = o.colorHook(col);
   m.colorNode = col;
   // Sparkle (mostly where lamplight falls at night) and the pooled night light on up-facing snow.
