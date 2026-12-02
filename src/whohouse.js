@@ -501,8 +501,8 @@ export function shopFront(out, r, bd, { z, trim }) {
     const scroll = [];
     for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI * 1.4; scroll.push(new THREE.Vector3(wx + 0.05 + 0.32 * (1 - Math.cos(a)) * 0.9, y0 - 0.35 * Math.sin(a * 0.7), zs)); }
     out.body.push(sweep(scroll, 0.025, IRON, { radial: 4, tubular: 12 }));
-    const pivot = [wx + 0.68, y0, zs], axis = [1, 0, 0], amp = 0.22 + r() * 0.1;
-    const swing = (g) => out.body.push(setSwing(g, pivot, axis, amp));
+    const pivot = [wx + 0.68, y0, zs];
+    const swing = (g) => out.body.push(setSwing(g, pivot));
     for (const cx of [wx + 0.32, wx + 1.04]) { const ch = new THREE.BoxGeometry(0.025, 0.16, 0.025); ch.translate(cx, y0 - 0.1, zs); swing(clean(tint(ch, IRON))); }
     const bs = new THREE.Shape(), bw = 0.82, bh = 0.52, rr = 0.1;
     bs.moveTo(-bw / 2 + rr, -bh / 2); bs.lineTo(bw / 2 - rr, -bh / 2); bs.quadraticCurveTo(bw / 2, -bh / 2, bw / 2, -bh / 2 + rr); bs.lineTo(bw / 2, bh / 2 - rr);

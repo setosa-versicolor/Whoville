@@ -19,7 +19,7 @@ import {
   dFdx, dFdy, log2, exp2, mat3, int, cos,
 } from 'three/tsl';
 import { hash2, noise2, nightLight, copyBasics } from './gpumats.js';
-import { BUILDING_U, SURF, interleaveAttributes } from './buildmat.js';
+import { BUILDING_U, SURF, interleaveAttributes, SWING_AMP } from './buildmat.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
 import { wallPicks, WALL_VARIANTS } from './wallvariants.js';
 
@@ -581,13 +581,14 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
   })();
   // Hanging signs rock about their brackets: a slow swing with a quicker shiver on top.
   if (!force && new URLSearchParams(location.search).get('swing') !== '0') {   // (?swing=0: no swinging signs)
-    const sP = attribute('aSwingP', 'vec3'), sA = attribute('aSwingA', 'vec3');
-    const amp = length(sA), axis = sA.div(amp.max(1e-6));
-    const t = reference('value', 'float', BUILDING_U.uTime), ph = sP.x.mul(1.7).add(sP.z.mul(2.3));
-    const ang = amp.mul(sin(t.mul(1.3).add(ph)).mul(0.65).add(sin(t.mul(3.1).add(ph.mul(1.9))).mul(0.2)));
-    const v = positionGeometry.sub(sP), c = cos(ang), s2 = sin(ang);
-    const rotated = v.mul(c).add(cross(axis, v).mul(s2)).add(axis.mul(dot(axis, v)).mul(float(1).sub(c))).add(sP);
-    m.positionNode = amp.greaterThan(1e-4).select(rotated, positionGeometry);
+    // The hinge is packed into aAlong on sign vertices (see setSwing); everything else is left alone.
+    const al = attribute('aAlong', 'float'), isSign = al.lessThan(-5);
+    const code = al.negate().sub(10).max(0), y0 = floor(code.div(4096)).div(100), z0 = mod(code, 4096).sub(2048).div(100);
+    const t = reference('value', 'float', BUILDING_U.uTime), ph = z0.mul(2.3).add(y0.mul(1.7));
+    const ang = float(SWING_AMP).mul(sin(t.mul(1.3).add(ph)).mul(0.65).add(sin(t.mul(3.1).add(ph.mul(1.9))).mul(0.2)));
+    const p0 = positionGeometry, vy = p0.y.sub(y0), vz = p0.z.sub(z0), c = cos(ang), s2 = sin(ang);
+    const rotated = vec3(p0.x, y0.add(vy.mul(c)).sub(vz.mul(s2)), z0.add(vy.mul(s2)).add(vz.mul(c)));
+    m.positionNode = isSign.select(rotated, p0);
   }
   const colN = result.element(int(0)), nrmN = result.element(int(1)), extra = result.element(int(2));
   m.colorNode = colN;
@@ -613,7 +614,7 @@ export async function compilesHere(renderer, material) {
   const dev = renderer.backend?.device;
   const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
   const fill = (k, v) => new THREE.BufferAttribute(new Float32Array(n * k).fill(v), k);
-  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1)); g.setAttribute('aSwingP', fill(3, 0)); g.setAttribute('aSwingA', fill(3, 0));
+  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1));
   interleaveAttributes(g);
   // Test what the lot buildings actually use: instances with a tint, which take vertex buffers too.
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);

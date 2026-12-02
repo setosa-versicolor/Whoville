@@ -141,7 +141,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   // Detached houses (the summit and Oak Street): unique, merged into shared meshes.
   const addDetached = (h, parts) => {
     const place = placeOf(h);
-    for (const g of parts.body) bodies.push(moveSwing(g.applyMatrix4(place), place));
+    for (const g of parts.body) bodies.push(moveSwing(g.applyMatrix4(place)));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
     for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
     h.height = parts.height;

@@ -229,7 +229,7 @@ export function prepParts(parts) {
     const n = g.attributes.position.count, a = new Float32Array(n * size).fill(v);
     g.setAttribute(name, new THREE.BufferAttribute(a, size));
   };
-  for (const g of parts.body) { fill(g, 'aSurf', 1, 0); fill(g, 'aBand', 1, 0); fill(g, 'aAlong', 1, -1); fill(g, 'aSwingP', 3, 0); fill(g, 'aSwingA', 3, 0); }
+  for (const g of parts.body) { fill(g, 'aSurf', 1, 0); fill(g, 'aBand', 1, 0); fill(g, 'aAlong', 1, -1); }
   for (const g of parts.glow) { fill(g, 'aWin', 1, -1); fill(g, 'aWinUV', 2, 0); }
   return parts;
 }
@@ -239,7 +239,7 @@ export function prepParts(parts) {
 // building's instances add a matrix and a tint, which is more than the limit: the pipeline fails
 // and the walls vanish. So the WebGPU path packs the per-vertex ones into a single interleaved
 // buffer (same attribute names, so the shaders don't change).
-export const WALL_ATTRS = ['position', 'normal', 'color', 'aSurf', 'aBand', 'aAlong', 'aSwingP', 'aSwingA'];
+export const WALL_ATTRS = ['position', 'normal', 'color', 'aSurf', 'aBand', 'aAlong'];
 export function interleaveAttributes(g, names = WALL_ATTRS) {
   if (g.userData.interleaved) return g;
   const list = names.map((n) => [n, g.attributes[n]]).filter(([, a]) => a && !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute);
@@ -258,23 +258,24 @@ export function interleaveAttributes(g, names = WALL_ATTRS) {
   return g;
 }
 
-// Let a geometry swing (a hanging sign): about the line through `pivot` along `axis`, by up to
-// `amp` radians (the WebGPU wall material rocks it in the wind).
-export function setSwing(g, pivot, axis, amp) {
-  const n = g.attributes.position.count, P = new Float32Array(n * 3), A = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { P.set(pivot, i * 3); A.set([axis[0] * amp, axis[1] * amp, axis[2] * amp], i * 3); }
-  g.setAttribute('aSwingP', new THREE.BufferAttribute(P, 3)); g.setAttribute('aSwingA', new THREE.BufferAttribute(A, 3));
+// Let a geometry swing (a hanging sign), about a horizontal line along x (out from the wall)
+// through height y0 and position z0 along the wall, as building geometry is laid out. The
+// hinge rides in aAlong, unused on flat parts (-1 there; lofted walls carry their distance
+// round, >= 0): aAlong = -(10 + code), code packing y0 and z0 to the centimetre, exactly
+// representable. Walls read no extra data at all. (Earlier, per-vertex hinge attributes on
+// every wall vertex came back wrong on some phones and flung the walls away.)
+export const SWING_AMP = 0.27;
+export function setSwing(g, pivot) {
+  const y0 = Math.round(Math.max(0, Math.min(40.95, pivot[1])) * 100), z0 = Math.round(Math.max(-20.47, Math.min(20.47, pivot[2])) * 100) + 2048;
+  const code = y0 * 4096 + z0, n = g.attributes.position.count;
+  g.setAttribute('aAlong', new THREE.BufferAttribute(new Float32Array(n).fill(-(10 + code)), 1));
   return g;
 }
-// Geometry moved into place by a matrix: move its swing pivots and axes with it.
-export function moveSwing(g, m) {
-  const P = g.attributes.aSwingP, A = g.attributes.aSwingA; if (!P || !A) return g;
-  const v = new THREE.Vector3(), nm = new THREE.Matrix3().setFromMatrix4(m);
-  for (let i = 0; i < P.count; i++) {
-    if (A.getX(i) === 0 && A.getY(i) === 0 && A.getZ(i) === 0) continue;
-    v.fromBufferAttribute(P, i).applyMatrix4(m); P.setXYZ(i, v.x, v.y, v.z);
-    v.fromBufferAttribute(A, i).applyMatrix3(nm); A.setXYZ(i, v.x, v.y, v.z);
-  }
+// Geometry moved into place by a matrix (one-off buildings, laid out in the world): its signs'
+// hinges no longer line up with x, so they hang still.
+export function moveSwing(g) {
+  const A = g.attributes.aAlong; if (!A) return g;
+  for (let i = 0; i < A.count; i++) if (A.getX(i) < -5) A.setX(i, -1);
   return g;
 }
 // Tag a geometry's vertices with one wall surface, or with a window seed and pane coordinates.
