@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep, candyCane } from './whimsy.js';
-import { SURF, setSurf, setSwing } from './buildmat.js';
+import { SURF, setSurf, setSwing, BUILD } from './buildmat.js';
 
 // Storybook buildings from reusable, randomised building blocks (an original design in a
 // whimsical, Seussian architectural style).
@@ -743,7 +743,10 @@ export function buildLot(seed, { w, d }, kind = 'home') {
   }
 
   // Drifts heaped against the back and sides; small heaps by the front corners (door left clear).
-  const drift = (x, z, lx, lz, h) => { const g = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); out.snow.push(clean(g)); };
+  const drift = (x, z, lx, lz, h) => {
+    if (BUILD.bakeDrifts) { (out.drifts ??= []).push([x, z, lx, lz, h]); return; }   // (real snow: see gpusnow.js)
+    const g = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); out.snow.push(clean(g));
+  };
   for (let k = 0; k < 2; k++) drift(-d / 2 + 0.2, -w / 4 + (k * w) / 2 + (r() - 0.5), 1.3 + r() * 0.5, w * 0.32, 0.55 + r() * 0.45);
   for (const sgn of [-1, 1]) drift(-d * 0.1 + (r() - 0.5) * d * 0.3, sgn * (w / 2 + 0.05), d * 0.38, 0.75 + r() * 0.3, 0.45 + r() * 0.4);
   for (const sgn of [-1, 1]) if (r() < 0.7) drift(d / 2 + 0.1, sgn * (w / 2 - 0.5), 0.6 + r() * 0.3, 0.6 + r() * 0.3, 0.3 + r() * 0.25);

@@ -139,8 +139,22 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   };
 
   // Detached houses (the summit and Oak Street): unique, merged into shared meshes.
+  // Drift shapes recorded by the builders (BUILD.bakeDrifts), moved into the world: centre, radii
+  // along and across, the angle of the first radius, height, and the ground height under them.
+  L.extraDrifts ??= [];
+  const pushDrifts = (specs, mtx) => {
+    if (!specs) return;
+    const c = new THREE.Vector3(), e = new THREE.Vector3();
+    for (const [x, z, lx, lz, h] of specs) {
+      c.set(x, 0, z).applyMatrix4(mtx);
+      e.set(x + lx, 0, z).applyMatrix4(mtx).sub(c); const rx = Math.hypot(e.x, e.z), rot = Math.atan2(-e.z, e.x);
+      e.set(x, 0, z + lz).applyMatrix4(mtx).sub(c); const ry = Math.hypot(e.x, e.z);
+      L.extraDrifts.push({ x: c.x, y: -c.z, z: c.y, rx, ry, rot, h });
+    }
+  };
   const addDetached = (h, parts) => {
     const place = placeOf(h);
+    pushDrifts(parts.drifts, place);
     for (const g of parts.body) bodies.push(moveSwing(g.applyMatrix4(place)));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
     for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
@@ -160,6 +174,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     const mtx = placeOf(b).multiply(new THREE.Matrix4().makeScale(sx, 1, sz));
     const r = rng('tint-' + b.id);
     p.list.push({ b, mtx, sx, sz, tint: new THREE.Color().setHSL(r(), 0.35, 0.86 + r() * 0.1), near: false });
+    pushDrifts(p.parts.drifts, mtx);
     b.height = p.parts.height;
     setCap(b, p.parts.cap, mtx, Math.max(sx, sz));
     if (p.parts.smoke) smokeTops.push(p.parts.smoke.clone().applyMatrix4(mtx));

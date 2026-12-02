@@ -5,6 +5,7 @@ import { singleHouse } from './houses.js';
 import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
 import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
 import { inLot, angDist } from './layout.js';
+import { BUILD } from './buildmat.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles: the stones show through in worn tracks (see look.js).
@@ -1017,8 +1018,9 @@ function driftsAndBanks(L) {
   const n1 = (x) => { const s = Math.sin(x * 127.1) * 43758.5453; return s - Math.floor(s); };
   const noise = (x) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return n1(i) * (1 - u) + n1(i + 1) * u; };
   // A ridge: rows of [x, y, z] across it at each sample (world coords), stitched into a strip.
-  const strips = [];
+  const strips = [], bankRuns = [];
   const ridge = (rows) => {
+    bankRuns.push(rows);
     const cols = rows[0].length, pos = [], idx = [];
     rows.forEach((row) => row.forEach(([x, y, z]) => pos.push(x, z, -y)));
     for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < cols - 1; j++) {
@@ -1059,6 +1061,7 @@ function driftsAndBanks(L) {
       if (pts.length > 1) bankAlong(pts);
     }
   }
+  if (BUILD.bakeDrifts) { L.bankRows = bankRuns; return new THREE.Group(); }   // (real snow: see gpusnow.js)
   const m = new THREE.Mesh(mergeGeometries(strips), SNOW);
   m.receiveShadow = true;
   return m;

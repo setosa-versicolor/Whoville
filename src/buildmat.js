@@ -12,6 +12,10 @@ import * as THREE from 'three';
 //          house is home or away, each room's light comes on and goes off over time, and some
 //          flicker with a fire. aWin < 0 marks things that always glow (bulbs, signs, lanterns).
 
+// Build switches. bakeDrifts: drifts and street banks are recorded as shapes for the WebGPU
+// snow map (real, deformable snow) instead of being built as meshes.
+export const BUILD = { bakeDrifts: false };
+
 export const SURF = { plain: 0, clapboard: 1, batten: 2, wood: 3, logs: 4, brick: 5, stucco: 6, shingles: 7, stone: 8, timber: 9, trim: 10, door: 11, shutter: 12, garland: 13, ice: 14 };
 
 const NOISE = /* glsl */ `

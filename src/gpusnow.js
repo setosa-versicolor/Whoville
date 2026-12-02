@@ -63,6 +63,41 @@ function addDrifts(L, data, W, G) {
   }
 }
 
+// The drifts heaped against buildings and the ploughed banks along the streets, recorded as
+// shapes by the builders (BUILD.bakeDrifts): baked in as snow depth, so they're real snow that
+// the Grinch wades through and leaves prints in, rather than solid-looking meshes he passes
+// through. Kept off streets and plazas, and only on the level they were made on.
+function addShapedSnow(L, data, W, G) {
+  const at = (x, y) => { const i = Math.round((x - G.x0) / G.s), j = Math.round((y - G.y0) / G.s); return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? -1 : (j * W + i) * 4; };
+  const raise = (k, groundZ, d) => {
+    if (k < 0 || data[k + 2] < 1.0 || Math.abs(data[k] - groundZ) > 0.6) return;   // street, or another level
+    data[k + 1] = Math.max(data[k + 1], d);
+  };
+  // House and marquee drifts: half-ellipsoid heaps.
+  for (const dr of L.extraDrifts ?? []) {
+    const c = Math.cos(dr.rot), s = Math.sin(dr.rot), R = Math.max(dr.rx, dr.ry) + 1;
+    for (let y = dr.y - R; y <= dr.y + R; y += G.s) for (let x = dr.x - R; x <= dr.x + R; x += G.s) {
+      const u = (x - dr.x) * c + (y - dr.y) * s, v = -(x - dr.x) * s + (y - dr.y) * c;
+      const q = (u / dr.rx) ** 2 + (v / dr.ry) ** 2;
+      if (q < 1) raise(at(x, y), dr.z, 0.25 + dr.h * Math.sqrt(1 - q));
+    }
+  }
+  // Street banks: each run is rows of four points across the bank ([x, y, z], z its top).
+  for (const rows of L.bankRows ?? []) {
+    for (let r = 0; r < rows.length; r++) {
+      const A = rows[r], B = rows[Math.min(rows.length - 1, r + 1)];
+      for (const t of [0, 0.5]) {
+        const row = A.map((p, i) => p.map((v, j) => v + (B[i][j] - v) * t));
+        const base = row[0][2] + 0.05;
+        for (let seg = 0; seg < 3; seg++) for (let f = 0; f <= 1; f += 0.25) {
+          const p = row[seg].map((v, j) => v + (row[seg + 1][j] - v) * f), hh = p[2] - base;
+          if (hh > 0.02) raise(at(p[0], p[1]), base, 0.38 + hh * 1.6);   // a ploughed bank, up to ~0.9 m
+        }
+      }
+    }
+  }
+}
+
 // Snow smooths what's under it: soften the small landings and kinks of the streets' surface
 // (they would show as creases along the map's grid), but never across a wall or a step.
 function smoothStreets(data, W, nx, ny) {
@@ -88,6 +123,7 @@ export function bakeSnowMap(L) {
   const fine = bake(L, G.x0, G.y0, G.s, G.nx, G.ny, true, data, 0, W);
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
   addDrifts(L, data, W, G);
+  addShapedSnow(L, data, W, G);
   smoothStreets(data, W, G.nx, G.ny);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;

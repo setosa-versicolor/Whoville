@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
 import { roof, window as win, door, porchHood, wreath, chimney, bay } from './whohouse.js';
-import { SURF, setSurf } from './buildmat.js';
+import { SURF, setSurf, BUILD } from './buildmat.js';
 
 // Marquee buildings: a dozen hand-designed showpieces (homes and shops) for the town's key
 // spots. Original storybook designs: crooked, tall, striped, domed and curled, built from the
@@ -415,7 +415,10 @@ function groundwork(out, r, w, d, { round = false, drifts = true } = {}) {
     B(out, g, c.getStyle());
   }
   if (!drifts) return;
-  const drift = (x, z, lx, lz, h) => { const g = new THREE.SphereGeometry(1, 10, 5, 0, TAU, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); S(out, g); };
+  const drift = (x, z, lx, lz, h) => {
+    if (BUILD.bakeDrifts) { (out.drifts ??= []).push([x, z, lx, lz, h]); return; }   // (real snow: see gpusnow.js)
+    const g = new THREE.SphereGeometry(1, 10, 5, 0, TAU, 0, Math.PI / 2); g.scale(lx, h, lz); g.translate(x, -0.05, z); S(out, g);
+  };
   for (let k = 0; k < 2; k++) drift(-d / 2 + 0.9, -w / 4 + (k * w) / 2 + (r() - 0.5), 1.0 + r() * 0.4, w * 0.25, 0.5 + r() * 0.4);
   for (const sgn of [-1, 1]) drift(-d * 0.1 + (r() - 0.5) * d * 0.3, sgn * (w / 2 - 0.9), d * 0.3, 0.8 + r() * 0.2, 0.45 + r() * 0.35);
   for (const sgn of [-1, 1]) drift(d / 2 - 0.6, sgn * (w / 2 - 0.7), 0.55, 0.6, 0.3 + r() * 0.2);

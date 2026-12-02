@@ -13,6 +13,7 @@ import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
 import { Heist } from './heist.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
 import { makePost } from './post.js';
+import { BUILD } from './buildmat.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -71,6 +72,7 @@ function applyMode() {
 applyMode();
 
 // ---------- world ----------
+BUILD.bakeDrifts = GPU;   // WebGPU: drifts and banks become part of the deformable snow
 const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
