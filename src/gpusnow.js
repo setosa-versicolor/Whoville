@@ -18,7 +18,7 @@ import {
 } from 'three/tsl';
 import { snowAO, nightLight, sparkle, prints, slush, noise2, hash2 } from './gpumats.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
-import { mod, textureLevel } from 'three/tsl';
+import { mod, textureLevel, uniformArray, Loop, pow } from 'three/tsl';
 
 // ---------- the snow map ----------
 // Two maps: a fine one (1 m) over the town, and a coarse one (2 m) over everything you can walk
@@ -83,7 +83,8 @@ function mapSampler({ tex, fine: F, coarse: C }) {
 }
 
 // ---------- the snow cover ----------
-export function makeSnowCover(map, trail, { lite = false } = {}) {
+// lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for reflections.
+export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const N = lite ? 180 : 256, R = 95, A = 0.1;
   // A grid warped so spacing is ~7-10 cm under the player and a few metres at the rim.
   const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
@@ -137,6 +138,9 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
   const track = max(exp(vStreet.sub(0.45).div(0.2).pow(2).negate()), exp(vStreet.div(0.25).pow(2).negate()).mul(0.6)).mul(onStreet);
   const trampled = max(onStreet, float(1).sub(smoothstep(0.22, 0.3, vDepth)));
   const wet = slush(wp.xz, smoothstep(0.6, 0.95, vStreet).mul(onStreet)).mul(trampled);
+  // Ice glazing the wheel ruts in long patches, and the slush: both shine like wet glass.
+  const ice = track.mul(smoothstep(0.5, 0.68, noise2(wp.xz.mul(vec2(0.22, 0.5)).add(9)))).mul(trampled).mul(float(1).sub(pr));
+  const shine = max(wet, ice.mul(0.9));
   const pp = max(prints(wp.xz, 0), prints(wp.xz.add(0.23), 11).mul(0.8)).mul(trampled);
   let col = vec3(0.97, 0.98, 1.0).mul(mix(0.55, 1.0, snowAO(wp)));
   col = col.mul(mix(vec3(1), vec3(0.86, 0.88, 0.94), trampled.mul(0.6)));
@@ -145,6 +149,7 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
   const bare = track.mul(smoothstep(0.55, 0.8, noise2(wp.xz.mul(0.8)))).mul(0.75);
   col = mix(col, cobble, bare);
   col = mix(col, col.mul(vec3(0.5, 0.5, 0.53)), wet);
+  col = mix(col, col.mul(vec3(0.62, 0.68, 0.78)), ice);
   col = mix(col, vec3(0.52, 0.62, 0.86), pr.mul(0.85)).mul(float(1).sub(pr.mul(0.25))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
   // Prints and lumps in the light; snow cut away where it would hang down a wall.
   mat.colorNode = Fn(() => {
@@ -152,10 +157,39 @@ export function makeSnowCover(map, trail, { lite = false } = {}) {
     If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
     return col;
   })();
-  mat.roughnessNode = mix(float(0.9), 0.16, wet);
+  mat.roughnessNode = mix(float(0.9), 0.1, shine);
   if (new URLSearchParams(location.search).has('snowdbg')) { mat.colorNode = vec3(vPress, vRim, varying(fadeTrail(xz))); mat.emissiveNode = mat.colorNode; }
   const nl = nightLight(wp);
-  mat.emissiveNode = sparkle(wp, pr.oneMinus().mul(wet.oneMinus()).mul(mix(float(1), dot(nl, vec3(0.33)).mul(3).add(0.25), reference('value', 'float', SNOW_UNIFORMS.uNight)))).add(col.mul(nl).mul(1.15));
+  const uNight = reference('value', 'float', SNOW_UNIFORMS.uNight);
+  // Reflections in the wet and icy patches: the sky, the warm light of the windows and lamps
+  // beyond, and each nearby lamp as a long wavering streak of light, as on a wet street at night.
+  const reflect = Fn(() => {
+    const Vc = normalize(cameraPosition.sub(wp)), d = Vc.negate();
+    const R = vec3(d.x, Vc.y, d.z);                                    // mirrored in the level surface
+    const ripple = noise2(wp.xz.mul(3.1)).sub(0.5).mul(0.014).add(noise2(wp.xz.mul(11)).sub(0.5).mul(0.006));
+    const skyN = mix(vec3(0.05, 0.07, 0.15), vec3(0.01, 0.015, 0.05), R.y.max(0).pow(0.5));
+    const skyD = mix(vec3(0.7, 0.8, 0.94), vec3(0.32, 0.52, 0.84), R.y.max(0).pow(0.6));
+    const sum = mix(skyD, skyN, uNight).toVar();
+    // Light from the windows and lamps a few metres beyond, along the reflected ray.
+    sum.addAssign(nightLight(wp.add(vec3(R.x, 0, R.z).normalize().mul(3.5))).mul(1.4));
+    if (lamps) {
+      const L = uniformArray(lamps.uLamps.value, 'vec3'), count = reference('value', 'float', lamps.uLampCount);
+      const side = normalize(cross(d, vec3(0, 1, 0)));
+      Loop(lamps.uLamps.value.length, ({ i }) => {
+        const lp = L.element(i);
+        const m = vec3(lp.x, wp.y.mul(2).sub(lp.y), lp.z);            // the lamp's mirror image
+        const dm = normalize(m.sub(cameraPosition)).sub(d);
+        const ah = dot(dm, side).add(ripple), av = dm.y;
+        const fall = float(1).div(length(lp.sub(wp)).mul(length(lp.sub(wp))).mul(0.004).add(1));
+        const streak = exp(ah.div(0.01).pow(2).add(av.div(0.09).pow(2)).negate()).mul(3.2).add(exp(ah.div(0.03).pow(2).add(av.div(0.2).pow(2)).negate()).mul(0.5));
+        sum.addAssign(vec3(1.0, 0.72, 0.42).mul(streak).mul(fall).mul(step(float(i), count.sub(0.5))).mul(uNight));
+      });
+    }
+    // Water and ice reflect little straight down and nearly everything at a glance.
+    const F = float(0.03).add(pow(float(1).sub(Vc.y.max(0)), 5).mul(0.97));
+    return sum.mul(F.mul(0.85).add(0.15)).mul(shine);
+  })();
+  mat.emissiveNode = sparkle(wp, pr.oneMinus().mul(shine.oneMinus()).mul(mix(float(1), dot(nl, vec3(0.33)).mul(3).add(0.25), uNight))).add(col.mul(nl).mul(1.15)).add(reflect);
   mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2;
 
   const mesh = new THREE.Mesh(g, mat);

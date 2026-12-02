@@ -3,7 +3,7 @@
 // to WebGL 2 by itself. Custom shaders are being ported one by one: until a part is ported it's
 // drawn with plain materials (or hidden, for effects that can't run without their shader).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time } from 'three/tsl';
+import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 
@@ -31,8 +31,33 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
     aoPass.radius.value = 1.4; aoPass.thickness.value = 1.2; aoPass.distanceExponent.value = 1.6;
     lit = vec4(color.rgb.mul(mix(float(1), aoPass.getTextureNode().r, 0.85)), color.a);
   }
-  const bloomPass = bloom(lit, 0.5, 0.42, 2.6);
   const uNight = uniform(1);
+  // Glowing air round the lamps: the light the falling snow scatters toward the eye, integrated
+  // exactly along each pixel's line of sight up to whatever it hits (so walls and roofs cut the
+  // glow off where they should). Thicker when more snow is falling.
+  let flakesU = null;
+  scene.traverse((o) => { const u = o.material?.uniforms; if (!flakesU && o.isPoints && u?.uLamps && u?.uFall) flakesU = u; });
+  if (flakesU && !new URLSearchParams(location.search).has('nohaze')) {
+    const lamps = uniformArray(flakesU.uLamps.value, 'vec3'), count = reference('value', 'float', flakesU.uLampCount);
+    const fallU = reference('value', 'float', flakesU.uFall), gust = reference('value', 'float', flakesU.uGust);
+    const depthTex = scenePass.getTextureNode('depth');
+    const haze = Fn(() => {
+      const vp = getViewPosition(screenUV, depthTex.sample(screenUV).r, cameraProjectionMatrixInverse);
+      const wpos = cameraWorldMatrix.mul(vec4(vp, 1)).xyz;
+      const toP = wpos.sub(cameraPosition), tmax = min(length(toP), 160), dir = normalize(toP);
+      const sum = float(0).toVar();
+      Loop(flakesU.uLamps.value.length, ({ i }) => {
+        const o = lamps.element(i).sub(cameraPosition), tc = dot(o, dir);
+        const h = max(length(o.sub(dir.mul(tc))), 0.35);
+        const I = atan(tmax.sub(tc).div(h)).sub(atan(tc.negate().div(h))).div(h);
+        sum.addAssign(I.mul(exp(length(o).mul(-0.012))).mul(step(float(i), count.sub(0.5))));
+      });
+      const density = fallU.mul(0.6).add(0.4).mul(gust.mul(0.5).add(1));
+      return vec3(1.0, 0.66, 0.34).mul(sum).mul(density).mul(0.18).mul(uNight);
+    })();
+    lit = vec4(lit.rgb.add(haze), lit.a);
+  }
+  const bloomPass = bloom(lit, 0.5, 0.42, 2.6);
   const graded = Fn(() => {
     const c = renderOutput(lit.add(bloomPass)).rgb.toVar();
     const l = dot(c, vec3(0.299, 0.587, 0.114));
@@ -130,14 +155,15 @@ export async function portSnow(trail, layer) {
 export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }) {
   const S = await import('./gpusnow.js');
   const map = S.bakeSnowMap(L);
-  const cover = S.makeSnowCover(map, trail, { lite });
+  const mainFlakes = [];
+  scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uLamps && !('NEAR' in (o.material.defines ?? {})) && !('DRIFT' in (o.material.defines ?? {}))) mainFlakes.push(o); });
+  // The cover reflects the lamps nearest the camera (the flakes' list, kept up to date by the game).
+  const cover = S.makeSnowCover(map, trail, { lite, lamps: mainFlakes[0]?.material.uniforms ?? null });
   scene.add(cover.mesh);
   layer.group.visible = false;
   layer.update = (px, pz) => cover.update(camera.position.x, camera.position.z, px, pz);   // no CPU tiles
   // Compute snowfall, replacing the main sprite flakes (soft near flakes and spindrift stay).
   let fall = null;
-  const mainFlakes = [];
-  scene.traverse((o) => { if (o.isPoints && o.material?.uniforms?.uLamps && !('NEAR' in (o.material.defines ?? {})) && !('DRIFT' in (o.material.defines ?? {}))) mainFlakes.push(o); });
   if (mainFlakes[0] && !new URLSearchParams(location.search).has('nocompute')) {
     try {
       fall = S.makeComputeSnow(map, mainFlakes[0].material.uniforms, { count: lite ? 9000 : 22000 });
