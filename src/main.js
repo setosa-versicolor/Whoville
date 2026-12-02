@@ -26,7 +26,7 @@ const L = buildLayout(town);
 
 const canvas = document.getElementById('game');
 // ?gpu=1: the WebGPU renderer (being brought up; see gpu.js). Otherwise WebGL, as before.
-const GPU = params.has('gpu') && params.get('gpu') !== '0';
+const GPU = params.get('gpu') !== '0';   // WebGPU (falling back to WebGL 2 by itself); ?gpu=0 for the old WebGL renderer
 const gpuMod = GPU ? await import('./gpu.js') : null;
 const renderer = GPU ? await gpuMod.makeGpuRenderer(canvas, { lite }) : new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, lite ? 1.5 : 2));

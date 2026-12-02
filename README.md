@@ -125,21 +125,20 @@ two in, and **G** summons one on demand.
   Phones get half-resolution bloom and the grade, without AO. `&post=0` turns it all off,
   and `&ao=0` turns off just the AO.
 
-- **WebGPU renderer (in progress):** `?gpu=1` runs the game on three.js's WebGPU renderer
-  (`src/gpu.js`), falling back to WebGL 2 where WebGPU isn't available. It has its own node-based
-  post-processing: ambient occlusion, bloom, tone mapping and the storybook grade. Everything
-  custom is ported to the node system (TSL), reading the game's own uniforms, so the game code
-  is unchanged:
-  - snow shading and night light pools, and walls and glass windows (`src/gpumats.js`);
-  - the deformable snow layer and footprint map (`TrailMap.toGPU`);
-  - the Grinch's fur and snow coat;
-  - flakes, spindrift, puffs, chimney smoke, lamp glows and the beacon (`src/gpufx.js`),
-    drawn as instanced sprites because WebGPU can't size points;
-  - distant-building impostors (`src/impostors-gpu.js`).
-
-  Still to come: the soft cross-fade between impostor cards and buildings (they swap
-  instantly for now), and the blue tint in shadowed snow.
-  The default renderer is unchanged until the WebGPU path matches or beats it.
+- **WebGPU renderer (the default):** the game runs on three.js's WebGPU renderer (`src/gpu.js`),
+  falling back to WebGL 2 by itself where WebGPU isn't available; `?gpu=0` gives the older
+  WebGL renderer. It has its own node-based post-processing (ambient occlusion, bloom, tone
+  mapping, the storybook grade), and everything custom is written in the node system (TSL):
+  - **snow** (`src/gpusnow.js`): one camera-following snow cover over town and mountain alike,
+    pressed by footprints from the trail map, and snowfall simulated by a compute shader;
+  - **walls and joinery** (`src/gpuwalls.js`): every wall material, frame, door and shutter is
+    baked at load into one tiling texture atlas (colour, relief, roughness), and drawn with
+    parallax occlusion mapping, so stones, timbers and boards have real depth; variants are
+    compared on the material board (`materials.html`) and picked in `src/wallvariants.js`;
+  - **windows** (`src/gpuglass.js`): wavy old glass with reflections, glare, frost and rooms
+    with depth, and every lit window throwing a pool of light onto the snow in step with it;
+  - the Grinch's fur and snow coat, flakes, smoke, lamp glows and the beacon (`src/gpufx.js`),
+    and distant-building impostors (`src/impostors-gpu.js`).
 
 ![The town at night, with bloom](docs/night-bloom.png)
 ![Crossroads Square market at night](docs/market-bloom.png)

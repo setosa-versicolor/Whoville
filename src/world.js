@@ -73,7 +73,7 @@ function bakeNightLight(L) {
   for (const p of LAMP_POOLS) { pool(p[0], p[1], 4.5, '255,170,85', 0.55); pool(p[0], p[1], 11, '255,140,60', 0.32); }   // a bright heart and a wide soft fall-off
   // Window light spilling onto the snow in front of every building (shops and marquees brighter).
   // (The WebGPU renderer draws each window's own pool instead, in step with its light: gpuglass.js.)
-  const gpuQ = new URLSearchParams(location.search), perWindow = gpuQ.has('gpu') && gpuQ.get('gpu') !== '0';
+  const gpuQ = new URLSearchParams(location.search), perWindow = gpuQ.get('gpu') !== '0';
   if (!perWindow) for (const b of [...L.houses, ...(L.fillers ?? [])]) {
     const f = (b.d ?? b.size) / 2 + 1.6, big = b.marquee ? 1.7 : 1;
     const fx = b.x + Math.cos(b.facing) * f, fy = b.y + Math.sin(b.facing) * f;
