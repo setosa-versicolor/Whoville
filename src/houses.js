@@ -289,6 +289,9 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     updateLOD,
     smoke,
     atlas,
+    // Where the windows are (for the window light pools in gpuglass.js): each prototype's glass
+    // with the placement of every building using it, and the merged one-off buildings' glass.
+    glassSources: () => ({ protos: [...protos.values()].map((p) => ({ glow: p.parts.glow, mtxs: p.list.map((i) => i.mtx) })), merged: glows }),
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards?.geometry.instanceCount ?? 0, total: all.length }),
     setNight(on) {
       mats.setNight(on);

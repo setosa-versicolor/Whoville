@@ -74,11 +74,14 @@ export function hideUnported(scene) {
 }
 
 // Swap the game's custom materials for their node versions (gpumats.js), once per material.
-export async function convertMaterials(scene, renderer, { lite = false } = {}) {
+export async function convertMaterials(scene, renderer, { lite = false, L = null, houses = null } = {}) {
   const M = await import('./gpumats.js');
   const W = await import('./gpuwalls.js'), { wallPicks } = await import('./wallvariants.js');
+  const G = await import('./gpuglass.js');
   // The wall materials are baked into textures once, by the GPU (gpuwalls.js).
   const picks = wallPicks(), baked = await W.bakeWalls(renderer, W.pairsFor(picks), { res: lite ? 256 : 512 });
+  // Windows light the snow in front of them; set up before any snow material is built.
+  if (L && houses) console.log('window light pools:', G.setupWindowLight(L, houses));
   const cache = new Map();
   const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
@@ -88,7 +91,7 @@ export async function convertMaterials(scene, renderer, { lite = false } = {}) {
     let out = mat;
     if (mat.userData?.snowLook) out = M.snowNodeMaterial(mat);
     else if (mat.userData?.building === 'body') out = W.wallNodeMaterial(mat, { baked, picks });
-    else if (mat.userData?.building === 'glass' && M.glassNodeMaterial) out = M.glassNodeMaterial(mat);
+    else if (mat.userData?.building === 'glass') out = G.glassNodeMaterial(mat);
     else if (mat.userData?.fur) out = M.furNodeMaterial(mat);
     else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
     if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;

@@ -18,7 +18,13 @@ const inBox = (uvn) => step(0, uvn.x).mul(step(uvn.x, 1)).mul(step(0, uvn.y)).mu
 
 // Top-down maps baked by world.js: contact darkening, and the night light pools.
 export const snowAO = (wp) => { const u = boxUV(wp); return mix(float(1), texture(SNOW_UNIFORMS.uSnowAO.value, u).r, inBox(u)); };
-export const nightLight = (wp) => { const u = boxUV(wp); return texture(SNOW_UNIFORMS.uLightMap.value, u).rgb.mul(inBox(u)).mul(uNight); };
+// Plus, once gpuglass.js has set it up, the light pooling below each lit window.
+let windowLight = null;
+export const setWindowLight = (f) => { windowLight = f; };
+export const nightLight = (wp) => {
+  const u = boxUV(wp), base = texture(SNOW_UNIFORMS.uLightMap.value, u).rgb.mul(inBox(u)).mul(uNight);
+  return windowLight ? base.add(windowLight(wp)) : base;
+};
 
 // A glitter of ice crystals that twinkles as the view moves.
 export const sparkle = Fn(([wp, amount]) => {
