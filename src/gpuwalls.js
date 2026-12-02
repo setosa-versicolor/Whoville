@@ -364,6 +364,14 @@ function garland(q, c, v, X) {
   return { col, h, r: float(0.75) };
 }
 
+// Ice: frozen meltwater running down in ridges, with trapped bubbles; clear blue-white.
+function ice(q, c, v, X) {
+  const run = X.n(q, [26, 1.5]), fine = X.n(q, [70, 4], 3);
+  const vc = X.vor(q, [16, 16], 4.1), bubble = float(1).sub(smoothstep(0.0, 0.1, vc.f1)).mul(step(0.8, vc.id));
+  const col = mix(vec3(0.62, 0.78, 0.95), c, run.mul(0.5).add(0.3)).mul(fine.mul(0.1).add(0.92)).add(bubble.mul(0.15));
+  return { col, h: run.mul(0.004).add(fine.mul(0.001)), r: float(0.06) };
+}
+
 // Tile size (m), relief range (m) and drawing function of each surface.
 const SURFACES = {
   timber: { fn: timber, tile: (v) => [v === 'close' ? 3.1 : 3.0, 2.6], lo: -0.06, hi: 0.06 },
@@ -378,6 +386,7 @@ const SURFACES = {
   plain: { fn: plain, tile: () => [3, 3], lo: 0, hi: 0.004 },
   trim: { fn: trim, tile: () => [1.2, 1.2], lo: -0.004, hi: 0.004 },
   door: { fn: door, tile: () => [1.2, 2.0], lo: -0.008, hi: 0.022 },
+  ice: { fn: ice, tile: () => [0.6, 0.6], lo: 0, hi: 0.006 },
   garland: { fn: garland, tile: () => [0.6, 0.6], lo: -0.012, hi: 0.022 },
   shutter: { fn: shutter, tile: (v) => (v === 'boarded' ? [0.6, 1.4] : [0.6, 0.6]), lo: 0, hi: 0.016 },
 };
@@ -478,9 +487,9 @@ export const allPairs = () => Object.keys(SURFACES).flatMap((fam) => variantsOf(
 const WEATHER = {
   storybook: 0.8, close: 0.5, cross: 1, chipped: 0.8, rough: 0.5, cracked: 1, oldred: 0.8, clinker: 0.6, whitewash: 0.9,
   fieldstone: 0.6, ashlar: 0.4, mossy: 1, worn: 0.7, fresh: 0.25, peeling: 1, honey: 0.5, aged: 0.9, plain: 0.4, std: 0.5,
-  fir: 0, frosted: 0, painted: 0.3, weathered: 0.8, planked: 0.6, panelled: 0.4, louvred: 0.4, boarded: 0.6,
+  fir: 0, frosted: 0, clear: 0, painted: 0.3, weathered: 0.8, planked: 0.6, panelled: 0.4, louvred: 0.4, boarded: 0.6,
 };
-const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs', 'trim', 'door', 'shutter', 'garland'];
+const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs', 'trim', 'door', 'shutter', 'garland', 'ice'];
 const famOf = (id) => SURF_ORDER.find((k) => SURF[k] === id) ?? 'plain';
 
 // baked: from bakeWalls. force: { surf, band } draws one surface everywhere (the board's panels).
@@ -573,10 +582,17 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
   const colN = result.element(int(0)), nrmN = result.element(int(1)), extra = result.element(int(2));
   m.colorNode = colN;
   m.normalNode = nrmN;
-  m.roughnessNode = extra.x;
+  const isIce = sId.equal(SURF.ice ?? 14).select(float(1), float(0));
+  m.roughnessNode = mix(extra.x, float(0.04), isIce);
   // At night: lift each building by its own colour, and warm the walls near the street lamps.
   let emit = colN.mul(reference('value', 'float', BUILDING_U.nightLift));
   if (SNOW_UNIFORMS.uLightMap?.value) emit = emit.add(colN.mul(nightLight(positionWorld)).mul(float(1).sub(smoothstep(0.5, 6, p.y))).mul(0.9));
+  // Ice catches the light: a cold rim at a glance, glints, and a strong glow where lamps and
+  // lit windows reach it (light carried down through the icicle).
+  const rim = pow(float(1).sub(max(dot(normalize(positionView.negate()), normalize(normalView)), 0)), 3);
+  const nlI = SNOW_UNIFORMS.uLightMap?.value ? nightLight(positionWorld) : vec3(0);
+  const glint = step(0.985, hash2(floor(positionWorld.xz.mul(40)).add(floor(positionWorld.y.mul(40))))).mul(1.5);
+  emit = emit.add(vec3(0.75, 0.88, 1.0).mul(rim.mul(0.35).add(glint)).add(nlI.mul(2.2)).mul(isIce));
   m.emissiveNode = emit;
   return m;
 }

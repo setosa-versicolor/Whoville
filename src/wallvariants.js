@@ -87,12 +87,16 @@ export const WALL_VARIANTS = {
       frosted: { label: 'Frosted fir', note: 'the same boughs with frost and snow caught on the tips' },
     },
   },
+  ice: {
+    label: 'Icicles',
+    variants: { clear: { label: 'Clear ice', note: 'meltwater ridges and trapped bubbles; glossy, glowing where light reaches it' } },
+  },
 };
 
 // What the town uses.
 export const WALL_PICKS = {
   timber: 'storybook', stucco: 'chipped', brick: 'oldred', stone: 'fieldstone', clapboard: 'worn', wood: 'honey', shingles: 'plain',
-  trim: 'painted', door: 'planked', shutter: 'louvred', garland: 'frosted',
+  trim: 'painted', door: 'planked', shutter: 'louvred', garland: 'frosted', ice: 'clear',
 };
 
 // Picks with any URL overrides (?walls=surface:variant,...) applied.

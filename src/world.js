@@ -742,12 +742,32 @@ function reindeerField(L, colliders, animated) {
 // Props that make places feel lived in: the summit balcony and plaza furniture, the Town
 // Square's stalls and light strings, benches and snowmen in the squares and courts, and
 // signposts at the ends of stairs.
+// A carved and gilded wooden sign: planks with grain, a bevelled border, and letters cut into
+// the wood and laid with gold leaf (a dark recess, a gold gradient, a highlight on the edge).
 function signTexture(text) {
-  return canvasTexture(512, 160, (c, w, h) => {
-    c.fillStyle = '#6b4426'; c.fillRect(0, 0, w, h);
-    c.strokeStyle = '#3f2615'; c.lineWidth = 10; c.strokeRect(5, 5, w - 10, h - 10);
-    c.fillStyle = '#fff3c4'; c.font = 'bold 56px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(text, w / 2, h / 2 + 3);
+  return canvasTexture(1024, 320, (c, w, h) => {
+    const plank = h / 3;
+    for (let k = 0; k < 3; k++) {
+      const g = c.createLinearGradient(0, k * plank, 0, (k + 1) * plank);
+      g.addColorStop(0, '#7a4e2c'); g.addColorStop(0.5, '#6b4426'); g.addColorStop(1, '#55341c');
+      c.fillStyle = g; c.fillRect(0, k * plank, w, plank);
+      for (let i = 0; i < 40; i++) {                       // grain
+        c.strokeStyle = `rgba(40,22,10,${0.08 + Math.random() * 0.12})`; c.lineWidth = 1 + Math.random() * 2;
+        const y = k * plank + Math.random() * plank; c.beginPath(); c.moveTo(0, y);
+        for (let x = 0; x <= w; x += 64) c.lineTo(x, y + Math.sin(x * 0.01 + i) * 3 + (Math.random() - 0.5) * 2);
+        c.stroke();
+      }
+      c.fillStyle = 'rgba(20,10,4,0.55)'; c.fillRect(0, (k + 1) * plank - 3, w, 3);   // seams
+    }
+    c.lineWidth = 16; c.strokeStyle = '#3f2615'; c.strokeRect(8, 8, w - 16, h - 16);
+    c.lineWidth = 4; c.strokeStyle = 'rgba(255,210,140,0.35)'; c.strokeRect(20, 20, w - 40, h - 40);
+    c.font = 'bold 118px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const x = w / 2, y = h / 2 + 8;
+    c.fillStyle = 'rgba(15,6,2,0.85)'; c.fillText(text, x + 3, y + 4);           // the cut
+    const gold = c.createLinearGradient(0, y - 60, 0, y + 60);
+    gold.addColorStop(0, '#fff0b8'); gold.addColorStop(0.45, '#e0b24a'); gold.addColorStop(0.55, '#b9852a'); gold.addColorStop(1, '#f6d67a');
+    c.fillStyle = gold; c.fillText(text, x, y);
+    c.lineWidth = 2; c.strokeStyle = 'rgba(255,250,220,0.6)'; c.strokeText(text, x - 1, y - 1);
   });
 }
 function snowman(r) {

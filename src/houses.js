@@ -4,7 +4,7 @@ import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './whohouse.js';
 import { buildMarquee } from './marquee.js';
-import { makeBuildingMaterials, prepParts } from './buildmat.js';
+import { makeBuildingMaterials, prepParts, setSurf, SURF } from './buildmat.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 import { chimneySmoke } from './smoke.js';
 
@@ -86,7 +86,7 @@ function houseParts(seed, size, extra = {}) {
   for (let k = 0; k < icicles; k++) {
     const a = r() * Math.PI * 2, len = 0.35 + r() * 0.9;
     const ice = new THREE.ConeGeometry(0.06 + r() * 0.05, len, 5); ice.rotateX(Math.PI);
-    body.push(clean(tint(ice, '#d6ecff')).applyMatrix4(new THREE.Matrix4().makeTranslation(ox + Math.cos(a) * capR * 0.9, capY - capR * 0.3 - len / 2, oz - Math.sin(a) * capR * 0.9)));
+    body.push(setSurf(clean(tint(ice, '#d6ecff')), SURF.ice).applyMatrix4(new THREE.Matrix4().makeTranslation(ox + Math.cos(a) * capR * 0.9, capY - capR * 0.3 - len / 2, oz - Math.sin(a) * capR * 0.9)));
   }
   // Wobbly chimney poking out of the snow, with its own little cap.
   const chH = 2.6 + r() * 1.5, chX = ox + rad * 0.45, chZ = oz + (r() - 0.5) * rad, chY = capY + capR * sy * 0.6 + 1.0;

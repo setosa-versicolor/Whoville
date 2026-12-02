@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
 import { roof, window as win, door, porchHood, wreath, chimney, bay } from './whohouse.js';
-import { SURF } from './buildmat.js';
+import { SURF, setSurf } from './buildmat.js';
 
 // Marquee buildings: a dozen hand-designed showpieces (homes and shops) for the town's key
 // spots. Original storybook designs: crooked, tall, striped, domed and curled, built from the
@@ -212,8 +212,8 @@ function slab(out, r, { x = 0, y, z = 0, a, b, th = 0.28, ry = 0, n = 4, drips =
       const br = 0.15 + r() * 0.13, blob = new THREE.SphereGeometry(br, 5, 3); blob.scale(1, 1.5 + r(), 1); blob.translate(px, 0.05, pz);
       S(sub, blob);
     } else {
-      const len = 0.3 + r() * 0.7, ic = new THREE.ConeGeometry(0.05 + r() * 0.04, len, 4); ic.rotateX(Math.PI); ic.translate(px * 0.98, -0.1 - len / 2, pz * 0.98);
-      B(sub, ic, ICE);
+      const len = 0.3 + r() * 0.7, ic = new THREE.ConeGeometry(0.05 + r() * 0.04, len, 6, 3); ic.rotateX(Math.PI); ic.translate(px * 0.98, -0.1 - len / 2, pz * 0.98);
+      sub.body.push(setSurf(clean(tint(ic, ICE)), SURF.ice));
     }
   }
   graft(out, sub, mat(x, y, z, ry));
@@ -248,8 +248,8 @@ function spinSnow(out, prof, from, { x = 0, z = 0, y0 = 0, lean = [0, 0], thick 
 function icicleRing(out, r, { x = 0, y, z = 0, R, n = 8 }) {
   for (let k = 0; k < n; k++) {
     const a = ((k + r() * 0.8) / n) * TAU, len = 0.3 + r() * 0.8;
-    const ic = new THREE.ConeGeometry(0.06 + r() * 0.04, len, 4); ic.rotateX(Math.PI); ic.translate(x + Math.cos(a) * R, y - len / 2, z + Math.sin(a) * R);
-    B(out, ic, ICE);
+    const ic = new THREE.ConeGeometry(0.06 + r() * 0.04, len, 6, 3); ic.rotateX(Math.PI); ic.translate(x + Math.cos(a) * R, y - len / 2, z + Math.sin(a) * R);
+    out.body.push(setSurf(clean(tint(ic, ICE)), SURF.ice));
   }
 }
 function lump(out, x, y, z, sx, sy, sz) { const g = new THREE.SphereGeometry(1, 8, 5); g.scale(sx, sy, sz); g.translate(x, y, z); S(out, g); }
@@ -363,7 +363,7 @@ function sign(out, r, { x, y, z, text, px = 0.3, face = 0, board = '#3a1f2b', li
   sh.lineTo(-W / 2, -Hh / 2 + rr); sh.quadraticCurveTo(-W / 2, -Hh / 2, -W / 2 + rr, -Hh / 2);
   const bg = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.08, bevelSegments: 1, curveSegments: 4 });
   bg.translate(0, 0, -D / 2);
-  B(sub, bg, board);
+  sub.body.push(setSurf(clean(tint(bg, board)), SURF.wood));   // a carved plank board
   // gold trim strip along the bottom, snow along the top
   const tr = new THREE.BoxGeometry(W + 0.1, px * 0.35, D + 0.14); tr.translate(0, -Hh / 2 + px * 0.1, 0); B(sub, tr, rim);
   const sn = new THREE.CapsuleGeometry(Math.min(0.2, px * 0.6), W - rr, 3, 6); sn.rotateZ(Math.PI / 2); sn.scale(1, 0.7, 1); sn.translate(0, Hh / 2 + 0.06, 0); S(sub, sn);

@@ -114,7 +114,18 @@ export function glassNodeMaterial(src) {
     room = room.mul(W.flick);
     const curtain = clamp(smoothstep(0.22, 0.1, curt.x).add(smoothstep(0.78, 0.9, curt.x)), 0, 1);
     const folds = sin(curt.x.mul(70)).mul(0.15).add(0.85);
-    room = mix(room, warm.mul(vec3(0.85, 0.36, 0.26)).mul(0.7).mul(folds), curtain.mul(0.85));
+    // About half the windows have lace across them instead of drapes: rings, dots and little
+    // rosettes, glowing creamy where the room's light comes through the threads.
+    const lacy = step(0.45, fract(W.seed.mul(3.7)));
+    const lc = fract(curt.mul(vec2(22, 30))).sub(0.5);
+    const rings = smoothstep(0.07, 0.0, abs(length(lc).sub(0.3))).add(smoothstep(0.1, 0.0, length(lc)));
+    const rp = fract(curt.mul(vec2(4, 5)).add(0.25)).sub(0.5), ra = atan(rp.y, rp.x);
+    const rosette = smoothstep(0.035, 0.0, abs(length(rp).sub(sin(ra.mul(6)).mul(0.05).add(0.22))));
+    const hem = smoothstep(0.1, 0.06, curt.y).mul(smoothstep(0.02, 0.0, abs(fract(curt.x.mul(12)).sub(0.5).abs().sub(0.3))).add(0.4));
+    const thread = clamp(rings.mul(0.75).add(rosette).add(hem), 0, 1);
+    const laceCol = vec3(0.92, 0.88, 0.8).mul(mix(float(0.4), float(1.6), lit));
+    room = mix(room, warm.mul(vec3(0.85, 0.36, 0.26)).mul(0.7).mul(folds), curtain.mul(0.85).mul(lacy.oneMinus()));
+    room = mix(room.mul(mix(1.0, 0.75, lacy)), laceCol, thread.mul(lacy).mul(0.8));
     const boost = mix(float(1.5), mix(float(3.2), float(2.4), W.shop), smoothstep(5, 16, camDist));
     const dark = mix(vec3(0.05, 0.06, 0.07), vec3(0.008, 0.01, 0.02), night).mul(mix(0.6, 1.0, inside));
     const interior = mix(dark, room.mul(boost), lit);

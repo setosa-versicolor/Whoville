@@ -167,9 +167,9 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
   out.snow.push(clean(place(sg, 0)));
   // Icicles along both eaves, longest in the middle.
   if (icicles) for (const side of [-1, 1]) for (let zl = -L / 2 + 0.35; zl < L / 2 - 0.3; zl += 0.32 + r() * 0.12) {
-    const len = 0.18 + r() * 0.45 * (1 - Math.abs(zl) / (L / 2) * 0.6), ic = new THREE.ConeGeometry(0.05 + r() * 0.025, len, 5);
+    const len = 0.18 + r() * 0.5 * (1 - Math.abs(zl) / (L / 2) * 0.6), ic = new THREE.ConeGeometry(0.05 + r() * 0.025, len, 6, 3);
     ic.rotateX(Math.PI); ic.translate(side * (across + 0.38), -0.12 - len / 2 - sagAt(zl), zl);
-    out.snow.push(clean(place(ic, 0)));
+    out.body.push(setSurf(clean(tint(place(ic, 0), '#d6ecff')), SURF.ice));
   }
   // Drips along the gable edges.
   for (const sgn of [1, -1]) for (let k = 0; k < 6; k++) {
@@ -570,7 +570,7 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     icing: r() < 0.35 ? pick(r, ['#fff6ea', '#fbe8ef', '#fff8ee']) : null,
     shop: kind === 'shop',
     window2: null, tilt: r() < 0.25 ? 0.07 + r() * 0.05 : 0,
-    sag: r() < 0.6 ? 0.2 + r() * 0.45 : 0, icicles: r() < 0.55,
+    sag: r() < 0.6 ? 0.2 + r() * 0.45 : 0, icicles: r() < 0.85,
     crown: pick(r, ['candy', 'candy', 'scroll', 'scroll', 'vane', 'star', null]),
   };
   s.window2 = pick(r, ['pointed', 'roundtop', 'tall', 'oval', 'oval', 'diamond', s.window]);

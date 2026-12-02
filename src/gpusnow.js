@@ -35,6 +35,34 @@ function bake(L, x0, y0, s, nx, ny, streets, data, row0, W) {
   }
   return { x0, y0, s, nx, ny, row0 };
 }
+// Wind-sculpted drifts round every building: the prevailing wind (toward ~200 degrees, as in
+// wind.js) piles a long drift on each lee side and a smaller one elsewhere, never on streets
+// or plazas. They're part of the snow cover, so the Grinch wades through them and leaves prints.
+function addDrifts(L, data, W, G) {
+  const wa = (200 * Math.PI) / 180, wx = Math.cos(wa), wy = Math.sin(wa);
+  for (const b of [...L.houses, ...(L.fillers ?? [])]) {
+    const fx = Math.cos(b.facing ?? 0), fy = Math.sin(b.facing ?? 0);
+    const hd = (b.d ?? b.size ?? 8) / 2, hw = (b.w ?? b.size ?? 8) / 2, R = Math.max(hd, hw) + 7;
+    const i0 = Math.max(0, Math.floor((b.x - R - G.x0) / G.s)), i1 = Math.min(G.nx - 1, Math.ceil((b.x + R - G.x0) / G.s));
+    const j0 = Math.max(0, Math.floor((b.y - R - G.y0) / G.s)), j1 = Math.min(G.ny - 1, Math.ceil((b.y + R - G.y0) / G.s));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const px = G.x0 + i * G.s - b.x, py = G.y0 + j * G.s - b.y;
+      const lf = px * fx + py * fy, ls = -px * fy + py * fx;
+      const ox = Math.max(Math.abs(lf) - hd, 0), oy = Math.max(Math.abs(ls) - hw, 0), dd = Math.hypot(ox, oy);
+      if (dd <= 0.05) continue;
+      // Outward direction from the wall, in world terms.
+      const nlx = Math.sign(lf) * ox, nly = Math.sign(ls) * oy, nl = Math.hypot(nlx, nly) || 1;
+      const nx = (nlx * fx - nly * fy) / nl, ny = (nlx * fy + nly * fx) / nl;
+      const lee = Math.max(0, nx * wx + ny * wy);
+      const reach = 1.2 + 3.2 * lee, peak = 0.22 + 0.85 * lee;
+      const drift = peak * Math.exp(-dd / reach) * Math.min(1, dd / 0.4 + 0.5);
+      const k = (j * W + i) * 4;
+      const open = Math.min(1, Math.max(0, (data[k + 1] - 0.26) / 0.1)) * Math.min(1, Math.max(0, (data[k + 2] - 1.1) / 0.6));
+      data[k + 1] = Math.max(data[k + 1], data[k + 1] + drift * open);
+    }
+  }
+}
+
 // Snow smooths what's under it: soften the small landings and kinks of the streets' surface
 // (they would show as creases along the map's grid), but never across a wall or a step.
 function smoothStreets(data, W, nx, ny) {
@@ -59,6 +87,7 @@ export function bakeSnowMap(L) {
   const W = Math.max(G.nx, cnx), H = G.ny + cny, data = new Float32Array(W * H * 4);
   const fine = bake(L, G.x0, G.y0, G.s, G.nx, G.ny, true, data, 0, W);
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
+  addDrifts(L, data, W, G);
   smoothStreets(data, W, G.nx, G.ny);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
