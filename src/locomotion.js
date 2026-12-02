@@ -86,7 +86,7 @@ export class Gait {
   // Start (or restart) a swing from wherever the foot is now.
   lift(ctx, f, idle, dur) {
     f.planted = false; f.idle = idle; f.dur = dur; f.s = 0;
-    f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.pitch0 = f.pitch;
+    f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.fromBodyZ = ctx.pos.z; f.pitch0 = f.pitch;
   }
 
   reset(ctx) { for (const f of this.feet) this.plant(ctx, f, this.rest(ctx, f.side), false); this.mode = 'idle'; this.ready = true; }
@@ -102,10 +102,13 @@ export class Gait {
     const tz = ctx.ground(land.x, land.y);
     // Lift: a running stride kicks the heel up; in powder the foot is pulled up clear of the
     // snow surface (it stands at the bottom of its print, 85% of the depth below the top).
-    const base = f.from.z + (tz - f.from.z) * u;
+    // The take-off height moves with the body: running downhill the body drops a long way
+    // during one swing, and a foot left at the old height would fold up behind him.
+    const fromZ = f.from.z + Math.min(0, ctx.pos.z - (f.fromBodyZ ?? ctx.pos.z));
+    const base = fromZ + (tz - fromZ) * u;
     const lift = Math.max(ctx.run ? 0.3 : 0.12, ctx.depth * 0.85 + 0.08);
     // Mid-swing it also clears the higher of the two footholds (a step up, a kerb).
-    const clear = Math.max(f.from.z, tz) + Math.min(0.06, lift);
+    const clear = Math.max(fromZ, tz) + Math.min(0.06, lift);
     f.p.z = Math.max(base + lift * arc, base + (clear - base) * Math.min(1, arc * 1.6));
     // Toe-off, then toes up for the heel strike.
     f.pitch = f.pitch0 + (this.slope(ctx, land.x, land.y) - f.pitch0) * u + Math.sin(2 * Math.PI * f.s) * 0.55;

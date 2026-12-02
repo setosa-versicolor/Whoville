@@ -659,7 +659,9 @@ export class CharacterRig {
       if (ik > 0.01) {
         t.set(f.p.x, f.p.z + ANKLE_H, -f.p.y);
         this.hips.worldToLocal(t).sub(leg.hip.position);
+        t.y = Math.min(t.y, -0.3);          // never ask a foot to go above the hip (the leg would fold through him)
         const sol = solveLeg(t, 0.46, 0.45);
+        sol.knee = Math.min(sol.knee, 2.2);
         const ank = clamp(f.pitch - leanX - sol.hipX - sol.knee, -1.2, 1.2);   // sole flat on the ground
         hx += (sol.hipX - hx) * ik; hz += (sol.hipZ - hz) * ik; kn += (sol.knee - kn) * ik; an += (ank - an) * ik;
       }

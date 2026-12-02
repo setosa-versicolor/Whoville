@@ -340,7 +340,8 @@ export function furNodeMaterial(src) {
   let sway = wd.mul(strength).mul(0.55).mul(sin(uTime.mul(uGust.mul(5).add(6)).add(ph)).mul(0.25).add(0.75));
   sway = sway.add(vec3(sin(uTime.mul(2.1).add(ph)), 0, cos(uTime.mul(1.7).add(ph.mul(1.3)))).mul(0.06)).sub(vec3(0, strength.mul(0.12), 0));
   // Inertia: strands lag behind the body's accelerations (character.js secondary()).
-  if (U.uInertia) sway = sway.add(reference('value', 'vec3', U.uInertia));
+  // (?inertia=0 turns this off, for tracking down device-specific problems.)
+  if (U.uInertia && new URLSearchParams(location.search).get('inertia') !== '0') sway = sway.add(reference('value', 'vec3', U.uInertia));
   m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp.add(sway.mul(tip).mul(hairLen)), 1)));
   let snowy = uSnow.mul(smoothstep(-0.2, 0.7, upness)).mul(smoothstep(0.35, 0.9, aT));
   const frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1));
