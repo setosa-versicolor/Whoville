@@ -238,7 +238,7 @@ export class Player {
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
     this.rig.animate(dt, {
       moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
-      speed: hsp, vx: this.hv.x, vy: this.hv.y, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
+      speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
       accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);

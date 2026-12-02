@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Whoville Rig Bench</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #cfdcea; color: #1d2433; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #ui { position: fixed; top: 10px; left: 10px; background: rgba(255,255,255,0.85); padding: 8px 10px; border-radius: 10px; max-width: 46ch; }
+  #ui b { font-size: 14px; }
+  #ui button { font: inherit; margin: 3px 3px 0 0; }
+  #state { font: 11px ui-monospace, monospace; white-space: pre; margin-top: 4px; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "./src/buildmat.js": "./src/buildmat.js?v=7d0b46e1c5",
+    "./src/character.js": "./src/character.js?v=7d0b46e1c5",
+    "./src/gpu.js": "./src/gpu.js?v=7d0b46e1c5",
+    "./src/gpufx.js": "./src/gpufx.js?v=7d0b46e1c5",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=7d0b46e1c5",
+    "./src/gpulights.js": "./src/gpulights.js?v=7d0b46e1c5",
+    "./src/gpumats.js": "./src/gpumats.js?v=7d0b46e1c5",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=7d0b46e1c5",
+    "./src/gputrees.js": "./src/gputrees.js?v=7d0b46e1c5",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=7d0b46e1c5",
+    "./src/grinch.js": "./src/grinch.js?v=7d0b46e1c5",
+    "./src/heist.js": "./src/heist.js?v=7d0b46e1c5",
+    "./src/houses.js": "./src/houses.js?v=7d0b46e1c5",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=7d0b46e1c5",
+    "./src/impostors.js": "./src/impostors.js?v=7d0b46e1c5",
+    "./src/layout.js": "./src/layout.js?v=7d0b46e1c5",
+    "./src/locomotion.js": "./src/locomotion.js?v=7d0b46e1c5",
+    "./src/main.js": "./src/main.js?v=7d0b46e1c5",
+    "./src/marquee.js": "./src/marquee.js?v=7d0b46e1c5",
+    "./src/post.js": "./src/post.js?v=7d0b46e1c5",
+    "./src/smoke.js": "./src/smoke.js?v=7d0b46e1c5",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=7d0b46e1c5",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=7d0b46e1c5",
+    "./src/snow/look.js": "./src/snow/look.js?v=7d0b46e1c5",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=7d0b46e1c5",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=7d0b46e1c5",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=7d0b46e1c5",
+    "./src/touch.js": "./src/touch.js?v=7d0b46e1c5",
+    "./src/util3d.js": "./src/util3d.js?v=7d0b46e1c5",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=7d0b46e1c5",
+    "./src/whimsy.js": "./src/whimsy.js?v=7d0b46e1c5",
+    "./src/whohouse.js": "./src/whohouse.js?v=7d0b46e1c5",
+    "./src/world.js": "./src/world.js?v=7d0b46e1c5"
+  }
+}
+</script>
+</head>
+<body>
+<div id="ui">
+  <b>Rig bench</b>: the Grinch alone on a test course, for checking how he moves.<br>
+  WASD move · Shift run · Space jump · T tumble · drag to look.<br>
+  Course (east): packed snow, deep powder, stairs up, a slope down, packed snow, ice.<br>
+  <button data-view="side">Side</button><button data-view="front">Front</button><button data-view="follow">Follow</button>
+  <button id="slow">Slow-mo</button><button id="pause">Pause</button><button id="sack">+ Sack</button><button id="gale">Gale</button>
+  <div id="state"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { Player } from './src/grinch.js';
+import { Wind } from './src/snow/wind.js';
+import { V } from './src/util3d.js';
+import { ANKLE_H } from './src/locomotion.js';
+
+// URL options: view=side|front|follow, x= (spawn), slow=0.25, wind=0..1, sacks=n, debug (foot targets), fixed (60 Hz steps)
+const params = new URLSearchParams(location.search);
+
+// ---------- the course (world coords: x east, y north, z up) ----------
+const ZONES = [
+  // [x0, x1, kind, depth]
+  [-20, 30, 'packed', 0.2], [30, 55, 'powder', 0.4], [55, 61, 'stairs', 0.07], [61, 70, 'packed', 0.2],
+  [70, 84, 'slope', 0.4], [84, 110, 'packed', 0.2], [110, 130, 'ice', 0], [130, 200, 'packed', 0.2],
+];
+const zoneAt = (x) => ZONES.find((z) => x >= z[0] && x < z[1]) ?? ZONES[ZONES.length - 1];
+const STEP_RUN = 0.35, STEP_RISE = 0.2, TOP = Math.floor((61 - 55) / STEP_RUN) * STEP_RISE;
+function terrain(x) {
+  if (x < 55) return 0;
+  if (x < 61) return Math.min(TOP, (Math.floor((x - 55) / STEP_RUN) + 1) * STEP_RISE);
+  if (x < 70) return TOP;
+  if (x < 84) return TOP * (1 - (x - 70) / 14);
+  return 0;
+}
+const L = {
+  terrainHeight: (x) => terrain(x),
+  surfaces: (x) => [terrain(x)],
+  topSurface: (x) => terrain(x),
+  snowDepthAt: (x) => zoneAt(x)[3],
+  onIce: (x) => zoneAt(x)[2] === 'ice',
+  onStair: (x) => zoneAt(x)[2] === 'stairs',
+  slopeAt: () => 0,
+};
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#cfdcea');
+scene.fog = new THREE.Fog('#cfdcea', 40, 120);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 400);
+scene.add(new THREE.HemisphereLight('#eef4ff', '#8a9bb0', 1.6));
+const sun = new THREE.DirectionalLight('#fff6e8', 2.2);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 60 });
+scene.add(sun, sun.target);
+
+// The snow surface: terrain plus snow depth (stairs keep their steps), tinted by zone.
+{
+  const x0 = -20, x1 = 200, y0 = -10, y1 = 10, nx = Math.round((x1 - x0) / 0.05), ny = 8;
+  const g = new THREE.PlaneGeometry(x1 - x0, y1 - y0, nx, ny);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position, col = [];
+  const tints = { packed: '#e4e9f2', powder: '#fbfdff', stairs: '#b9b2a8', slope: '#f6f9ff', ice: '#9cc4e4' };
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + (x0 + x1) / 2, y = -p.getZ(i);
+    p.setX(i, x);
+    p.setY(i, terrain(x) + L.snowDepthAt(x));
+    const c = new THREE.Color(tints[zoneAt(x)[2]]);
+    if (Math.round(x) % 5 === 0 && Math.abs(x - Math.round(x)) < 0.04) c.multiplyScalar(0.85);   // metre marks every 5 m
+    col.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false }));
+  m.receiveShadow = true; m.renderOrder = 2;
+  scene.add(m);
+  // The ground under the snow (the snow above is see-through: the bench has no footprints, so a
+  // foot at the bottom of its print would otherwise be hidden).
+  const ground = g.clone(), gp = ground.attributes.position;
+  for (let i = 0; i < gp.count; i++) gp.setY(i, terrain(gp.getX(i)) + L.snowDepthAt(gp.getX(i)) * 0.15);
+  ground.computeVertexNormals();
+  const gm = new THREE.Mesh(ground, new THREE.MeshStandardMaterial({ color: '#c3cbd8', roughness: 0.95 }));
+  gm.receiveShadow = true;
+  scene.add(gm);
+}
+
+// ---------- the Grinch ----------
+const player = new Player(L, [], [], camera, renderer.domElement, {});
+const wind = new Wind();
+if (params.has('wind')) wind.override = +params.get('wind');
+player.wind = wind;
+scene.add(player.model, player.rig.clothGroup);
+player.spawn(+(params.get('x') ?? 2), 0, 0);
+for (let i = 0; i < +(params.get('sacks') ?? 0); i++) player.addSack();
+
+// Footprints: dark ovals where each step is stamped, so you can see whether feet land on them.
+const prints = [];
+const printGeo = new THREE.CircleGeometry(0.5, 16); printGeo.rotateX(-Math.PI / 2);
+const printMat = new THREE.MeshBasicMaterial({ color: '#33415c', transparent: true, opacity: 0.45, depthWrite: false });
+player.onStep = (x, y, z, heading, side, run) => {
+  const m = new THREE.Mesh(printGeo, printMat);
+  m.scale.set(run ? 0.62 : 0.5, 1, 0.24); m.rotation.y = heading;
+  m.position.copy(V(x, y, z + 0.01)); scene.add(m); prints.push([m, performance.now()]);
+};
+// Foot targets (debug): where the gait wants each ankle.
+const marks = params.has('debug') ? [0, 1].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: i ? '#e03a3a' : '#2a6de0', depthTest: false })); m.renderOrder = 9; scene.add(m); return m; }) : [];
+
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyT') player.stumble('trip');
+  if (e.code === 'KeyG') wind.startGale();
+});
+
+// ---------- camera views ----------
+let view = params.get('view') ?? 'side';
+for (const b of document.querySelectorAll('[data-view]')) b.onclick = () => { view = b.dataset.view; };
+let slow = +(params.get('slow') ?? 1), paused = false;
+document.getElementById('slow').onclick = () => { slow = slow === 1 ? 0.25 : 1; };
+document.getElementById('pause').onclick = () => { paused = !paused; };
+document.getElementById('sack').onclick = () => player.addSack();
+document.getElementById('gale').onclick = () => wind.startGale();
+const camAt = new THREE.Vector3();
+function placeCamera(dt) {
+  const p = player.pos, h = player.heading;
+  const target = V(p.x, p.y, p.z + 1.1);
+  let want;
+  if (view === 'side') want = V(p.x, p.y - 6.5, p.z + 1.4);                       // from the south, looking north
+  else if (view === 'front') want = V(p.x + Math.cos(h) * 6, p.y + Math.sin(h) * 6, p.z + 1.5);
+  else return;                                                                       // follow: the game's own camera
+  camAt.lerp(want, camAt.lengthSq() ? Math.min(1, dt * 8) : 1);
+  camera.position.copy(camAt); camera.lookAt(target);
+}
+
+function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+// ---------- loop ----------
+function tick(dt) {
+  wind.update(dt);
+  player.update(dt);
+  placeCamera(dt);
+  const p = player.model.position;
+  sun.position.set(p.x + 8, p.y + 14, p.z + 6); sun.target.position.copy(p);
+  const g = player.rig.gait;
+  marks.forEach((m, i) => m.position.copy(V(g.feet[i].p.x, g.feet[i].p.y, g.feet[i].p.z + ANKLE_H)));
+  const now = performance.now();
+  while (prints.length && now - prints[0][1] > 8000) scene.remove(prints.shift()[0]);
+}
+const clock = new THREE.Clock();
+const fixed = params.has('fixed');
+function frame() {
+  const real = Math.min(clock.getDelta(), 0.05);
+  if (!paused && !bench.manual) tick((fixed ? 1 / 60 : real) * slow);
+  renderer.render(scene, camera);
+  const g = player.rig.gait, r = player.rig;
+  document.getElementById('state').textContent =
+    `x ${player.pos.x.toFixed(1)} (${zoneAt(player.pos.x)[2]})  speed ${Math.hypot(player.hv.x, player.hv.y).toFixed(1)} m/s\n` +
+    `gait ${g.mode}  feet ${g.feet.map((f) => (f.planted ? 'down' : 'swing ' + f.s.toFixed(2))).join(' / ')}\n` +
+    `hips ${r.hips.position.y.toFixed(2)}  lean ${r.hips.rotation.x.toFixed(2)}, ${r.hips.rotation.z.toFixed(2)}  ${player.tumble ? 'tumble: ' + player.tumble.stage : ''}`;
+  requestAnimationFrame(frame);
+}
+// For scripted checks: bench.manual = true, then bench.step(n) advances n frames of 1/60 s.
+const bench = window.bench = {
+  player, wind, L, scene, camera, renderer, manual: false,
+  step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) tick(dt); renderer.render(scene, camera); },
+  setView(v) { view = v; camAt.set(0, 0, 0); },
+};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

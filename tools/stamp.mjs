@@ -33,7 +33,7 @@ const next = html
   .replace(/<script type="importmap">[\s\S]*?<\/script>/, map)
   .replace(/<script type="module" src="[^"]*"><\/script>/, `<script type="module" src="./src/main.js?v=${v}"></script>`);
 // The studio pages import the same modules, so they get the same map.
-const pages = ['studio.html', 'materials.html'].map((f) => join(ROOT, f)).map((f) => [f, readFileSync(f, 'utf8')]);
+const pages = ['studio.html', 'materials.html', 'rig.html'].map((f) => join(ROOT, f)).map((f) => [f, readFileSync(f, 'utf8')]);
 const pageNext = pages.map(([f, h]) => [f, h, h.replace(/<script type="importmap">[\s\S]*?<\/script>/, map)]);
 if (process.argv.includes('--check')) {
   if (next !== html || pageNext.some(([, h, n]) => h !== n)) { console.error(`pages are not stamped for the current code (v=${v}). Run: node tools/stamp.mjs`); process.exit(1); }

@@ -539,7 +539,7 @@ export class CharacterRig {
     Object.assign(S, {
       hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
       hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
-      ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85),
+      ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85), fall: mk(60, 0.8),
     });
     for (const arm of this.arms) {
       const s = arm.side < 0 ? 'L' : 'R';
@@ -582,6 +582,8 @@ export class CharacterRig {
     const wade = c.moving ? clamp((c.depth - 0.2) / 0.2, 0, 1) : 0;
     const crouch = c.crouch ?? 0;
     const air = S.air.step(c.onGround ? 0 : 1, dt);
+    // In the air: rising, the legs tuck; falling, they reach down for the landing.
+    const fall = S.fall.step(!c.onGround && (c.vz ?? 0) < -1.5 ? 1 : 0, dt);
     const slide = S.slide.step(c.slide, dt);
     const ik = clamp(S.ik.step(c.onGround ? 1 : 0, dt), 0, 1);
     // Where each foot is relative to the body (-1 behind .. 1 ahead): drives arms and pelvis.
@@ -633,9 +635,10 @@ export class CharacterRig {
     for (const arm of this.arms) {
       const s = arm.side < 0 ? 'L' : 'R', sd = arm.side;
       const swing = (0.3 + 0.5 * Math.min(1, amp)) * (run ? 1.3 : 1);
-      let x = swing * fr[arm.side] * 0.9 - wade * 0.35 - air * 0.6 + crouch * 0.8;
-      let z = sd * (0.12 + wade * 0.45 + air * 0.75);
-      let el = -0.25 - 0.35 * Math.min(1, amp) - (run ? 0.55 : 0) - wade * 0.3 - air * 0.3;
+      // In the air the arms fling up and out for balance (higher as he comes down).
+      let x = swing * fr[arm.side] * 0.9 - wade * 0.35 + air * 0.15 + crouch * 0.8;
+      let z = sd * (0.12 + wade * 0.45 + air * (1.25 + 0.3 * fall));
+      let el = -0.25 - 0.35 * Math.min(1, amp) - (run ? 0.55 : 0) - wade * 0.3 + air * 0.1;
       x = x * (1 - slide) - 0.3 * slide;
       z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide;
       el = el * (1 - slide) - 0.2 * slide;
@@ -649,7 +652,10 @@ export class CharacterRig {
     const t = this.tmp;
     for (const leg of this.legs) {
       const f = G.feet[leg.side < 0 ? 0 : 1];
-      let hx = -0.5, hz = 0, kn = 0.9, an = -0.3;
+      // Air pose: the leading leg tucked up, the other kicked back; both reach down to land.
+      const lead = leg.side > 0;
+      let hx = lead ? -1.1 + 0.6 * fall : 0.3 - 0.25 * fall, hz = 0;
+      let kn = lead ? 1.5 - 1.0 * fall : 0.9 - 0.4 * fall, an = lead ? -0.25 : 0.35 - 0.3 * fall;
       if (ik > 0.01) {
         t.set(f.p.x, f.p.z + ANKLE_H, -f.p.y);
         this.hips.worldToLocal(t).sub(leg.hip.position);

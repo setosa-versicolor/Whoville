@@ -61,15 +61,14 @@ const HIP_W = 0.19;               // feet sit this far either side of the body l
 // stay put and shuffle a step when the body turns or drifts away from them.
 export class Gait {
   constructor() {
-    this.feet = [-1, 1].map((side) => ({ side, p: { x: 0, y: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, planted: true, s: 0, d0: 0.5, idle: false, dur: 0.2, pitch: 0, pitch0: 0, stance: 0 }));
+    this.feet = [-1, 1].map((side) => ({ side, p: { x: 0, y: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, fromRel: { x: 0, y: 0 }, planted: true, s: 0, d0: 0.5, idle: false, dur: 0.2, pitch: 0, pitch0: 0, stance: 0 }));
     this.phase = 0; this.mode = 'idle'; this.cycle = 1; this.Tst = 0.5; this.ready = false;
     this.onFootDown = null;   // (x, y, z, heading, side, run)
   }
 
-  rest(ctx, side, fwd = 0) {
-    const h = ctx.heading;
-    return { x: ctx.pos.x + Math.cos(h) * fwd - Math.sin(h) * side * HIP_W, y: ctx.pos.y + Math.sin(h) * fwd + Math.cos(h) * side * HIP_W };
-  }
+  // Where a foot rests relative to the body: beside it, plus an offset (world x, y).
+  restRel(ctx, side, dx = 0, dy = 0) { const h = ctx.heading; return { x: -Math.sin(h) * side * HIP_W + dx, y: Math.cos(h) * side * HIP_W + dy }; }
+  rest(ctx, side, fwd = 0) { const r = this.restRel(ctx, side, Math.cos(ctx.heading) * fwd, Math.sin(ctx.heading) * fwd); return { x: ctx.pos.x + r.x, y: ctx.pos.y + r.y }; }
   // How far ahead of the body (along the heading) a foot is, in metres.
   ahead(ctx, f) { return (f.p.x - ctx.pos.x) * Math.cos(ctx.heading) + (f.p.y - ctx.pos.y) * Math.sin(ctx.heading); }
 
@@ -84,21 +83,33 @@ export class Gait {
     f.planted = true; f.idle = false; f.s = 0;
     if (event) this.onFootDown?.(f.p.x, f.p.y, f.p.z, ctx.heading, f.side, ctx.run);
   }
-  lift(f, idle, dur) { f.planted = false; f.idle = idle; f.dur = dur; f.s = 0; f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.pitch0 = f.pitch; }
+  // Start (or restart) a swing from wherever the foot is now.
+  lift(ctx, f, idle, dur) {
+    f.planted = false; f.idle = idle; f.dur = dur; f.s = 0;
+    f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.pitch0 = f.pitch;
+  }
 
   reset(ctx) { for (const f of this.feet) this.plant(ctx, f, this.rest(ctx, f.side), false); this.mode = 'idle'; this.ready = true; }
 
-  // Move a swinging foot toward `to` at progress s (0..1): an arc that clears the snow.
-  swing(ctx, f, to) {
-    const tz = ctx.ground(to.x, to.y), u = ease(f.s), arc = Math.sin(Math.PI * f.s);
-    f.p.x = f.from.x + (to.x - f.from.x) * u;
-    f.p.y = f.from.y + (to.y - f.from.y) * u;
-    // Lift high enough to clear the snow surface (wading through powder) and any step.
-    const lift = (ctx.run ? 0.2 : 0.11) + ctx.depth * 0.9 + Math.abs(tz - f.from.z) * 0.5;
-    f.p.z = f.from.z + (tz - f.from.z) * u + lift * arc;
+  // Move a swinging foot at progress s (0..1). The path is relative to the body, so the foot
+  // comes through under the hips however fast he goes, and lands at toRel from where the body
+  // will be `remaining` seconds from now. It arcs up to clear the snow and any step.
+  swing(ctx, f, toRel, remaining) {
+    const u = ease(f.s), arc = Math.sin(Math.PI * Math.pow(f.s, ctx.run ? 0.7 : 1));
+    f.p.x = ctx.pos.x + f.fromRel.x + (toRel.x - f.fromRel.x) * u;
+    f.p.y = ctx.pos.y + f.fromRel.y + (toRel.y - f.fromRel.y) * u;
+    const land = { x: ctx.pos.x + ctx.vx * remaining + toRel.x, y: ctx.pos.y + ctx.vy * remaining + toRel.y };
+    const tz = ctx.ground(land.x, land.y);
+    // Lift: a running stride kicks the heel up; in powder the foot is pulled up clear of the
+    // snow surface (it stands at the bottom of its print, 85% of the depth below the top).
+    const base = f.from.z + (tz - f.from.z) * u;
+    const lift = Math.max(ctx.run ? 0.3 : 0.12, ctx.depth * 0.85 + 0.08);
+    // Mid-swing it also clears the higher of the two footholds (a step up, a kerb).
+    const clear = Math.max(f.from.z, tz) + Math.min(0.06, lift);
+    f.p.z = Math.max(base + lift * arc, base + (clear - base) * Math.min(1, arc * 1.6));
     // Toe-off, then toes up for the heel strike.
-    f.pitch = f.pitch0 + (this.slope(ctx, to.x, to.y) - f.pitch0) * u + Math.sin(2 * Math.PI * f.s) * 0.55;
-    return to;
+    f.pitch = f.pitch0 + (this.slope(ctx, land.x, land.y) - f.pitch0) * u + Math.sin(2 * Math.PI * f.s) * 0.55;
+    return land;
   }
 
   update(dt, ctx) {
@@ -125,10 +136,17 @@ export class Gait {
       const sweep = (ctx.run ? 1.15 : 1.0) * (1 - 0.25 * clamp((ctx.depth - 0.2) / 0.2, 0, 1));
       const Tst = Math.min(0.62 * cycle, sweep / v), d = Tst / cycle;
       this.cycle = cycle; this.Tst = Tst;
+      // A foot lands half a stance ahead of the hip, so the body passes over it symmetrically.
+      const toRel = (f) => this.restRel(ctx, f.side, vx * Tst / 2, vy * Tst / 2);
       if (this.mode !== 'walk') {
-        // Setting off: the foot that's furthest behind goes first.
+        // Setting off: the foot that's furthest behind swings first, while the other one is
+        // mid-stance (under the body, about to be passed over).
         const back = this.ahead(ctx, feet[0]) < this.ahead(ctx, feet[1]) ? feet[0] : feet[1];
-        this.phase = d - (back.side > 0 ? 0.5 : 0) - 1e-4;
+        const stand = back === feet[0] ? feet[1] : feet[0];
+        this.phase = d / 2 - (stand.side > 0 ? 0.5 : 0);
+        if (!stand.planted) this.plant(ctx, stand, { x: stand.p.x, y: stand.p.y }, false);
+        this.lift(ctx, back, false, 0);
+        back.d0 = frac(this.phase + (back.side > 0 ? 0.5 : 0));
         this.mode = 'walk';
       }
       const prev = this.phase;
@@ -138,36 +156,33 @@ export class Gait {
         const wrapped = u < up;
         if (f.planted) {
           f.stance = clamp(u / d, 0, 1);
-          const crossed = (up < d && u >= d) || (wrapped && d > up);
+          const crossed = (up < d && u >= d) || (wrapped && u >= d);
           // Lift off on the beat, or early if the body has outrun this foot.
-          const far = Math.hypot(f.p.x - ctx.pos.x, f.p.y - ctx.pos.y) > 0.95;
-          if (crossed || far) { this.lift(f, false, (1 - d) * cycle); f.d0 = crossed ? d : u; }
+          const far = Math.hypot(f.p.x - ctx.pos.x, f.p.y - ctx.pos.y) > 0.85;
+          if (crossed || far) { this.lift(ctx, f, false, 0); f.d0 = crossed ? d : u; }
           continue;
         }
-        if (f.idle) { f.idle = false; f.d0 = Math.min(u, 0.95); f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; }
+        if (f.idle) { this.lift(ctx, f, false, 0); f.d0 = Math.min(u, 0.95); }   // a shuffle step joins the stride
         if (wrapped) { this.plant(ctx, f, { x: f.p.x, y: f.p.y }, true); continue; }
         f.d0 = Math.min(f.d0, u);
         f.s = clamp((u - f.d0) / Math.max(1e-3, 1 - f.d0), 0, 1);
-        const remaining = (1 - u) * cycle, lead = remaining + Tst / 2;
-        const r = this.rest(ctx, f.side);
-        this.swing(ctx, f, { x: r.x + vx * lead, y: r.y + vy * lead });
+        this.swing(ctx, f, toRel(f), (1 - u) * cycle);
       }
       return;
     }
 
-    // Standing (or nearly).
+    // Standing (or nearly): any foot in the air finishes its step quickly beside the body.
     if (this.mode === 'walk') {
       this.mode = 'idle';
-      for (const f of feet) if (!f.planted) { f.idle = true; f.dur = 0.18; f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.s = 0; f.pitch0 = f.pitch; }
+      for (const f of feet) if (!f.planted) this.lift(ctx, f, true, 0.18);
     }
     let swinging = false;
     for (const f of feet) {
       if (f.planted) continue;
       swinging = true;
-      f.idle = true;
       f.s = Math.min(1, f.s + dt / f.dur);
-      const to = this.swing(ctx, f, this.rest(ctx, f.side, vx * Math.cos(ctx.heading) * 0.1 + vy * Math.sin(ctx.heading) * 0.1));
-      if (f.s >= 1) this.plant(ctx, f, to, true);
+      const land = this.swing(ctx, f, this.restRel(ctx, f.side, vx * 0.1, vy * 0.1), (1 - f.s) * f.dur);
+      if (f.s >= 1) this.plant(ctx, f, land, true);
     }
     if (swinging) return;
     // Both feet down: shuffle the one that's most out of place (turning on the spot, drifting).
@@ -176,6 +191,6 @@ export class Gait {
       const r = this.rest(ctx, f.side), e = Math.hypot(f.p.x - r.x, f.p.y - r.y) + Math.abs(f.p.z - ctx.ground(r.x, r.y)) * 0.5;
       if (e > err) { err = e; worst = f; }
     }
-    if (worst) this.lift(worst, true, 0.2);
+    if (worst) this.lift(ctx, worst, true, 0.2);
   }
 }
