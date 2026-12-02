@@ -8,7 +8,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
-import { SURF } from './buildmat.js';
+import { SURF, interleaveAttributes } from './buildmat.js';
 
 export async function makeGpuRenderer(canvas, { lite }) {
   const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
@@ -145,6 +145,8 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     return out;
   };
   scene.traverse((o) => { if (o.material?.userData?.fur) M.prepFurMesh(o); });
+  // Wall geometry: one vertex buffer instead of eight (see interleaveAttributes).
+  scene.traverse((o) => { if (o.isMesh && o.geometry?.attributes?.aSurf) interleaveAttributes(o.geometry); });
   scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map((x) => conv(x, !!o.isInstancedMesh)) : conv(o.material, !!o.isInstancedMesh); });
   return cache.size;
 }

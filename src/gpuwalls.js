@@ -19,7 +19,7 @@ import {
   dFdx, dFdy, log2, exp2, mat3, int, cos,
 } from 'three/tsl';
 import { hash2, noise2, nightLight, copyBasics } from './gpumats.js';
-import { BUILDING_U, SURF } from './buildmat.js';
+import { BUILDING_U, SURF, interleaveAttributes } from './buildmat.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
 import { wallPicks, WALL_VARIANTS } from './wallvariants.js';
 
@@ -614,12 +614,22 @@ export async function compilesHere(renderer, material) {
   const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
   const fill = (k, v) => new THREE.BufferAttribute(new Float32Array(n * k).fill(v), k);
   g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1)); g.setAttribute('aSwingP', fill(3, 0)); g.setAttribute('aSwingA', fill(3, 0));
+  interleaveAttributes(g);
+  // Test what the lot buildings actually use: instances with a tint, which take vertex buffers too.
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
-  cam.position.set(0, 0, 3); scene.add(new THREE.Mesh(g, material));
+  const im = new THREE.InstancedMesh(g, material, 2);
+  for (let i = 0; i < 2; i++) { im.setMatrixAt(i, new THREE.Matrix4()); im.setColorAt(i, new THREE.Color(1, 1, 1)); }
+  cam.position.set(0, 0, 3); scene.add(im);
   let ok = true, msg = '';
+  // three.js creates pipelines asynchronously and reports a failure (e.g. too many vertex
+  // buffers) through console.error rather than the error scope, so listen there too.
+  const logged = [], origError = console.error;
+  console.error = (...args) => { logged.push(args.map(String).join(' ')); origError.apply(console, args); };
   if (dev) dev.pushErrorScope('validation');
-  try { await renderer.compileAsync(scene, cam); } catch (e) { msg = String(e?.message ?? e); ok = false; }
+  try { await renderer.compileAsync(scene, cam); } catch (e) { msg = String(e?.message ?? e); ok = false; } finally { console.error = origError; }
   if (dev) { const err = await dev.popErrorScope(); if (err) { msg = err.message; ok = false; } }
+  const failed = logged.find((m) => /pipeline/i.test(m));
+  if (failed) { msg = failed; ok = false; }
   g.dispose();
   return { ok, msg };
 }

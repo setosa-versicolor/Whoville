@@ -234,6 +234,30 @@ export function prepParts(parts) {
   return parts;
 }
 
+// WebGPU draws a mesh from at most 8 vertex buffers (maxVertexBuffers), and three.js gives each
+// separate attribute a buffer of its own. A wall carries eight per-vertex attributes, and a lot
+// building's instances add a matrix and a tint, which is more than the limit: the pipeline fails
+// and the walls vanish. So the WebGPU path packs the per-vertex ones into a single interleaved
+// buffer (same attribute names, so the shaders don't change).
+export const WALL_ATTRS = ['position', 'normal', 'color', 'aSurf', 'aBand', 'aAlong', 'aSwingP', 'aSwingA'];
+export function interleaveAttributes(g, names = WALL_ATTRS) {
+  if (g.userData.interleaved) return g;
+  const list = names.map((n) => [n, g.attributes[n]]).filter(([, a]) => a && !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute);
+  if (list.length < 2) return g;
+  const count = list[0][1].count, stride = list.reduce((s, [, a]) => s + a.itemSize, 0);
+  const data = new Float32Array(count * stride);
+  let off = 0;
+  for (const [, a] of list) {
+    for (let i = 0; i < count; i++) for (let k = 0; k < a.itemSize; k++) data[i * stride + off + k] = a.getComponent(i, k);
+    off += a.itemSize;
+  }
+  const ib = new THREE.InterleavedBuffer(data, stride);
+  off = 0;
+  for (const [n, a] of list) { g.setAttribute(n, new THREE.InterleavedBufferAttribute(ib, a.itemSize, off)); off += a.itemSize; }
+  g.userData.interleaved = true;
+  return g;
+}
+
 // Let a geometry swing (a hanging sign): about the line through `pivot` along `axis`, by up to
 // `amp` radians (the WebGPU wall material rocks it in the wind).
 export function setSwing(g, pivot, axis, amp) {
