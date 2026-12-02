@@ -83,8 +83,17 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   // Windows light the snow in front of them; set up before any snow material is built.
   if (L && houses) console.log('window light pools:', G.setupWindowLight(L, houses));
   // Make sure the walls compile on this device; if not, use the earlier (procedural) walls.
-  let wallsOK = await compilesHere(renderer, W.wallNodeMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), { baked, picks }));
-  if (!wallsOK) console.warn('baked walls failed to compile here; using the procedural walls');
+  const check = await W.compilesHere(renderer, W.wallNodeMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), { baked, picks }));
+  const wallsOK = check.ok;
+  if (!wallsOK) {
+    console.warn('baked walls failed to compile here; using the procedural walls:', check.msg);
+    // Say so on screen too (phones have no console), small and out of the way; tap to dismiss.
+    const el = document.createElement('div');
+    el.textContent = 'Walls: simple fallback (' + check.msg.slice(0, 160) + ')';
+    Object.assign(el.style, { position: 'fixed', left: '8px', bottom: '8px', maxWidth: '70vw', font: '11px system-ui', color: '#ffd0d0', background: 'rgba(40,0,0,.6)', padding: '3px 6px', borderRadius: '6px', zIndex: 50 });
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
   const cache = new Map();
   const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
@@ -104,23 +113,6 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   scene.traverse((o) => { if (o.material?.userData?.fur) M.prepFurMesh(o); });
   scene.traverse((o) => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map((x) => conv(x, !!o.isInstancedMesh)) : conv(o.material, !!o.isInstancedMesh); });
   return cache.size;
-}
-
-// Compile a material on a tiny wall-like mesh and report whether the GPU accepted it (shader
-// errors only show up as validation errors on the device, not as exceptions).
-async function compilesHere(renderer, material) {
-  const dev = renderer.backend?.device;
-  const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
-  const fill = (k, v) => new THREE.BufferAttribute(new Float32Array(n * k).fill(v), k);
-  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1));
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
-  cam.position.set(0, 0, 3); scene.add(new THREE.Mesh(g, material));
-  let ok = true;
-  if (dev) dev.pushErrorScope('validation');
-  try { await renderer.compileAsync(scene, cam); } catch (e) { console.warn(e); ok = false; }
-  if (dev) { const err = await dev.popErrorScope(); if (err) { console.warn(err.message); ok = false; } }
-  g.dispose();
-  return ok;
 }
 
 // The footprint map and the deformable snow layer round the Grinch.

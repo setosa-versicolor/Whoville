@@ -451,3 +451,20 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
   m.emissiveNode = emit;
   return m;
 }
+
+// Compile a material on a tiny wall-like mesh and report whether the GPU accepted it (shader
+// errors only show up as validation errors on the device, not as exceptions).
+export async function compilesHere(renderer, material) {
+  const dev = renderer.backend?.device;
+  const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
+  const fill = (k, v) => new THREE.BufferAttribute(new Float32Array(n * k).fill(v), k);
+  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1));
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
+  cam.position.set(0, 0, 3); scene.add(new THREE.Mesh(g, material));
+  let ok = true, msg = '';
+  if (dev) dev.pushErrorScope('validation');
+  try { await renderer.compileAsync(scene, cam); } catch (e) { msg = String(e?.message ?? e); ok = false; }
+  if (dev) { const err = await dev.popErrorScope(); if (err) { msg = err.message; ok = false; } }
+  g.dispose();
+  return { ok, msg };
+}

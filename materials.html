@@ -24,36 +24,36 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/buildmat.js": "./src/buildmat.js?v=28b54f1073",
-    "./src/character.js": "./src/character.js?v=28b54f1073",
-    "./src/gpu.js": "./src/gpu.js?v=28b54f1073",
-    "./src/gpufx.js": "./src/gpufx.js?v=28b54f1073",
-    "./src/gpuglass.js": "./src/gpuglass.js?v=28b54f1073",
-    "./src/gpumats.js": "./src/gpumats.js?v=28b54f1073",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=28b54f1073",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=28b54f1073",
-    "./src/grinch.js": "./src/grinch.js?v=28b54f1073",
-    "./src/heist.js": "./src/heist.js?v=28b54f1073",
-    "./src/houses.js": "./src/houses.js?v=28b54f1073",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=28b54f1073",
-    "./src/impostors.js": "./src/impostors.js?v=28b54f1073",
-    "./src/layout.js": "./src/layout.js?v=28b54f1073",
-    "./src/main.js": "./src/main.js?v=28b54f1073",
-    "./src/marquee.js": "./src/marquee.js?v=28b54f1073",
-    "./src/post.js": "./src/post.js?v=28b54f1073",
-    "./src/smoke.js": "./src/smoke.js?v=28b54f1073",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=28b54f1073",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=28b54f1073",
-    "./src/snow/look.js": "./src/snow/look.js?v=28b54f1073",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=28b54f1073",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=28b54f1073",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=28b54f1073",
-    "./src/touch.js": "./src/touch.js?v=28b54f1073",
-    "./src/util3d.js": "./src/util3d.js?v=28b54f1073",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=28b54f1073",
-    "./src/whimsy.js": "./src/whimsy.js?v=28b54f1073",
-    "./src/whohouse.js": "./src/whohouse.js?v=28b54f1073",
-    "./src/world.js": "./src/world.js?v=28b54f1073"
+    "./src/buildmat.js": "./src/buildmat.js?v=638e3fc0d9",
+    "./src/character.js": "./src/character.js?v=638e3fc0d9",
+    "./src/gpu.js": "./src/gpu.js?v=638e3fc0d9",
+    "./src/gpufx.js": "./src/gpufx.js?v=638e3fc0d9",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=638e3fc0d9",
+    "./src/gpumats.js": "./src/gpumats.js?v=638e3fc0d9",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=638e3fc0d9",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=638e3fc0d9",
+    "./src/grinch.js": "./src/grinch.js?v=638e3fc0d9",
+    "./src/heist.js": "./src/heist.js?v=638e3fc0d9",
+    "./src/houses.js": "./src/houses.js?v=638e3fc0d9",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=638e3fc0d9",
+    "./src/impostors.js": "./src/impostors.js?v=638e3fc0d9",
+    "./src/layout.js": "./src/layout.js?v=638e3fc0d9",
+    "./src/main.js": "./src/main.js?v=638e3fc0d9",
+    "./src/marquee.js": "./src/marquee.js?v=638e3fc0d9",
+    "./src/post.js": "./src/post.js?v=638e3fc0d9",
+    "./src/smoke.js": "./src/smoke.js?v=638e3fc0d9",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=638e3fc0d9",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=638e3fc0d9",
+    "./src/snow/look.js": "./src/snow/look.js?v=638e3fc0d9",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=638e3fc0d9",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=638e3fc0d9",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=638e3fc0d9",
+    "./src/touch.js": "./src/touch.js?v=638e3fc0d9",
+    "./src/util3d.js": "./src/util3d.js?v=638e3fc0d9",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=638e3fc0d9",
+    "./src/whimsy.js": "./src/whimsy.js?v=638e3fc0d9",
+    "./src/whohouse.js": "./src/whohouse.js?v=638e3fc0d9",
+    "./src/world.js": "./src/world.js?v=638e3fc0d9"
   }
 }
 </script>
@@ -64,8 +64,15 @@
   The outlined one is what the town uses now.<br>
   <button id="night">Night</button><a href="studio.html?gpu=1">Buildings in the studio</a>
   <div id="rows"></div>
+  <div id="status" style="font-size:12px;opacity:.85;margin-top:4px">Loading…</div>
   <div id="note">Tap a row to fly to it. Drag to orbit, pinch or scroll to zoom.</div>
 </div>
+<script>
+// Show any error on the page itself (phones have no console).
+const showErr = (m) => { const e = document.getElementById('status'); if (e) { e.style.color = '#e5484d'; e.textContent = 'Error: ' + m; } };
+addEventListener('error', (e) => showErr(e.message));
+addEventListener('unhandledrejection', (e) => showErr(e.reason?.message ?? e.reason));
+</script>
 <script type="module">
 // One row per wall surface, one panel per variant (gpuwalls.js), each a stretch of wall with a
 // stone foot, a snowy coping and snow banked at its base, lit like the town by day or by night.
@@ -73,7 +80,7 @@
 import * as THREE from 'three/webgpu';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { WALL_VARIANTS, wallPicks } from './src/wallvariants.js';
-import { wallNodeMaterial, bakeWalls, allPairs } from './src/gpuwalls.js';
+import { wallNodeMaterial, bakeWalls, allPairs, compilesHere } from './src/gpuwalls.js';
 import { SURF, BUILDING_U } from './src/buildmat.js';
 
 const P = new URLSearchParams(location.search);
@@ -83,6 +90,10 @@ const COLORS = {
 };
 const renderer = new THREE.WebGPURenderer({ antialias: true });
 await renderer.init();
+const statusEl = document.getElementById('status'), gpuErrors = [];
+renderer.backend?.device?.addEventListener?.('uncapturederror', (e) => { gpuErrors.push(e.error?.message ?? String(e)); showErr('GPU: ' + gpuErrors[0].slice(0, 300)); });
+const backendName = renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL 2 (fallback)';
+statusEl.textContent = `Renderer: ${backendName} · baking materials…`;
 renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.shadowMap.enabled = true;
@@ -111,6 +122,10 @@ function wallPiece(w, h, y0, color) {
 }
 const base = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
 const baked = await bakeWalls(renderer, allPairs(), { res: 512 });
+const check = await compilesHere(renderer, wallNodeMaterial(base, { baked, picks, force: { surf: SURF.timber } }));
+const build = (document.querySelector('script[type=importmap]')?.textContent.match(/gpuwalls\.js\?v=([a-f0-9]+)/) ?? [])[1] ?? '?';
+statusEl.textContent = `Renderer: ${backendName} · walls: ${check.ok ? 'baked, with depth' : 'FAILED to compile: ' + check.msg.slice(0, 300)} · build ${build}`;
+if (!check.ok) statusEl.style.color = '#e5484d';
 const labels = [], rowsEl = document.getElementById('rows'), rowZ = {};
 const fams = Object.entries(WALL_VARIANTS);
 fams.forEach(([fam, F], ri) => {
