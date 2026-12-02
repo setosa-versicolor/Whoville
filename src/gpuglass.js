@@ -125,10 +125,41 @@ export function glassNodeMaterial(src) {
     const thread = clamp(rings.mul(0.75).add(rosette).add(hem), 0, 1);
     const laceCol = vec3(0.92, 0.88, 0.8).mul(mix(float(0.4), float(1.6), lit));
     room = mix(room, warm.mul(vec3(0.85, 0.36, 0.26)).mul(0.7).mul(folds), curtain.mul(0.85).mul(lacy.oneMinus()));
+    // Now and then, at night, a Who strolls across the room: a shadow on the curtains or lace.
+    const visit = step(0.55, hash2(vec2(W.seed.mul(31), floor(uT.div(24)))));
+    const cx = sin(uT.mul(0.27).add(W.seed.mul(20))).mul(0.55).add(0.5);
+    const sil = uvW.sub(par.mul(1.0));
+    const head = length(sil.sub(vec2(cx, 0.66)).mul(vec2(1, 0.8)));
+    const tuft = length(sil.sub(vec2(cx.add(0.03), 0.8)).mul(vec2(1.6, 0.9)));
+    const bodyD = length(sil.sub(vec2(cx, 0.3)).div(vec2(0.18, 0.3)));
+    const who = max(max(smoothstep(0.1, 0.075, head), smoothstep(0.06, 0.04, tuft)), smoothstep(1.0, 0.85, bodyD)).mul(visit);
+    const drape = max(curtain.mul(lacy.oneMinus()), lacy.mul(0.85));
+    room = room.mul(float(1).sub(who.mul(mix(float(0.35), float(0.7), drape))));
     room = mix(room.mul(mix(1.0, 0.75, lacy)), laceCol, thread.mul(lacy).mul(0.8));
+    // Shop windows: a display on two shelves half a metre in, shifting with the view: baubles,
+    // wrapped presents, layered cakes with a cherry, toy soldiers.
+    const disp = uvW.sub(par.mul(0.55));
+    const shelfY = disp.y.lessThan(0.45).select(float(0.08), float(0.5)), ly = disp.y.sub(shelfY);
+    const cell = floor(disp.x.mul(4.5)), fx = fract(disp.x.mul(4.5)).sub(0.5);
+    const kind = hash2(vec2(cell, shelfY.mul(10)).add(W.seed.mul(13))), hue = hash2(vec2(cell.add(3), shelfY.mul(7)).add(W.seed.mul(5)));
+    const pal = mix(mix(vec3(0.85, 0.12, 0.12), vec3(0.1, 0.55, 0.25), step(0.25, hue)), mix(vec3(0.95, 0.75, 0.2), mix(vec3(0.2, 0.4, 0.85), vec3(0.95, 0.5, 0.7), step(0.85, hue)), step(0.65, hue)), step(0.45, hue));
+    const box = (cx2, cy, hx, hy) => step(abs(fx.sub(cx2)), hx).mul(step(abs(ly.sub(cy)), hy));
+    const disc = (cx2, cy, r2) => step(length(vec2(fx.sub(cx2), ly.sub(cy).mul(1.4))), r2);
+    const bauble = max(disc(0, 0.12, 0.26), box(0, 0.25, 0.05, 0.03));
+    const present = box(0, 0.1, 0.34, 0.1), ribbon = max(box(0, 0.1, 0.05, 0.1), box(0, 0.1, 0.34, 0.022)).mul(present);
+    const cake = max(max(box(0, 0.05, 0.38, 0.05), box(0, 0.14, 0.26, 0.045)), disc(0, 0.21, 0.06));
+    const cherry = disc(0, 0.21, 0.06);
+    const soldier = max(max(box(0, 0.1, 0.11, 0.1), disc(0, 0.25, 0.08)), box(0, 0.34, 0.08, 0.05));
+    const k0 = step(kind, 0.25), k1 = step(0.25, kind).mul(step(kind, 0.5)), k2 = step(0.5, kind).mul(step(kind, 0.75)), k3 = step(0.75, kind);
+    const itemMask = bauble.mul(k0).add(present.mul(k1)).add(cake.mul(k2)).add(soldier.mul(k3));
+    const itemCol = pal.mul(k0.add(k3)).add(mix(pal, vec3(1.0, 0.92, 0.6), ribbon).mul(k1)).add(mix(vec3(1.0, 0.85, 0.88), vec3(0.85, 0.05, 0.1), cherry).mul(k2))
+      .mul(float(1).add(smoothstep(0.1, 0.0, length(vec2(fx.add(0.1), ly.sub(0.18)))).mul(k0).mul(0.8)));   // a glint on the baubles
+    const inDisp = step(0, disp.x).mul(step(disp.x, 1)).mul(step(0.02, disp.y)).mul(step(disp.y, 0.85));
+    const shelf = step(abs(ly), 0.018).mul(inDisp);
+    room = mix(room, mix(itemCol.mul(1.1), vec3(0.3, 0.18, 0.1), shelf), max(itemMask.mul(inDisp), shelf).mul(W.shop));
     const boost = mix(float(1.5), mix(float(3.2), float(2.4), W.shop), smoothstep(5, 16, camDist));
     const dark = mix(vec3(0.05, 0.06, 0.07), vec3(0.008, 0.01, 0.02), night).mul(mix(0.6, 1.0, inside));
-    const interior = mix(dark, room.mul(boost), lit);
+    const interior = mix(dark, room.mul(boost), max(lit, W.shop.mul(0.45)));   // shop displays show by day too
     let col = mix(interior, refl, F.mul(lit.mul(-0.55).add(1))).add(glare.mul(lit.mul(-0.6).add(1)));
 
     // Frost creeping in from the corners of each pane (four panes between the bars).

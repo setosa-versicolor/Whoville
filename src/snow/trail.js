@@ -71,7 +71,13 @@ export class TrailMap {
   }
 
   // A footprint at three.js (x, z), long axis along `heading` (world angle), sizes in meters.
-  stamp(x, z, heading, len, wid, press, rim) { this.queue.push({ x, z, rot: -heading, len, wid, press, rim, mode: 0 }); }
+  // extra (WebGPU): { side: -1 left / 1 right, kick: 0 walking .. 1 running, seed } shape the print.
+  stamp(x, z, heading, len, wid, press, rim, extra = {}) { this.queue.push({ x, z, rot: -heading, len, wid, press, rim, mode: 0, side: extra.side ?? 0, kick: extra.kick ?? 0, seed: extra.seed ?? Math.random() }); }
+  // A stretch of trench plowed through deep snow, from (x0, z0) to (x1, z1) (WebGPU; a print otherwise).
+  furrow(x0, z0, x1, z1, wid, press, rim) {
+    const len = Math.hypot(x1 - x0, z1 - z0) + wid * 0.6;
+    this.queue.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, rot: -Math.atan2(-(z1 - z0), x1 - x0), len, wid, press, rim, mode: this.gpu ? 2 : 0, side: 0, kick: 0, seed: Math.random() });
+  }
   // A mound of snow (e.g. a clump that fell off a roof).
   mound(x, z, radius, height) { this.queue.push({ x, z, rot: 0, len: radius * 2, wid: radius * 2, press: 0, rim: height, mode: 1 }); }
 
@@ -107,6 +113,7 @@ export class TrailMap {
         m.material.uniforms.uPress.value = s.press;
         m.material.uniforms.uRim.value = s.rim;
         m.material.uniforms.uMode.value = s.mode;
+        if (m.material.uniforms.uSeed) { m.material.uniforms.uSeed.value = s.seed; m.material.uniforms.uSide.value = s.side; m.material.uniforms.uKick.value = s.kick; m.material.uniforms.uAspect.value = s.len / s.wid; }
       });
       renderer.render(this.stampScene, this.camera);
       for (const m of this.pool) m.visible = false;
@@ -120,7 +127,8 @@ export class TrailMap {
 // The WebGPU renderer's version: the same passes rebuilt with node materials. T is three/webgpu,
 // N is three/tsl (passed in, so the WebGL path never loads them).
 TrailMap.prototype.toGPU = function (T, N) {
-  const { uv, uniform, vec2, vec4, float, length, smoothstep, select } = N;
+  const mix3 = N.mix;
+  const { uv, uniform, vec2, vec4, float, length, smoothstep, select, mx_noise_float, vec3, max, min, abs, hash, floor, exp, clamp } = N;
   this.rt = new T.RenderTarget(this.res, this.res, {
     type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping,
   });
@@ -134,18 +142,47 @@ TrailMap.prototype.toGPU = function (T, N) {
   this.decayScene.children[0].material = this.decayMat;
   const geo = this.pool[0].geometry;
   for (const m of this.pool) {
-    const u = { uPress: uniform(0), uRim: uniform(0), uMode: uniform(0) };
+    const u = { uPress: uniform(0), uRim: uniform(0), uMode: uniform(0), uSeed: uniform(0), uSide: uniform(0), uKick: uniform(0), uAspect: uniform(1) };
     const mat = new T.MeshBasicNodeMaterial({
       blending: T.CustomBlending, blendEquation: T.MaxEquation, blendEquationAlpha: T.MaxEquation,
       blendSrc: T.OneFactor, blendDst: T.OneFactor, depthTest: false, depthWrite: false,
     });
-    const q0 = uv().sub(0.5).mul(2 * 1.7);
-    const q = vec2(q0.x, q0.y.mul(q0.x.mul(0.18).add(1)));
-    const d = length(q);
-    const press = float(1).sub(smoothstep(0.72, 1.0, d)).mul(u.uPress);
-    const rim = smoothstep(0.85, 1.05, d).mul(float(1).sub(smoothstep(1.05, 1.6, d))).mul(u.uRim);
-    const mound = float(1).sub(smoothstep(0, 1, length(q0).div(1.6))).mul(u.uRim);
-    mat.colorNode = select(u.uMode.lessThan(0.5), vec4(press, rim, 0, 1), vec4(0, mound, 0, 1));
+    const q0 = uv().sub(0.5).mul(2 * 1.7);       // x along the heading (toe at +1), y across; edge near 1
+    const sd = u.uSeed.mul(97.3);
+    const nz = (p, f, o) => mx_noise_float(vec3(p.mul(f), sd.add(o)));
+    // ---- a footprint: heel, sole and three splayed toes, its outline crumbled by noise ----
+    const ell = (c, r) => length(q0.sub(c).div(r));
+    const heel = ell(vec2(-0.48, 0), vec2(0.42, 0.44)), sole = ell(vec2(0.12, 0), vec2(0.55, 0.52));
+    const toe = (y) => ell(vec2(0.74, y), vec2(0.2, 0.17));
+    const toes = min(min(toe(-0.32), toe(0.0)), toe(0.32));
+    const dFoot = min(min(heel, sole), toes.mul(1.05)).add(nz(q0, 3.5, 1).mul(0.14)).add(nz(q0, 9, 2).mul(0.05));
+    const inFoot = float(1).sub(smoothstep(0.78, 1.0, dFoot));
+    // Walking sinks the heel; running digs in the toes. Packed snow is clumpy, not smooth.
+    const heelT = smoothstep(0.3, -0.6, q0.x), toeT = smoothstep(0.2, 0.8, q0.x);
+    const dig = mix3(float(0.82), float(1), heelT.mul(float(1).sub(u.uKick)).add(toeT.mul(u.uKick)));
+    const press = inFoot.mul(dig).mul(nz(q0, 6, 3).mul(0.12).add(0.94)).mul(u.uPress);
+    // Snow shoved up round the print, unevenly: mostly ahead and to the outside, in lumps.
+    const ring = smoothstep(0.86, 1.05, dFoot).mul(float(1).sub(smoothstep(1.05, 1.75, dFoot)));
+    const bias = clamp(q0.x.mul(u.uKick.mul(0.5).add(0.25)).add(q0.y.mul(u.uSide).mul(0.35)).add(0.75), 0.2, 1.6);
+    const lumps = smoothstep(-0.25, 0.5, nz(q0, 5, 4)).mul(0.8).add(0.3);
+    // Running flings a few clumps ahead.
+    const clump = (k) => {
+      const h1 = hash(sd.add(k * 13.1)), h2 = hash(sd.add(k * 7.7));
+      const c = vec2(h1.mul(0.5).add(1.05), h2.sub(0.5).mul(0.9));
+      return max(float(1).sub(length(q0.sub(c)).div(h2.mul(0.08).add(0.08))), 0).mul(u.uKick);
+    };
+    const flung = max(max(clump(1), clump(2)), clump(3)).mul(1.4);
+    const rim = max(ring.mul(bias).mul(lumps), flung).mul(u.uRim);
+    // ---- a stretch of furrow: a trench with lumpy walls, open at both ends ----
+    const across = abs(q0.y), wall = nz(vec2(q0.x.mul(u.uAspect), q0.y), 2.5, 5).mul(0.12);
+    const ends = smoothstep(1.7, 1.25, abs(q0.x));
+    const trench = float(1).sub(smoothstep(0.62, 0.95, across.add(wall))).mul(ends);
+    const fPress = trench.mul(nz(vec2(q0.x.mul(u.uAspect), q0.y), 4, 6).mul(0.15).add(0.9)).mul(u.uPress);
+    const fRim = smoothstep(0.8, 1.0, across.add(wall)).mul(float(1).sub(smoothstep(1.05, 1.6, across.add(wall)))).mul(ends)
+      .mul(smoothstep(-0.3, 0.4, nz(vec2(q0.x.mul(u.uAspect), q0.y), 3, 7)).mul(0.9).add(0.3)).mul(u.uRim);
+    // ---- a mound (a clump that fell from a roof or branch) ----
+    const mound = float(1).sub(smoothstep(0, 1, length(q0).div(1.6).add(nz(q0, 3, 8).mul(0.15)))).mul(u.uRim);
+    mat.colorNode = select(u.uMode.lessThan(0.5), vec4(press, rim, 0, 1), select(u.uMode.lessThan(1.5), vec4(0, mound, 0, 1), vec4(fPress, fRim, 0, 1)));
     mat.uniforms = u;   // same shape as the GLSL version: .uniforms.uPress.value etc.
     m.material = mat; m.geometry = geo;
   }

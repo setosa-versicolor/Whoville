@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep, candyCane } from './whimsy.js';
-import { SURF, setSurf } from './buildmat.js';
+import { SURF, setSurf, setSwing } from './buildmat.js';
 
 // Storybook buildings from reusable, randomised building blocks (an original design in a
 // whimsical, Seussian architectural style).
@@ -494,6 +494,25 @@ export function shopFront(out, r, bd, { z, trim }) {
   }
   const sn = new THREE.CapsuleGeometry(0.1, w, 3, 6); sn.rotateX(Math.PI / 2); sn.translate(bd.frontX(2.8) + 0.3, 3.15, z);
   out.snow.push(clean(sn));
+  // A blade sign hanging from an iron bracket beside the window, swinging in the wind.
+  {
+    const zs = z + (w / 2 + 0.75) * (r() < 0.5 ? 1 : -1), wx = bd.frontX(3.3), y0 = 3.35, IRON = '#2a2826';
+    const arm = new THREE.BoxGeometry(1.25, 0.06, 0.06); arm.translate(wx + 0.58, y0, zs); out.body.push(clean(tint(arm, IRON)));
+    const scroll = [];
+    for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI * 1.4; scroll.push(new THREE.Vector3(wx + 0.05 + 0.32 * (1 - Math.cos(a)) * 0.9, y0 - 0.35 * Math.sin(a * 0.7), zs)); }
+    out.body.push(sweep(scroll, 0.025, IRON, { radial: 4, tubular: 12 }));
+    const pivot = [wx + 0.68, y0, zs], axis = [1, 0, 0], amp = 0.22 + r() * 0.1;
+    const swing = (g) => out.body.push(setSwing(g, pivot, axis, amp));
+    for (const cx of [wx + 0.32, wx + 1.04]) { const ch = new THREE.BoxGeometry(0.025, 0.16, 0.025); ch.translate(cx, y0 - 0.1, zs); swing(clean(tint(ch, IRON))); }
+    const bs = new THREE.Shape(), bw = 0.82, bh = 0.52, rr = 0.1;
+    bs.moveTo(-bw / 2 + rr, -bh / 2); bs.lineTo(bw / 2 - rr, -bh / 2); bs.quadraticCurveTo(bw / 2, -bh / 2, bw / 2, -bh / 2 + rr); bs.lineTo(bw / 2, bh / 2 - rr);
+    bs.quadraticCurveTo(bw / 2 + 0.06, bh / 2 + 0.08, 0, bh / 2 + 0.06); bs.quadraticCurveTo(-bw / 2 - 0.06, bh / 2 + 0.08, -bw / 2, bh / 2 - rr); bs.lineTo(-bw / 2, -bh / 2 + rr); bs.quadraticCurveTo(-bw / 2, -bh / 2, -bw / 2 + rr, -bh / 2);
+    const board = new THREE.ExtrudeGeometry(bs, { depth: 0.06, bevelEnabled: false, curveSegments: 6 }); board.translate(wx + 0.68, y0 - 0.2 - bh / 2, zs - 0.03);
+    swing(setSurf(clean(tint(board, pick(r, ['#5a2e1c', '#2f4a3a', '#3a2a4a', '#6a4a22']))), SURF.wood));
+    // A gilded emblem on each face: a bauble, a cake or a star, by shop.
+    const em = r() < 0.34 ? new THREE.CircleGeometry(0.13, 16) : r() < 0.5 ? new THREE.CircleGeometry(0.15, 5) : new THREE.CircleGeometry(0.14, 3);
+    for (const sideZ of [1, -1]) { const e = em.clone(); if (sideZ < 0) e.rotateY(Math.PI); e.translate(wx + 0.68, y0 - 0.2 - bh / 2, zs + sideZ * 0.04); swing(setSurf(clean(tint(e, '#d8a93a')), SURF.trim)); }
+  }
   const sign = new THREE.BoxGeometry(0.1, 0.55, w * 0.9); sign.translate(bd.frontX(3.7) + 0.08, 3.7, z);
   out.body.push(clean(tint(sign, '#4a2a1a')));
   const plate = new THREE.PlaneGeometry(w * 0.8, 0.4); plate.rotateY(Math.PI / 2); plate.translate(bd.frontX(3.7) + 0.14, 3.7, z);

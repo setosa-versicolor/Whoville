@@ -101,14 +101,14 @@ flakes.lamps = lampGlobes;
 
 // Real lights from the street lamps nearest the Grinch, so he, the walls and the house fronts
 // catch warm lamplight as he passes (the rest of the town uses the baked light map).
-// Light falls off with the square of distance (decay 2), so each lamp makes a real pool. The
+// Light falls off gently (decay 1.3, reaching 40 m), so a lamp's glow carries down the street. The
 // nearest lamp is a downward spotlight that casts shadows (posts, the Grinch, benches on the snow).
 const lampLights = [];
 for (let i = 0; i < (lite ? (GPU ? 4 : 3) : GPU ? 10 : 6); i++) {   // WebGPU handles more lights well
-  const pl = new THREE.PointLight('#ffad5c', 0, 26, 2);
+  const pl = new THREE.PointLight('#ffad5c', 0, 40, 1.3);   // a gentler fall-off: the glow carries several lamps' worth
   scene.add(pl); lampLights.push(pl);
 }
-const lampSpot = new THREE.SpotLight('#ffb468', 0, 30, 1.25, 0.75, 2);
+const lampSpot = new THREE.SpotLight('#ffb468', 0, 40, 1.3, 0.8, 1.3);
 lampSpot.castShadow = !lite;
 lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0006; lampSpot.shadow.camera.near = 0.3;
 scene.add(lampSpot, lampSpot.target);
@@ -130,13 +130,13 @@ function updateLampLights(time) {
   const h0 = nearLamps[0];
   if (h0) {
     lampSpot.position.copy(h0[1]); lampSpot.target.position.copy(h0[1]).add(lampTmp.set(0, -6, 0)); lampSpot.target.updateMatrixWorld();
-    lampSpot.intensity = 60 * flickAt(0) * fade(h0);
+    lampSpot.intensity = 26 * flickAt(0) * fade(h0);
   } else lampSpot.intensity = 0;
   lampLights.forEach((pl, i) => {
     const hit = nearLamps[i + 1];
     if (!hit) { pl.intensity = 0; return; }
     pl.position.copy(hit[1]);
-    pl.intensity = 34 * flickAt(i + 1) * fade(hit);
+    pl.intensity = 15 * flickAt(i + 1) * fade(hit);
   });
   // The nearest Christmas bulbs (WebGPU) as small coloured lights, so the Grinch, the snow and
   // the walls under a string of lights catch its colours.
@@ -164,16 +164,23 @@ player.onStep = (x, y, z, heading, side, run) => {
   if (Math.abs(L.topSurface(x, y) - z) > 0.4) return;            // e.g. walking under a ramp
   const d = L.snowDepthAt(x, y);
   if (d <= 0) return;
-  trail.stamp(x, -y, heading, run ? 0.62 : 0.5, 0.24, 1, 0.55 + d);
+  // No two prints alike: a little turn of the foot, size and depth; a toed-out stance.
+  const j = () => Math.random() - 0.5;
+  trail.stamp(x, -y, heading + j() * 0.2 + side * 0.12, (run ? 0.62 : 0.5) * (1 + j() * 0.16), 0.26 * (1 + j() * 0.2), 0.9 + j() * 0.2, (0.55 + d) * (1 + j() * 0.3), { side, kick: run ? 1 : 0.2 });
   puffs.kick(x, -y, z + d * 0.6, heading, run, Math.round((run ? 12 : 6) * Math.min(1.4, d / 0.25)));
 };
-let furrow = 0;
+// In deep snow he plows a continuous trench: each stretch joins where he was to where he is.
+let furrow = 0, furrowFrom = null;
 player.onMove = (x, y, z, heading, dist) => {
   furrow += dist;
-  if (furrow < 0.25 || !player.onGround) return;
+  if (furrow < 0.3 || !player.onGround) { if (!player.onGround) furrowFrom = null; return; }
   furrow = 0;
   const d = L.snowDepthAt(x, y);
-  if (d > 0.2 && Math.abs(L.topSurface(x, y) - z) < 0.4) trail.stamp(x, -y, heading, 0.7, 0.55, 0.35, 0.25);
+  if (d > 0.2 && Math.abs(L.topSurface(x, y) - z) < 0.4) {
+    const from = furrowFrom && Math.hypot(furrowFrom[0] - x, furrowFrom[1] - y) < 1.2 ? furrowFrom : [x - Math.cos(heading) * 0.3, y - Math.sin(heading) * 0.3];
+    trail.furrow(from[0], -from[1], x, -y, 0.62, 0.32, 0.3);
+    furrowFrom = [x, y];
+  } else furrowFrom = null;
 };
 player.onLand = (x, y, z, impact) => {
   const d = L.snowDepthAt(x, y);

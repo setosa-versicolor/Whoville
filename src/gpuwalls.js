@@ -16,7 +16,7 @@ import * as THREE from 'three/webgpu';
 import {
   Fn, If, Loop, Break, vec2, vec3, vec4, float, uv, attribute, vertexColor, positionGeometry, normalGeometry, positionView, normalView, positionWorld,
   reference, texture, mix, smoothstep, floor, fract, sin, abs, min, max, clamp, step, length, normalize, sqrt, mod, pow, dot, cross,
-  dFdx, dFdy, log2, exp2, mat3, int,
+  dFdx, dFdy, log2, exp2, mat3, int, cos,
 } from 'three/tsl';
 import { hash2, noise2, nightLight, copyBasics } from './gpumats.js';
 import { BUILDING_U, SURF } from './buildmat.js';
@@ -579,6 +579,16 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     col.assign(mix(col, vec3(0.88, 0.92, 1.0), frost.mul(0.6)));
     return mat3(col, nrm, vec3(rough, h0, 0));
   })();
+  // Hanging signs rock about their brackets: a slow swing with a quicker shiver on top.
+  if (!force) {
+    const sP = attribute('aSwingP', 'vec3'), sA = attribute('aSwingA', 'vec3');
+    const amp = length(sA), axis = sA.div(amp.max(1e-6));
+    const t = reference('value', 'float', BUILDING_U.uTime), ph = sP.x.mul(1.7).add(sP.z.mul(2.3));
+    const ang = amp.mul(sin(t.mul(1.3).add(ph)).mul(0.65).add(sin(t.mul(3.1).add(ph.mul(1.9))).mul(0.2)));
+    const v = positionGeometry.sub(sP), c = cos(ang), s2 = sin(ang);
+    const rotated = v.mul(c).add(cross(axis, v).mul(s2)).add(axis.mul(dot(axis, v)).mul(float(1).sub(c))).add(sP);
+    m.positionNode = amp.greaterThan(1e-4).select(rotated, positionGeometry);
+  }
   const colN = result.element(int(0)), nrmN = result.element(int(1)), extra = result.element(int(2));
   m.colorNode = colN;
   m.normalNode = nrmN;
@@ -603,7 +613,7 @@ export async function compilesHere(renderer, material) {
   const dev = renderer.backend?.device;
   const g = new THREE.BoxGeometry(1, 1, 1), n = g.attributes.position.count;
   const fill = (k, v) => new THREE.BufferAttribute(new Float32Array(n * k).fill(v), k);
-  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1));
+  g.setAttribute('color', fill(3, 0.8)); g.setAttribute('aSurf', fill(1, 9)); g.setAttribute('aBand', fill(1, 0)); g.setAttribute('aAlong', fill(1, 1)); g.setAttribute('aSwingP', fill(3, 0)); g.setAttribute('aSwingA', fill(3, 0));
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, 0.1, 10);
   cam.position.set(0, 0, 3); scene.add(new THREE.Mesh(g, material));
   let ok = true, msg = '';

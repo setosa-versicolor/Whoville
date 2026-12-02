@@ -70,7 +70,7 @@ function bakeNightLight(L) {
     gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.35, `rgba(${rgb},${a * 0.55})`); gr.addColorStop(1, `rgba(${rgb},0)`);
     g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
   };
-  for (const p of LAMP_POOLS) { pool(p[0], p[1], 4.5, '255,170,85', 0.55); pool(p[0], p[1], 11, '255,140,60', 0.32); }   // a bright heart and a wide soft fall-off
+  for (const p of LAMP_POOLS) { pool(p[0], p[1], 6, '255,170,85', 0.55); pool(p[0], p[1], 16, '255,140,60', 0.3); }   // a bright heart and a wide soft fall-off
   // Window light spilling onto the snow in front of every building (shops and marquees brighter).
   // (The WebGPU renderer draws each window's own pool instead, in step with its light: gpuglass.js.)
   const gpuQ = new URLSearchParams(location.search), perWindow = gpuQ.get('gpu') !== '0';
