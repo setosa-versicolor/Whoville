@@ -26,11 +26,7 @@ const saveBest = (n) => { try { if (n > bestLevel()) localStorage.setItem(SAVE, 
 export class Game {
   constructor({ L, scene, player, heist, houses, onReset }) {
     Object.assign(this, { L, scene, player, heist, houses, onReset });
-    this.level = null; this.markers = [];
-    this.markerGroup = new THREE.Group(); scene.add(this.markerGroup);
-    const tag = new THREE.ConeGeometry(0.35, 0.7, 4); tag.rotateX(Math.PI); tag.translate(0, 0.35, 0);
-    this.tagGeo = tag; this.tagMat = new THREE.MeshBasicMaterial({ color: '#ffd166' });
-    this.ringGeo = new THREE.TorusGeometry(0.55, 0.07, 6, 24).rotateX(Math.PI / 2);
+    this.level = null;
     // The biggest single delivery this level (for the 'trip' goal).
     const prev = heist.onDeliver;
     heist.onDeliver = (n) => { prev?.(n); if (this.level) this.bestTrip = Math.max(this.bestTrip, n); };
@@ -47,16 +43,8 @@ export class Game {
     // Start at the end of the street, facing along it.
     const st = this.L.streetById[lv.street], p = st.pts[0], q = st.pts[Math.min(4, st.pts.length - 1)];
     this.player.spawn(p[0], p[1], (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI);
-    // A golden tag bobbing over each target door.
-    this.markerGroup.clear(); this.markers = [];
-    for (const h of this.targets) {
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(this.tagGeo, this.tagMat), new THREE.Mesh(this.ringGeo, this.tagMat));
-      g.position.copy(V(h.door.x, h.door.y, h.z + 3.4));
-      this.markerGroup.add(g); this.markers.push({ h, g });
-    }
   }
-  stop() { this.level = null; this.markerGroup.clear(); this.markers = []; }
+  stop() { this.level = null; }
 
   progress() {
     const lv = this.level, G = lv.goals, out = [];
@@ -71,7 +59,6 @@ export class Game {
   update(dt, t) {
     if (!this.level || this.done) return null;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
-    for (const m of this.markers) { m.g.visible = !m.h.stolen; m.g.position.y = m.h.z + 3.4 + Math.sin(t * 2.4 + m.h.x) * 0.25; m.g.rotation.y = t * 1.5; }
     if (this.progress().every((p) => p.have >= p.need)) { this.done = 'won'; saveBest(this.level.id); return 'won'; }
     if (this.timeLeft <= 0) { this.done = 'lost'; return 'lost'; }
     return null;

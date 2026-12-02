@@ -15,6 +15,7 @@ import { SNOW_UNIFORMS } from './snow/look.js';
 import { makePost } from './post.js';
 import { BUILD } from './buildmat.js';
 import { Game, LEVELS, bestLevel } from './game.js';
+import { Markers } from './markers.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -232,7 +233,8 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
 let paused = true, playMode = null;
-let lairInside = false, lairFound = false, lairSnow;   // (menus up: the Grinch waits)
+let lairInside = false, lairFound = false, lairSnow;
+let houseTags = null, sackTags = null;   // (menus up: the Grinch waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
 let stolen = 0;
@@ -421,6 +423,19 @@ function frameBody() {
     if (inside !== lairInside) { lairInside = inside; if (inside) { lairSnow = wind.snowOverride; wind.snowOverride = 0; if (!lairFound) { lairFound = true; toast('You found the lair! Home, sweet humbug.'); } } else wind.snowOverride = lairSnow; }
   }
   else player.updateCamera?.(dt);
+  // Floating tags: gold over houses to pilfer (the level's, or the nearest in free roam),
+  // coral over dropped sacks (seen through walls, bigger far away).
+  if (houseTags) {
+    const P = player.pos, cand = [];
+    for (const h of game?.level ? game.targets : L.houses) {
+      if (h.stolen || !h.door) continue;
+      const d = Math.hypot(h.door.x - P.x, h.door.y - P.y);
+      if (game?.level || d < 45) cand.push([d, h]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    houseTags.set(cand.slice(0, 26).map(([, h]) => ({ x: h.door.x, y: h.z + 3.4, z: -h.door.y, seed: h.x })), t);
+    sackTags.set(heist.sacks.filter((s) => s.resting || s.age > 1.5).map((s, i) => ({ x: s.p.x, y: s.p.y + 1.6, z: s.p.z, seed: i * 1.7 })), t, camera);
+  }
   if (game?.level && !paused) {
     const r = game.update(dt, t);
     updateHud();
@@ -534,6 +549,8 @@ player.rig.onClumpFall = (p) => {
   puffs.burst(p.x, p.z, p.y, 6, 0.25);
 };
 // ---------- menus, game mode, the top bar ----------
+houseTags = new Markers(scene, { color: '#ffd166', count: 26 });
+sackTags = new Markers(scene, { color: '#ff7a6b', size: 0.8, count: 20, xray: true });
 game = new Game({ L, scene, player, heist, houses, onReset: () => {
   for (const [i, h] of L.houses.entries()) if (h.stolen) { h.stolen = false; houses.markFresh(i); }
   stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;

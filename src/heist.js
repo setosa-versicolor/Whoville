@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { inLot } from './layout.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
@@ -56,7 +57,8 @@ function sledModel() {
 // ---------- the heist ----------
 export class Heist {
   constructor({ scene, L, player, puffs, trail, colliders, sledPos = [-20.5, 251], sledFacing = 1.85 }) {
-    Object.assign(this, { scene, L, player, puffs, trail });
+    Object.assign(this, { scene, L, player, puffs, trail, colliders });
+    this.buildings = [...L.houses, ...(L.fillers ?? [])];
     this.geo = sackGeometry();
     this.sacks = [];        // dropped sacks lying about: { mesh, p, v, spin, w, resting }
     this.flying = [];       // sacks flying into the sled
@@ -132,6 +134,41 @@ export class Heist {
 
   canTravel() { return this.player.load === 0; }
 
+  // A sack over a building's footprint is moved out of it (detached houses: to the nearest side;
+  // row buildings: out the front).
+  pushOut(s) {
+    const x = s.p.x, y = -s.p.z, pad = 0.45;
+    for (const h of this.buildings) {
+      if (Math.abs(h.x - x) > 10 || Math.abs(h.y - y) > 10 || s.p.y < h.z - 1) continue;
+      if (h.w) {
+        const c = Math.cos(h.facing), sn = Math.sin(h.facing), dx = x - h.x, dy = y - h.y;
+        const u = dx * c + dy * sn, v = -dx * sn + dy * c, pu = h.d / 2 + pad - Math.abs(u), pv = h.w / 2 + pad - Math.abs(v);
+        if (pu <= 0 || pv <= 0) continue;
+        // Out the front, toward the street: row houses stand wall to wall, so sideways could land
+        // it in the neighbour's.
+        const nu = h.d / 2 + pad + 0.05, nv = v;
+        s.p.x = h.x + nu * c - nv * sn; s.p.z = -(h.y + nu * sn + nv * c);
+      } else {
+        const R = (h.size ?? 8) / 2 + pad, dx = x - h.x, dy = y - h.y, d = Math.hypot(dx, dy);
+        if (d >= R) continue;
+        const k = R / Math.max(d, 1e-3); s.p.x = h.x + (d > 1e-3 ? dx * k : R); s.p.z = -(h.y + dy * k);
+      }
+      s.v.x *= 0.3; s.v.z *= 0.3;
+    }
+  }
+
+  // Would a sack at world (x, y), height z (three.js y), coming from (fx, fy), be inside something?
+  blocked(x, y, z, fx, fy) {
+    const L = this.L;
+    if (L.topSurface(x, y) - L.topSurface(fx, fy) > 0.7 && z < L.topSurface(x, y) + 0.3) return true;   // a wall or a terrace face
+    for (const c of this.colliders) if (z > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r + 0.25) return true;
+    for (const h of this.buildings) {
+      if (Math.abs(h.x - x) > 10 || Math.abs(h.y - y) > 10 || z > h.z + (h.height ?? 12) || z < h.z - 1) continue;
+      if (h.w ? inLot(h, x, y, 0.35) : Math.hypot(x - h.x, y - h.y) < (h.size ?? 8) / 2 + 0.35) return true;
+    }
+    return false;
+  }
+
   // A fresh start (game mode levels): no sacks lying about or in flight, the sled empty.
   reset() {
     for (const s of this.sacks) this.scene.remove(s.mesh);
@@ -155,7 +192,11 @@ export class Heist {
       s.age += dt;
       if (!s.resting) {
         s.v.y -= 18 * dt;
+        // Sideways, it can't pass into a building, a collider or up a wall: it bounces off.
+        const ox = s.p.x, oz = s.p.z;
         s.p.addScaledVector(s.v, dt);
+        if (this.blocked(s.p.x, -s.p.z, s.p.y, ox, -oz)) { s.p.x = ox; s.p.z = oz; s.v.x *= -0.35; s.v.z *= -0.35; }
+        this.pushOut(s);   // (one that came down over a roof slides off it, to the nearest side)
         const wx = s.p.x, wy = -s.p.z;
         const ground = this.L.topSurface(wx, wy) + Math.min(0.2, this.L.snowDepthAt(wx, wy) * 0.6) + 0.22;
         if (s.p.y < ground) {

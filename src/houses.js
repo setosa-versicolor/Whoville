@@ -210,6 +210,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   const snowMesh = new THREE.Mesh(mergeGeometries(snows), ROOF_SNOW);
   snowMesh.castShadow = true; snowMesh.receiveShadow = true;
+  lights.visible = false;   // (the old pilfer-status balls; floating tags mark houses now: markers.js)
   group.add(bodyMesh, new THREE.Mesh(mergeGeometries(glows), glowMat), snowMesh, lights);
   // Full-detail instances (only the ones near the camera are drawn; see updateLOD).
   const lotBody = dithered(bodyMat), lotGlow = dithered(glowMat), lotSnow = dithered(ROOF_SNOW);
