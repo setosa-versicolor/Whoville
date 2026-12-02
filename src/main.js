@@ -37,7 +37,8 @@ renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
-let post = null;   // post-processing (made once the scene exists)
+let post = null;
+let gpuBreath = null;   // the Grinch's breath in the cold (WebGPU)   // post-processing (made once the scene exists)
 
 // ---------- light: day and night ----------
 const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4);
@@ -348,7 +349,7 @@ function drawMinimap() {
 }
 
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
-if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); console.log('effects ported:', (await import('./gpufx.js')).portFx(scene)); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -405,6 +406,7 @@ function frame() {
   puffs.update(dt);
   trail.update(renderer, dt);
   gpuSnowFx?.tick(dt);
+  gpuBreath?.update(dt, player, wind);
   if (GPU && (frameNo = (frameNo + 1) % 90) === 0) gpuMod.hideUnported(scene);
   snowLayer.update(player.pos.x, -player.pos.y);
   flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');

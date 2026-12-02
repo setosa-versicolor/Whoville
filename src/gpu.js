@@ -6,6 +6,8 @@ import * as THREE from 'three/webgpu';
 import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { smaa } from 'three/addons/tsl/display/SMAANode.js';
+import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { SURF } from './buildmat.js';
 
 export async function makeGpuRenderer(canvas, { lite }) {
@@ -71,7 +73,9 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
     c.addAssign(hash(screenUV.mul(1000).add(time.fract().mul(17))).sub(0.5).mul(0.012));
     return vec4(c.clamp(0, 1), 1);
   })();
-  pipe.outputNode = graded;
+  // Smooth the edges last (SMAA; the cheaper FXAA on phones), so fine detail doesn't shimmer.
+  const noAA = new URLSearchParams(location.search).has('noaa');
+  pipe.outputNode = noAA ? graded : lite ? fxaa(graded) : smaa(graded);
   // Unlit glowing materials, driven brighter at night so only they bloom (as in post.js).
   const glowMats = new Map();
   const collect = () => scene.traverse((o) => { const m = o.material; if (o.isMesh && !m?.userData?.building && m?.isMeshBasicMaterial && m.fog !== false && !m.map && !m.transparent && !glowMats.has(m)) glowMats.set(m, m.color.clone()); });

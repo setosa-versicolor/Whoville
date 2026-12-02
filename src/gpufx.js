@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import {
   reference, uniformArray, instancedBufferAttribute, vec2, vec3, vec4, float, uv, sin, cos, pow, mod, fract, step, smoothstep,
-  abs, max, min, length, mix, Loop, int, positionView, normalView, dot, cameraPosition, cameraViewMatrix, Fn, varying,
+  abs, max, min, length, mix, Loop, int, positionView, normalView, dot, cameraPosition, cameraViewMatrix, Fn, varying, mx_noise_float,
 } from 'three/tsl';
 
 const R = (U, name, type = 'float') => reference('value', type, U[name]);
@@ -110,9 +110,12 @@ function smoke(mesh) {
   mat.positionNode = p;
   mat.scaleNode = t.mul(2.4).add(0.6);
   const vA = varying(smoothstep(0, 0.12, t).mul(float(1).sub(smoothstep(0.55, 1, t))).mul(0.5));
-  const d = length(uv().sub(0.5)).mul(2);
-  mat.colorNode = R(U, 'uColor', 'color');
-  mat.opacityNode = float(1).sub(smoothstep(0.35, 1, d)).mul(vA);
+  // Billowing: the round puff's edge broken into lobes that churn slowly as it rises.
+  const c2 = uv().sub(0.5).mul(2), d = length(c2);
+  const lobes = mx_noise_float(vec3(c2.mul(1.8), uTime.mul(0.25).add(seed.mul(30)))).mul(0.32);
+  const core = mx_noise_float(vec3(c2.mul(4.5), uTime.mul(0.4).sub(seed.mul(17)))).mul(0.12);
+  mat.colorNode = R(U, 'uColor', 'color').mul(core.add(0.95));
+  mat.opacityNode = float(1).sub(smoothstep(0.3, 1, d.add(lobes))).mul(vA).mul(1.15);
   const sp = sprite(mat, g.instanceCount);
   sp.renderOrder = 3;
   return sp;
@@ -156,4 +159,54 @@ export function portFx(scene) {
   });
   for (const [old, sp] of swaps) { old.parent.add(sp); old.visible = false; old.userData.portedTo = sp; }
   return swaps.length;
+}
+
+// ---------- the Grinch's breath, fogging in the cold ----------
+// A little cloud every few seconds (quicker and bigger when he's running), puffed forward from
+// his snout, swelling and drifting with the wind as it fades.
+export function breathFx(scene) {
+  const N = 32, pos = new Float32Array(N * 3), info = new Float32Array(N * 2);   // info: age 0..1, size
+  const parts = Array.from({ length: N }, () => ({ life: 0, age: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 0 }));
+  const P = new THREE.InstancedBufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
+  const I = new THREE.InstancedBufferAttribute(info, 2).setUsage(THREE.DynamicDrawUsage);
+  const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false });
+  const a = instancedBufferAttribute(I);
+  mat.positionNode = instancedBufferAttribute(P);
+  mat.scaleNode = a.y.mul(a.x.mul(2.2).add(0.4));
+  const d = length(uv().sub(0.5)).mul(2);
+  mat.colorNode = vec3(0.93, 0.96, 1.0);
+  mat.opacityNode = float(1).sub(smoothstep(0.2, 1.0, d)).mul(smoothstep(0, 0.12, a.x)).mul(float(1).sub(smoothstep(0.35, 1.0, a.x))).mul(0.5);
+  const sp = sprite(mat, N); sp.renderOrder = 3;
+  scene.add(sp);
+  let next = 1, k = 0;
+  return {
+    update(dt, player, wind) {
+      const speed = Math.hypot(player.hv?.x ?? 0, player.hv?.y ?? 0), run = Math.min(1, speed / 6);
+      next -= dt;
+      if (next <= 0) {
+        next = 2.6 - 1.5 * run + Math.random() * 0.6;
+        const h = player.heading, fx = Math.cos(h), fy = Math.sin(h);
+        for (let j = 0; j < 5; j++) {
+          const p = parts[k]; k = (k + 1) % N;
+          // Game coords (x east, y north, z up) to three's (x, z up, -y).
+          p.x = player.pos.x + fx * 0.42; p.y = player.pos.z + 1.62; p.z = -(player.pos.y + fy * 0.42);
+          const sp2 = 0.5 + Math.random() * 0.4 + run;
+          p.vx = fx * sp2 + (Math.random() - 0.5) * 0.25; p.vy = 0.08 + Math.random() * 0.15; p.vz = -fy * sp2 + (Math.random() - 0.5) * 0.25;
+          p.age = 0; p.life = 1.4 + Math.random() * 0.8 + run * 0.4; p.s = 0.18 + Math.random() * 0.1 + run * 0.08;
+        }
+      }
+      const wx = wind?.vec?.x ?? 0, wz = wind?.vec?.z ?? 0;
+      parts.forEach((p, i) => {
+        if (p.age < 1) {
+          p.age = Math.min(1, p.age + dt / p.life);
+          const drag = Math.exp(-dt * 2.5);
+          p.vx = p.vx * drag + wx * 0.08 * dt; p.vz = p.vz * drag + wz * 0.08 * dt; p.vy = p.vy * drag + 0.05 * dt;
+          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+        }
+        pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z;
+        info[i * 2] = p.age; info[i * 2 + 1] = p.age < 1 ? p.s : 0;
+      });
+      P.needsUpdate = true; I.needsUpdate = true;
+    },
+  };
 }
