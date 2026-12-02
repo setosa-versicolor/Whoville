@@ -386,6 +386,11 @@ resize();
 const timer = new THREE.Clock();
 let t = 0;
 function frame() {
+  // One bad frame shouldn't stop the game: report it on screen and keep going.
+  try { frameBody(); } catch (e) { window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | ')); }
+  requestAnimationFrame(frame);
+}
+function frameBody() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
@@ -446,7 +451,6 @@ function frame() {
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
   post.render(dt);
-  requestAnimationFrame(frame);
 }
 $('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
