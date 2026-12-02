@@ -132,6 +132,14 @@ export class Heist {
 
   canTravel() { return this.player.load === 0; }
 
+  // A fresh start (game mode levels): no sacks lying about or in flight, the sled empty.
+  reset() {
+    for (const s of this.sacks) this.scene.remove(s.mesh);
+    for (const f of this.flying) this.scene.remove(f.mesh);
+    this.sacks = []; this.flying = []; this.safe = 0; this.pilfered = 0;
+    this.heap.count = 0; this.heap.instanceMatrix.needsUpdate = true;
+  }
+
   update(dt) {
     const P = this.player, pp = V(P.pos.x, P.pos.y, P.pos.z);
     this.time = (this.time ?? 0) + dt;

@@ -320,6 +320,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
       }
     },
     markStolen(i) { lights.setColorAt(i, new THREE.Color('#62d84e')); lights.instanceColor.needsUpdate = true; },
+    markFresh(i) { lights.setColorAt(i, new THREE.Color('#ffcf6b')); lights.instanceColor.needsUpdate = true; },
   };
 }
 

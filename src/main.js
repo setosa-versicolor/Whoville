@@ -14,6 +14,7 @@ import { Heist } from './heist.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
 import { makePost } from './post.js';
 import { BUILD } from './buildmat.js';
+import { Game, LEVELS, bestLevel } from './game.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -22,6 +23,8 @@ const touch = isTouchDevice();
 const lite = params.has('lite') || (touch && !params.has('full'));
 
 // Same version tag as this module (set by tools/stamp.mjs), so the data is never stale either.
+const loadStep = (t, f) => window.__load?.(t, f) ?? Promise.resolve();
+await loadStep('Unrolling the town plan…', 0.05);
 const town = await (await fetch(`layout/town.json${new URL(import.meta.url).search}`)).json();
 const L = buildLayout(town);
 
@@ -73,9 +76,11 @@ applyMode();
 
 // ---------- world ----------
 BUILD.bakeDrifts = GPU;   // WebGPU: drifts and banks become part of the deformable snow
+await loadStep('Carving the hill and paving the streets…', 0.18);
 const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
+await loadStep('Building 223 houses…', 0.35);
 houses = await buildHouses(L, { lite, renderer, impostors: GPU ? 'gpu' : true });
 scene.add(world, houses.group);
 
@@ -226,6 +231,8 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
+let paused = true, playMode = null;   // (menus up: the Grinch waits)
+let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
 let stolen = 0;
 const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
@@ -255,17 +262,16 @@ const actions = {
     $('count').textContent = `${stolen} / ${L.houses.length}`;
     if (near === L.cindyLou) toast("Cindy Lou's house!");
   },
-  night: () => { mode = mode === 'day' ? 'night' : 'day'; applyMode(); toast(mode === 'night' ? 'Night' : 'Day'); },
-  gale: () => { wind.startGale(); toast('A gale is coming…'); },
+  night: () => { if (playMode !== 'free') return; mode = mode === 'day' ? 'night' : 'day'; applyMode(); toast(mode === 'night' ? 'Night' : 'Day'); syncTopbar(); },
   map: () => minimap.classList.toggle('big'),
-  travel: () => { spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
+  travel: () => { if (playMode !== 'free') return; spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
 };
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyG') actions.gale();
+  if (paused) return;
   if (e.code === 'KeyN') actions.night();
-  if (e.code === 'KeyM') actions.map();
-  if (e.code === 'KeyH') $('help').style.display = $('help').style.display === 'none' ? '' : 'none';
-  if (SPOTS[e.code]) { spotIndex = +e.code.slice(-1) - 1; travel(e.code); }
+  if (e.code === 'KeyM') toggleMap();
+  if (e.code === 'Slash') openIntro();
+  if (SPOTS[e.code] && playMode === 'free') { spotIndex = +e.code.slice(-1) - 1; travel(e.code); }
   if (e.code === 'KeyE') actions.pilfer();
 });
 // Backup: if detection missed a touch screen, switch the touch controls on at the first touch.
@@ -278,7 +284,7 @@ let near = null;
 function nearestHouse() {
   let best = null, bd = 7;
   for (const h of L.houses) {
-    if (h.stolen || Math.abs(h.z - player.pos.z) > 3) continue;
+    if (h.stolen || Math.abs(h.z - player.pos.z) > 3 || (game && !game.canPilfer(h))) continue;
     const d = Math.hypot(h.door.x - player.pos.x, h.door.y - player.pos.y);
     if (d < bd) { bd = d; best = h; }
   }
@@ -308,6 +314,7 @@ function whereAmI() {
 
 const minimapBase = { key: null, canvas: null };
 function drawMinimap() {
+  if (!minimap.classList.contains('on')) return;   // hidden (tap the map button)
   const w = minimap.clientWidth, h = minimap.clientHeight, dpr = Math.min(devicePixelRatio, 2);
   if (minimap.width !== w * dpr) { minimap.width = w * dpr; minimap.height = h * dpr; }
   const c = mctx;
@@ -376,8 +383,9 @@ function drawMinimap() {
   c.fillStyle = '#fff'; c.font = '11px system-ui'; c.fillText('N ↑', 8, 16);
 }
 
+await loadStep('Painting walls, glazing windows, stringing lights…', 0.62);
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
-if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); await loadStep('Letting it snow…', 0.85); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
@@ -403,7 +411,13 @@ function frameBody() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
-  player.update(dt);
+  if (!paused) player.update(dt);
+  else player.updateCamera?.(dt);
+  if (game?.level && !paused) {
+    const r = game.update(dt, t);
+    updateHud();
+    if (r) showResult(r);
+  }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   houses.updateLOD(camera, t);
   updateLampLights(t);
@@ -480,7 +494,6 @@ function frameBody() {
   drawMinimap();
   post.render(dt);
 }
-$('loading').remove();
 $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
@@ -512,5 +525,81 @@ player.rig.onClumpFall = (p) => {
   puffs.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6, 3, 0.18 + Math.random() * 0.1, 0.95, 9.8, 0.2, 0);
   puffs.burst(p.x, p.z, p.y, 6, 0.25);
 };
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist };
+// ---------- menus, game mode, the top bar ----------
+game = new Game({ L, scene, player, heist, houses, onReset: () => {
+  for (const [i, h] of L.houses.entries()) if (h.stolen) { h.stolen = false; houses.markFresh(i); }
+  stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;
+  heist.reset(); player.clearSacks();
+  if (mode !== 'night') { mode = 'night'; applyMode(); }
+} });
+const overlays = ['menu', 'levels', 'intro', 'result'];
+const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
+const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function syncTopbar() {
+  document.body.classList.toggle('free', playMode === 'free');
+  document.body.classList.toggle('game', playMode === 'game');
+  $('tbNight').textContent = mode === 'night' ? '☀︎' : '☾';
+  $('tbMap').classList.toggle('on', minimap.classList.contains('on'));
+  $('tbInfo').classList.toggle('on', $('status').classList.contains('on'));
+}
+function toggleMap() { minimap.classList.toggle('on'); minimap.classList.remove('big'); syncTopbar(); }
+function updateHud() {
+  const lv = game.level; if (!lv) return;
+  $('hudTime').textContent = fmt(game.timeLeft);
+  $('hudTime').classList.toggle('low', game.timeLeft < 20);
+  $('hudName').textContent = `Level ${lv.id} · ${lv.name}`;
+  $('hudGoals').innerHTML = game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('');
+}
+function openMenu() { show('menu'); }
+function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
+function startFree() { game.stop(); playMode = 'free'; syncTopbar(); show(null); }
+function openLevels() {
+  const best = bestLevel();
+  $('levelList').innerHTML = LEVELS.map((lv) => {
+    const open = !lv.soon && lv.id <= best + 1;
+    const tag = lv.soon ? 'coming soon' : lv.id <= best ? '★ beaten' : open ? fmt(lv.time) : 'locked';
+    return `<button class="big ${open ? '' : 'locked'}" data-level="${lv.id}" ${open ? '' : 'disabled'}><span class="tag">${tag}</span><b>${lv.id}. ${lv.name ?? ''}</b><span>${lv.blurb}</span></button>`;
+  }).join('');
+  for (const b of $('levelList').querySelectorAll('[data-level]')) tap(b, () => startLevel(+b.dataset.level));
+  show('levels');
+}
+function startLevel(id) {
+  const lv = LEVELS.find((l) => l.id === id); if (!lv || lv.soon) return;
+  playMode = 'game'; minimap.classList.remove('on'); syncTopbar();
+  game.start(lv); updateHud(); show(null);
+  toast(lv.blurb);
+}
+function showResult(r) {
+  const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
+  $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : 'Out of time!';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way: Whos on patrol, and snowballs.'}` : 'The Whos are stirring. Try again?';
+  $('resNext').style.display = r === 'won' && next ? '' : 'none';
+  show('result');
+}
+// Buttons act on press, for touch and mouse alike.
+function tap(el, fn) { el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); }
+tap($('pickFree'), startFree);
+tap($('pickGame'), openLevels);
+tap($('levelsBack'), openMenu);
+tap($('introOk'), () => { try { localStorage.setItem('whoville.intro', '1'); } catch { /* private mode */ } playMode ? show(null) : openMenu(); });
+tap($('resRetry'), () => startLevel(game.level.id));
+tap($('resNext'), () => startLevel(game.level.id + 1));
+tap($('resMenu'), () => { game.stop(); playMode = null; syncTopbar(); openLevels(); });
+tap($('tbHelp'), openIntro);
+tap($('tbInfo'), () => { $('status').classList.toggle('on'); syncTopbar(); });
+tap($('tbMap'), toggleMap);
+tap($('tbTravel'), () => actions.travel());
+tap($('tbNight'), () => actions.night());
+tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
+// Loaded: fade the loading screen, then the intro (first visit) or the menu.
+// (?play=free or ?level=N skips straight in, for testing and links.)
+await loadStep('Ready!', 1);
+$('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
+let seenIntro = false; try { seenIntro = !!localStorage.getItem('whoville.intro'); } catch { /* private mode */ }
+if (params.get('play') === 'free') startFree();
+else if (params.has('level')) startLevel(+params.get('level'));
+else if (!seenIntro) openIntro();
+else openMenu();
+syncTopbar();
+window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel };
 requestAnimationFrame(frame);
