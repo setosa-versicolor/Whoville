@@ -80,12 +80,19 @@ export const WALL_VARIANTS = {
       boarded: { label: 'Boarded', note: 'vertical boards held by a Z-brace' },
     },
   },
+  garland: {
+    label: 'Garlands and wreaths',
+    variants: {
+      fir: { label: 'Fresh fir', note: 'layers of criss-crossed needles, dark between, light at the tips' },
+      frosted: { label: 'Frosted fir', note: 'the same boughs with frost and snow caught on the tips' },
+    },
+  },
 };
 
 // What the town uses.
 export const WALL_PICKS = {
   timber: 'storybook', stucco: 'chipped', brick: 'oldred', stone: 'fieldstone', clapboard: 'worn', wood: 'honey', shingles: 'plain',
-  trim: 'painted', door: 'planked', shutter: 'louvred',
+  trim: 'painted', door: 'planked', shutter: 'louvred', garland: 'frosted',
 };
 
 // Picks with any URL overrides (?walls=surface:variant,...) applied.

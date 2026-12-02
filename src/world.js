@@ -412,7 +412,7 @@ function mainStreetDressing(L, colliders) {
       LAMP_POOLS.push([qx, qy, undefined, 5.2]);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 12, 8), new THREE.MeshBasicMaterial({ color: '#ffc77a' }));
       lamp.position.copy(V(qx, qy, 5.2)); g.add(lamp);
-      const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 6, 14), new THREE.MeshStandardMaterial({ color: '#2f7d46' }));
+      const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.15, 8, 20), new THREE.MeshStandardMaterial({ color: '#2f7d46', userData: { garland: true } }));
       wreath.position.copy(V(qx, qy, 3.8)); wreath.rotation.y = Math.atan2(ny, nx); g.add(wreath);
       colliders.push({ x: qx, y: qy, r: 0.4, zMin: -1, zMax: 6 });
       ends.push([qx, qy]);
@@ -422,7 +422,7 @@ function mainStreetDressing(L, colliders) {
     const pts = [];
     for (let k = 0; k <= 16; k++) { const s = k / 16; pts.push(V(ends[0][0] + (ends[1][0] - ends[0][0]) * s, ends[0][1] + (ends[1][1] - ends[0][1]) * s, 4.9 - 1.0 * Math.sin(Math.PI * s))); }
     const curve = new THREE.CatmullRomCurve3(pts);
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.22, 6), new THREE.MeshStandardMaterial({ color: '#2f7d46' })));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.22, 8), new THREE.MeshStandardMaterial({ color: '#2f7d46', userData: { garland: true } })));
     for (let k = 1; k < 8; k++) bulbs.push({ p: curve.getPoint(k / 8), c: bulbColors[k % bulbColors.length] });
     const bow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshStandardMaterial({ color: '#d62828' }));
     bow.position.copy(curve.getPoint(0.5)); g.add(bow);

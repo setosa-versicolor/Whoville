@@ -184,7 +184,7 @@ export function roof(out, r, bd, { style, alongZ = false, over = 0.5, lights = t
     else for (let i = 0; i <= 12; i++) { const t = -1 + i / 6; front.push(new THREE.Vector3(0, -0.15 - 0.25 * (1 - Math.abs(Math.sin(t * Math.PI * 3))) - sag * (1 - t * t * 0.85), t * along * 0.92)); }
     const fx = alongZ ? across + 0.15 : along + over * 0.55;
     const tr = (g) => g.translate(tx + fx, Hy, tz);
-    out.body.push(tr(sweep(front, 0.08, '#2f6b33', { radial: 4, tubular: 30 })));
+    out.body.push(tr(setSurf(sweep(front, 0.08, '#2f6b33', { radial: 4, tubular: 30 }), SURF.garland)));
     for (let k = 1; k < front.length - 1; k++) {
       const b2 = new THREE.SphereGeometry(0.07, 5, 4); b2.translate(front[k].x, front[k].y - 0.1, front[k].z);
       out.glow.push(clean(tr(tint(b2, BULBS[(k + Math.floor(r() * 6)) % 6]))));
@@ -261,7 +261,7 @@ function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, 
 }
 
 export function wreath(out, x, y, z, face = 0, R = 0.3) {
-  out.body.push(onWall(clean(tint(new THREE.TorusGeometry(R, R * 0.32, 5, 14), '#2f6b33')), x, y, z, face, 0.12));
+  out.body.push(onWall(setSurf(clean(tint(new THREE.TorusGeometry(R, R * 0.32, 8, 20), '#2f6b33')), SURF.garland), x, y, z, face, 0.12));
   const bow = new THREE.SphereGeometry(R * 0.28, 6, 5); bow.translate(0, -R, 0);
   out.body.push(onWall(clean(tint(bow, '#d62828')), x, y, z, face, 0.16));
   for (let k = 0; k < 5; k++) {
@@ -293,7 +293,7 @@ export function door(out, r, { x, z, y = 0, kind, trim, color, wreathOn = true, 
   if (garland) {
     const pts = [];
     for (let i = 0; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector3(0.16, y + 2.15 - 0.28 * Math.sin(t * Math.PI), z - 0.95 + 1.9 * t)); }
-    out.body.push(sweep(pts.map((p) => p.clone().add(new THREE.Vector3(x, 0, 0))), 0.09, '#2f6b33', { radial: 5, tubular: 14 }));
+    out.body.push(setSurf(sweep(pts.map((p) => p.clone().add(new THREE.Vector3(x, 0, 0))), 0.09, '#2f6b33', { radial: 5, tubular: 14 }), SURF.garland));
     for (let i = 1; i < 10; i += 2) { const b = new THREE.OctahedronGeometry(0.06); b.translate(x + 0.24, pts[i].y - 0.06, pts[i].z); out.glow.push(clean(tint(b, garland[i % garland.length]))); }
   }
 }

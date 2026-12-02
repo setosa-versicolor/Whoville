@@ -338,6 +338,32 @@ function shutter(q, c, v, X) {
   return { col, h: slat, r: float(0.5) };
 }
 
+// Fir boughs: three layers of needles crossing every which way, dark in the gaps between,
+// lighter toward each needle's tip; frosted ones catch snow on the topmost tips.
+function garland(q, c, v, X) {
+  const col = c.mul(0.16).toVar(), h = float(-0.012).toVar();
+  [[12, 0.0, 0.0], [18, 0.37, 0.006], [24, 0.71, 0.012]].forEach(([k, off, lift], li) => {
+    const P = [Math.round(X.T[0] * k), Math.round(X.T[1] * k)];
+    const p = q.mul(vec2(P[0] / X.T[0], P[1] / X.T[1])).add(off), cell = floor(p), f = fract(p).sub(0.5);
+    for (const [ox, oy] of [[0, 0], [0.5, 0.25]]) {
+      const cc = cell.add(vec2(ox * 7, oy * 13)), a = X.h(cc, P, 3 + li).mul(TAU), dir = vec2(sin(a), sin(a.add(1.5708)));
+      const fo = f.add(vec2(ox, oy)).sub(floor(f.add(vec2(ox, oy)).add(0.5)));
+      const t = clamp(dot(fo, dir), -0.46, 0.46), dseg = length(fo.sub(dir.mul(t)));
+      const needle = float(1).sub(smoothstep(0.05, 0.1, dseg));
+      const nh = float(lift).add(t.add(0.46).mul(0.006)).add(float(1).sub(dseg.div(0.1)).mul(0.002));
+      const tip = smoothstep(0.1, 0.46, t);
+      const nc = c.mul(mix(0.55, 1.15, tip)).mul(X.h(cc, P, 9 + li).mul(0.3).add(0.8));
+      const on = needle.mul(step(h, nh));
+      col.assign(mix(col, nc, on)); h.assign(mix(h, nh, on));
+      if (v === 'frosted' && li === 2) {
+        const frost = on.mul(tip).mul(step(0.55, X.h(cc, P, 17)));
+        col.assign(mix(col, vec3(0.9, 0.93, 0.98), frost));
+      }
+    }
+  });
+  return { col, h, r: float(0.75) };
+}
+
 // Tile size (m), relief range (m) and drawing function of each surface.
 const SURFACES = {
   timber: { fn: timber, tile: (v) => [v === 'close' ? 3.1 : 3.0, 2.6], lo: -0.06, hi: 0.06 },
@@ -352,6 +378,7 @@ const SURFACES = {
   plain: { fn: plain, tile: () => [3, 3], lo: 0, hi: 0.004 },
   trim: { fn: trim, tile: () => [1.2, 1.2], lo: -0.004, hi: 0.004 },
   door: { fn: door, tile: () => [1.2, 2.0], lo: -0.008, hi: 0.022 },
+  garland: { fn: garland, tile: () => [0.6, 0.6], lo: -0.012, hi: 0.022 },
   shutter: { fn: shutter, tile: (v) => (v === 'boarded' ? [0.6, 1.4] : [0.6, 0.6]), lo: 0, hi: 0.016 },
 };
 const variantsOf = (fam) => Object.keys(WALL_VARIANTS[fam]?.variants ?? { std: 1 });
@@ -451,9 +478,9 @@ export const allPairs = () => Object.keys(SURFACES).flatMap((fam) => variantsOf(
 const WEATHER = {
   storybook: 0.8, close: 0.5, cross: 1, chipped: 0.8, rough: 0.5, cracked: 1, oldred: 0.8, clinker: 0.6, whitewash: 0.9,
   fieldstone: 0.6, ashlar: 0.4, mossy: 1, worn: 0.7, fresh: 0.25, peeling: 1, honey: 0.5, aged: 0.9, plain: 0.4, std: 0.5,
-  painted: 0.3, weathered: 0.8, planked: 0.6, panelled: 0.4, louvred: 0.4, boarded: 0.6,
+  fir: 0, frosted: 0, painted: 0.3, weathered: 0.8, planked: 0.6, panelled: 0.4, louvred: 0.4, boarded: 0.6,
 };
-const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs', 'trim', 'door', 'shutter'];
+const SURF_ORDER = ['timber', 'stucco', 'brick', 'stone', 'clapboard', 'wood', 'shingles', 'batten', 'logs', 'trim', 'door', 'shutter', 'garland'];
 const famOf = (id) => SURF_ORDER.find((k) => SURF[k] === id) ?? 'plain';
 
 // baked: from bakeWalls. force: { surf, band } draws one surface everywhere (the board's panels).
@@ -464,7 +491,7 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
   const p = positionGeometry, ng = normalize(normalGeometry);
   const band = force ? float(force.band ? 1 : 0).greaterThan(0.5) : attribute('aBand', 'float').greaterThan(0.5);
   const sId = force ? float(force.surf) : band.select(float(SURF.stone), floor(attribute('aSurf', 'float').add(0.5)));
-  const paint = band.select(vec3(0.42, 0.4, 0.37), vertexColor().rgb);
+  const paint = force?.paint ? vec3(force.paint.r, force.paint.g, force.paint.b) : band.select(vec3(0.42, 0.4, 0.37), vertexColor().rgb);
   const arc = force ? float(-1) : attribute('aAlong', 'float');
   const A = baked;
   const pickOf = (fam) => picks[fam] ?? variantsOf(fam)[0];
