@@ -232,7 +232,7 @@ export function buildWorld(L, { lite = false } = {}) {
   world.add(whoFoods(L, colliders));
   world.add(mainStreetDressing(L, colliders));
   world.add(whimsyDressing(L, colliders));
-  world.add(caveMouth(L));
+  const lairGroup = caveMouth(L, colliders, animated); world.add(lairGroup); L.lairGroup = lairGroup;
   world.add(townProps(L, colliders, animated));
   {
     const lamp = curlyLamp(), sb = [], sg = [], sz = L.summit.z;
@@ -1212,13 +1212,156 @@ function stoops(L) {
   return g;
 }
 
-function caveMouth(L) {
-  const [x, y, z] = L.cave.pos;
-  const g = new THREE.Group();
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(30, 0), new THREE.MeshStandardMaterial({ color: '#8b93a6', flatShading: true }));
-  rock.position.copy(V(x, y + 25, z + 5)); rock.scale.set(1.4, 1.2, 1); g.add(rock);
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(9, 20, 0, Math.PI), new THREE.MeshBasicMaterial({ color: '#141821' }));
-  mouth.position.copy(V(x, y - 4, z - 2)); g.add(mouth);
+// The Grinch's lair, at the very top of Mount Crumpit (an Easter egg for whoever climbs that far):
+// a hollow of lumpy, snow-capped rock with a crooked doorway facing down the trail, and inside,
+// by the light of one warm lantern, his grumpy little home. Built in a local frame: origin on the
+// floor at the lair's centre, +z toward the doorway (south), then placed in the world.
+function caveMouth(L, colliders = [], animated = []) {
+  const A = L.lair, g = new THREE.Group();
+  g.position.copy(V(A.x, A.y, A.z));
+  const r = rng('grinch-lair');
+  const hash = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); };
+  const lumpy = (x, y, z) => { let n = 0, f = 1, a = 0.5; for (let o = 0; o < 3; o++) { const X = x * f, Y = y * f, Z = z * f; n += a * (hash(Math.floor(X), Math.floor(Y), Math.floor(Z)) - 0.5); f *= 2.1; a *= 0.5; } return n; };
+  const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
+  const canvasMat = (w, h, draw, o = {}) => new THREE.MeshStandardMaterial({ map: canvasTexture(w, h, draw), roughness: 0.9, ...o });
+
+  // ---- the rock: a lumpy dome, the doorway cut out of its front, snow on its top ----
+  {
+    const dome = new THREE.SphereGeometry(1, 56, 22, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed();
+    const P = dome.attributes.position, keep = [];
+    const RX = (A.r + A.R) / 2, RY = A.hc + 0.55;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + lumpy(x * 3, y * 3, z * 3) * 0.22 * Math.min(1, y * 4 + 0.15);
+      P.setXYZ(i, x * RX * k, y * RY * k, z * RX * k);
+    }
+    for (let t = 0; t < P.count; t += 3) {
+      const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
+      if (cz > 2 && (cx / A.door) ** 2 + (cy / A.doorH) ** 2 < 1) continue;   // the doorway
+      keep.push(t);
+    }
+    const pos = new Float32Array(keep.length * 9);
+    keep.forEach((t, i) => { for (let v = 0; v < 3; v++) pos.set([P.getX(t + v), P.getY(t + v), P.getZ(t + v)], (i * 3 + v) * 3); });
+    const rock = new THREE.BufferGeometry(); rock.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rock.computeVertexNormals();
+    const N = rock.attributes.normal, col = new Float32Array(pos.length), c = new THREE.Color();
+    for (let i = 0; i < pos.length / 3; i++) {
+      const y = pos[i * 3 + 1], up = N.getY(i), snow = up > 0.45 && y > 1.6 + hash(i, 1, 2) * 1.2;
+      c.set(snow ? '#f4f8ff' : hash(Math.floor(pos[i * 3] * 2), Math.floor(y * 2), Math.floor(pos[i * 3 + 2] * 2)) < 0.5 ? '#6f7686' : '#5f6574');
+      col.set([c.r, c.g, c.b], i * 3);
+    }
+    rock.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.Mesh(rock, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide }));
+    m.castShadow = true; m.receiveShadow = true; g.add(m);
+    // Rough boulders round the foot, and an arch of rock framing the doorway.
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + r() * 0.2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.42) continue;
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 + r() * 0.7, 0), mat('#656b7a', { flatShading: true }));
+      b.position.set(Math.cos(a) * (A.R + 0.2), 0.25, Math.sin(a) * (A.R + 0.2)); b.rotation.set(r() * 3, r() * 3, r() * 3); b.castShadow = true; g.add(b);
+    }
+    const arch = [];
+    for (let k = 0; k <= 16; k++) { const t = (k / 16) * Math.PI; arch.push(new THREE.Vector3(Math.cos(t) * A.door, Math.sin(t) * A.doorH, A.r + 0.6 + 0.25 * Math.sin(t))); }
+    g.add(new THREE.Mesh(sweep(arch, 0.42, '#5a6070', { radial: 7, tubular: 24 }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })));
+    // Icicles along the doorway's top.
+    for (let k = 0; k < 9; k++) { const t = 0.25 + (k / 8) * 0.5, len = 0.25 + r() * 0.5, ic = new THREE.Mesh(new THREE.ConeGeometry(0.06, len, 5), mat('#d6ecff', { roughness: 0.1 })); ic.rotation.x = Math.PI; ic.position.set(Math.cos(t * Math.PI) * A.door * 0.9, Math.sin(t * Math.PI) * A.doorH - 0.3 - len / 2, A.r + 0.9); g.add(ic); }
+  }
+  // Walls you can't walk through (a ring of colliders, open at the doorway).
+  for (let k = 0; k < 44; k++) {
+    const a = (k / 44) * Math.PI * 2, lx = Math.cos(a) * (A.r + 0.5), lz = Math.sin(a) * (A.r + 0.5);
+    if (lz > 0 && Math.abs(lx) < A.door) continue;
+    colliders.push({ x: A.x + lx, y: A.y - lz, r: 0.75, zMin: A.z - 1, zMax: A.z + A.hc + 1 });
+  }
+
+  // ---- outside: a warning sign and a doormat ----
+  const sign = new THREE.Group(); sign.position.set(A.door + 1.4, 0, A.r + 2.2); sign.rotation.set(0, -0.35, 0.08); g.add(sign);
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 0.12), mat('#5b3d27')); post.position.y = 0.75; sign.add(post);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 0.06), [mat('#7a5230'), mat('#7a5230'), mat('#7a5230'), mat('#7a5230'), canvasMat(256, 108, (c, w, h) => {
+    c.fillStyle = '#8a5d36'; c.fillRect(0, 0, w, h); c.fillStyle = '#2b160c'; c.font = 'bold 44px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.save(); c.translate(w / 2, h / 2); c.rotate(-0.04); c.fillText('KEEP OUT!', 0, -6); c.font = 'italic 20px Georgia, serif'; c.fillText('(this means YOU)', 0, 30); c.restore();
+  }), mat('#7a5230')]);
+  board.position.y = 1.25; sign.add(board);
+  const doormat = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), canvasMat(256, 144, (c, w, h) => {
+    c.fillStyle = '#6b5532'; c.fillRect(0, 0, w, h); c.strokeStyle = '#4a3a20'; c.lineWidth = 8; c.strokeRect(6, 6, w - 12, h - 12);
+    c.fillStyle = '#2a1c0c'; c.font = 'bold 46px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('GO AWAY', w / 2, h / 2 + 3);
+  }));
+  doormat.rotation.x = -Math.PI / 2; doormat.position.set(0, 0.07, A.r + 1.1); g.add(doormat);
+
+  // ---- inside ----
+  // A plank floor and a round, braided rag rug.
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(A.r + 0.4, 40), canvasMat(512, 512, (c, w) => {
+    for (let k = 0; k < 16; k++) { c.fillStyle = k % 2 ? '#6b4a2e' : '#5e4128'; c.fillRect(0, (k * w) / 16, w, w / 16); c.fillStyle = 'rgba(30,15,5,0.5)'; c.fillRect(0, ((k + 1) * w) / 16 - 2, w, 2); }
+  }));
+  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.06; floor.receiveShadow = true; g.add(floor);
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(2.1, 40), canvasMat(256, 256, (c, w) => {
+    const cols = ['#7a2d2a', '#d8b04a', '#4a2e6b', '#2f6b33'];
+    for (let k = 12; k > 0; k--) { c.fillStyle = cols[k % 4]; c.beginPath(); c.arc(w / 2, w / 2, (k / 12) * (w / 2), 0, Math.PI * 2); c.fill(); }
+  }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(0.3, 0.08, 0.6); g.add(rug);
+  // His lumpy armchair, patched, facing the doorway (the view down to Whoville).
+  const chair = new THREE.Group(); chair.position.set(-1.6, 0, -2.4); chair.rotation.y = 0.5; g.add(chair);
+  const plum = mat('#5a2a5e', { roughness: 0.95 }), mustard = mat('#c9952e', { roughness: 0.95 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.1), plum); seat.position.y = 0.45; chair.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.35), plum); back.position.set(0, 1.1, -0.55); back.rotation.x = -0.12; chair.add(back);
+  for (const sx of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.8, 4, 8), plum); arm.rotation.x = Math.PI / 2; arm.position.set(sx * 0.68, 0.85, -0.05); chair.add(arm); }
+  const patch = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.02), mustard); patch.position.set(0.25, 1.25, -0.36); patch.rotation.set(-0.12, 0, 0.3); chair.add(patch);
+  const spring = []; for (let k = 0; k <= 20; k++) { const t = k / 20; spring.push(new THREE.Vector3(-0.35 + Math.cos(t * 30) * 0.06, 0.72 + t * 0.22, 0.1 + Math.sin(t * 30) * 0.06)); }
+  chair.add(new THREE.Mesh(sweep(spring, 0.012, '#c0c0c8', { radial: 4, tubular: 40 }), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.3 })));   // a spring poking out
+  // A rickety table with a mug of something murky and a pair of binoculars (for spying on Whos).
+  const table = new THREE.Group(); table.position.set(0.9, 0, -2.0); g.add(table);
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.07, 14), mat('#7a5230')); top.position.y = 0.8; top.rotation.z = 0.04; table.add(top);
+  for (let k = 0; k < 3; k++) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.8, 5), mat('#5b3d27')); const a = (k / 3) * Math.PI * 2; leg.position.set(Math.cos(a) * 0.4, 0.4, Math.sin(a) * 0.4); leg.rotation.z = (k === 1 ? 0.12 : -0.05); table.add(leg); }
+  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.18, 10), mat('#3f8f3a')); mug.position.set(-0.2, 0.93, 0.1); table.add(mug);
+  const goo = new THREE.Mesh(new THREE.CircleGeometry(0.08, 10), mat('#6b7a1a', { roughness: 0.2 })); goo.rotation.x = -Math.PI / 2; goo.position.set(-0.2, 1.015, 0.1); table.add(goo);
+  for (const sx of [-1, 1]) { const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.22, 10), mat('#222', { metalness: 0.5, roughness: 0.4 })); lens.rotation.z = Math.PI / 2; lens.position.set(0.2, 0.9, 0.1 + sx * 0.08); lens.rotation.y = 0.4; table.add(lens); }
+  // The lantern: hung from the ceiling on a chain, the one warm light up here.
+  const lan = new THREE.Group(); lan.position.set(0, A.hc - 1.6, -0.4); g.add(lan);
+  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 4), mat('#2a2826')); chain.position.y = 0.85; lan.add(chain);
+  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.36, 8), new THREE.MeshBasicMaterial({ color: '#ffcf7a' })); lan.add(glass);
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.22, 8), mat('#2a2826')); cap.position.y = 0.29; lan.add(cap);
+  const light = new THREE.PointLight('#ffb25e', 0, 13, 1.4); light.position.copy(lan.position).add(new THREE.Vector3(0, -0.1, 0)); g.add(light);
+  g.userData.lairLight = light;
+  animated.push((t) => { lan.rotation.z = Math.sin(t * 0.9) * 0.04; light.intensity = g.userData.lairOn * (14 + Math.sin(t * 11) * Math.sin(t * 4.3) * 1.2); });
+  g.userData.lairOn = 0;
+  // A wall calendar, every December day crossed off up to the 24th.
+  const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), canvasMat(256, 320, (c, w, h) => {
+    c.fillStyle = '#f4ecd8'; c.fillRect(0, 0, w, h); c.fillStyle = '#7a2d2a'; c.fillRect(0, 0, w, 62);
+    c.fillStyle = '#fff3c4'; c.font = 'bold 34px Georgia, serif'; c.textAlign = 'center'; c.fillText('DECEMBER', w / 2, 44);
+    c.font = '16px system-ui, sans-serif';
+    for (let d = 1; d <= 31; d++) { const col = (d - 1) % 7, row = Math.floor((d - 1) / 7), x = 18 + col * 34, y = 92 + row * 48; c.fillStyle = '#333'; c.fillText(String(d), x + 10, y + 6);
+      if (d < 25) { c.strokeStyle = '#b8262a'; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y - 10); c.lineTo(x + 22, y + 14); c.moveTo(x + 22, y - 10); c.lineTo(x, y + 14); c.stroke(); }
+      if (d === 25) { c.strokeStyle = '#2f6b33'; c.lineWidth = 3; c.beginPath(); c.arc(x + 10, y + 1, 16, 0, Math.PI * 2); c.stroke(); c.fillStyle = '#2f6b33'; c.font = 'bold 13px system-ui'; c.fillText('UGH', x + 10, y + 30); c.font = '16px system-ui, sans-serif'; } }
+  }));
+  cal.position.set(-3.6, 2.0, -4.2); cal.lookAt(0, 2.0, 0); g.add(cal);
+  // A crooked BAH HUMBUG sampler over the chair.
+  const sampler = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), canvasMat(320, 160, (c, w, h) => {
+    c.fillStyle = '#efe4cc'; c.fillRect(0, 0, w, h); c.strokeStyle = '#2f6b33'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, h - 12);
+    c.fillStyle = '#7a2d2a'; c.font = 'bold 46px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('BAH', w / 2, h / 2 - 22); c.fillText('HUMBUG', w / 2, h / 2 + 26);
+  }));
+  sampler.position.set(2.0, 1.7, -4.6); sampler.lookAt(0, 1.7, 0); sampler.rotateZ(0.12); g.add(sampler);
+  // A heap of tangled, stolen string lights, still glowing.
+  const tangle = [];
+  { let p = new THREE.Vector3(2.6, 0.3, -3.0); for (let k = 0; k < 90; k++) { p = p.clone().add(new THREE.Vector3((r() - 0.5) * 0.35, (r() - 0.45) * 0.18, (r() - 0.5) * 0.35)); p.y = Math.max(0.12, Math.min(0.75, p.y)); p.x = 2.6 + Math.max(-0.7, Math.min(0.7, p.x - 2.6)); p.z = -3.0 + Math.max(-0.7, Math.min(0.7, p.z + 3.0)); tangle.push(p); } }
+  g.add(new THREE.Mesh(sweep(tangle, 0.02, '#2a4a2a', { radial: 4, tubular: 260 }), new THREE.MeshStandardMaterial({ vertexColors: true })));
+  const BUL = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585'], bulbs = [];
+  tangle.forEach((p, k) => { if (k % 4) return; const b = new THREE.OctahedronGeometry(0.06); b.translate(p.x, p.y, p.z); bulbs.push(clean(tint(b, BUL[k % 5]))); });
+  g.add(new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  // A clothesline of mismatched socks across the back.
+  const line = [new THREE.Vector3(-3.8, 3.0, -2.6), new THREE.Vector3(0, 2.75, -3.6), new THREE.Vector3(3.6, 3.0, -2.4)];
+  g.add(new THREE.Mesh(sweep(new THREE.CatmullRomCurve3(line).getPoints(20), 0.012, '#c9c0a8', { radial: 3, tubular: 20 }), new THREE.MeshStandardMaterial({ vertexColors: true })));
+  const SOCK = ['#c8423a', '#2f6b33', '#d8b04a', '#4a2e6b', '#3fa7a0'], curve = new THREE.CatmullRomCurve3(line);
+  for (let k = 1; k < 6; k++) {
+    const p = curve.getPoint(k / 6), sock = new THREE.Group(); sock.position.copy(p); sock.rotation.y = Math.atan2(-p.x, -p.z) + Math.PI; g.add(sock);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.05), mat(SOCK[k % 5])); leg.position.y = -0.22; sock.add(leg);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.05), mat(SOCK[(k + 2) % 5])); foot.position.set(0.06, -0.47, 0); sock.add(foot);
+    animated.push((t) => { sock.rotation.z = Math.sin(t * 1.3 + k) * 0.06; });
+  }
+  // His bed: a lumpy straw mattress with a patchwork quilt, in a nook.
+  const bed = new THREE.Group(); bed.position.set(3.4, 0, 0.6); bed.rotation.y = -1.2; g.add(bed);
+  const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.35, 1.1), mat('#b89a5a')); mattress.position.y = 0.2; bed.add(mattress);
+  const quilt = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.15), canvasMat(128, 96, (c, w, h) => { const cols = ['#7a2d2a', '#d8b04a', '#4a2e6b', '#2f6b33', '#3c6fa8']; for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) { c.fillStyle = cols[(x * 3 + y * 2) % 5]; c.fillRect(x * w / 6, y * h / 4, w / 6, h / 4); } }));
+  quilt.position.set(0.25, 0.42, 0); bed.add(quilt);
+  const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 6), mat('#e8e0cc')); pillow.scale.set(1, 0.45, 1.3); pillow.position.set(-0.7, 0.45, 0); bed.add(pillow);
+  // A pile of stolen presents, still wrapped, by the door.
+  const GIFT = ['#e2504f', '#3fa7a0', '#f2c14e', '#8a5a9e', '#3c6fa8'];
+  for (let k = 0; k < 7; k++) { const s2 = 0.3 + r() * 0.25, b = new THREE.Mesh(new THREE.BoxGeometry(s2, s2 * 0.8, s2), mat(GIFT[k % 5])); b.position.set(-3.2 + (k % 3) * 0.42 + r() * 0.1, s2 * 0.4 + Math.floor(k / 3) * 0.35, 1.8 + r() * 0.3); b.rotation.y = r(); g.add(b); }
   return g;
 }
 

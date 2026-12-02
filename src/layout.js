@@ -75,10 +75,23 @@ export function buildLayout(town) {
     return -0.7 * t * t * (3 - 2 * t);
   };
   // Land outside the hill: the Overlook mound, Mount Crumpit, and the river.
+  // The Grinch's lair at the top of Mount Crumpit: a hollow of rock on a level shelf cut into the
+  // summit, its doorway facing down the trail (south). Interior radius r, outer R, ceiling hc.
+  const lair = L.lair = { x: cave.pos[0], y: cave.pos[1] + 6, z: cave.pos[2] - 6, r: 6.0, R: 7.4, hc: 4.4, door: 1.45, doorH: 3.0 };
+  L.inLair = (x, y) => Math.hypot(x - lair.x, y - lair.y) < lair.r;
+  // Is (x, y, z) inside the rock shell (for the camera)? The doorway is open.
+  L.lairRock = (x, y, z) => {
+    const dx = x - lair.x, dy = y - lair.y, d = Math.hypot(dx, dy), zz = z - lair.z;
+    if (d > lair.R + 0.2 || zz < -0.5) return false;
+    const outer = (d / lair.R) ** 2 + (zz / (lair.hc + 1.1)) ** 2 < 1, inner = (d / (lair.r + 0.2)) ** 2 + (zz / lair.hc) ** 2 < 1;
+    if (!outer || inner) return false;
+    return !(dy < 0 && Math.abs(dx) < lair.door && zz < lair.doorH);    // the doorway
+  };
   L.landHeight = (x, y) => {
     let h = 0;
     h += overlook.pos[2] * bump(Math.hypot(x - overlook.pos[0], y - overlook.pos[1]) / 160);
     h += cave.pos[2] * Math.pow(Math.max(0, 1 - Math.hypot(x - cave.pos[0], y - cave.pos[1]) / 900), 1.6);
+    { const d = Math.hypot(x - lair.x, y - lair.y); if (d < 20) { const t = Math.max(0, Math.min(1, (d - 9) / 11)), u = t * t * (3 - 2 * t); h = lair.z * (1 - u) + h * u; } }   // the shelf
     const rd = L.riverDist(x, y);
     if (rd < riverSpec.half + 5) h = Math.min(h, L.bankZ(rd));
     return h;
@@ -685,6 +698,7 @@ export function buildLayout(town) {
   // How deep the snow lies (m): packed on streets, plazas and stairs, thin on decks and walls,
   // none on the ice, deep powder everywhere else.
   L.snowDepthAt = (x, y) => {
+    if (Math.hypot(x - lair.x, y - lair.y) < lair.R + 0.4) return 0;   // indoors (and under the lair's walls)
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
     const t = cellType(x, y);

@@ -101,6 +101,7 @@ export class Player {
 
   blocksCamera(x, y, z) {
     if (z < this.L.terrainHeight(x, y) + 0.5) return true;
+    if (this.L.lairRock?.(x, y, z)) return true;
     for (const c of this.colliders) if (z > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r) return true;
     for (const h of this.houses) {
       if (Math.abs(h.x - x) > 9 || Math.abs(h.y - y) > 9) continue;
@@ -400,6 +401,9 @@ export class Player {
     const baseDist = this.dist, basePitch = this.pitch;
     this.dist = baseDist * (1 - 0.22 * cs.sneak + 0.15 * cs.rest);
     this.pitch = basePitch - 0.12 * cs.sneak - 0.08 * cs.rest;
+    // In his lair: a close, low camera, so it stays under the rock ceiling.
+    cs.lair = (cs.lair ?? 0) + ((this.L.inLair?.(this.pos.x, this.pos.y) ? 1 : 0) - (cs.lair ?? 0)) * Math.min(1, dt * 3);
+    if (cs.lair > 0.01) { this.dist += (Math.min(this.dist, 3.6) - this.dist) * cs.lair; this.pitch += (Math.min(this.pitch, 0.18) - this.pitch) * cs.lair; }
     const target = V(this.pos.x + cs.lx, this.pos.y + cs.ly, this.pos.z + lookH);
     // Pull the camera in front of any building between it and the Grinch. On narrow
     // streets, try swinging up over the rooftops first, so it doesn't end up in his fur.

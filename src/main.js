@@ -231,7 +231,8 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
-let paused = true, playMode = null;   // (menus up: the Grinch waits)
+let paused = true, playMode = null;
+let lairInside = false, lairFound = false, lairSnow;   // (menus up: the Grinch waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
 let stolen = 0;
@@ -293,6 +294,7 @@ function nearestHouse() {
 
 function whereAmI() {
   const { x, y, z } = player.pos;
+  if (L.inLair?.(x, y)) return "The Grinch's lair";
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
   if (L.onBalcony(x, y)) return 'Summit balcony';
   if (L.onIce(x, y)) return player.sliding ? 'Frozen river · wheee!' : 'Frozen river';
@@ -412,6 +414,12 @@ function frameBody() {
   t += dt; clock += dt;
   wind.update(dt);
   if (!paused) player.update(dt);
+  // The lair: the lantern lights up as he nears it, no snow falls indoors, and the first visit gets a cheer.
+  if (L.lairGroup) {
+    const inside = L.inLair(player.pos.x, player.pos.y), near = Math.hypot(player.pos.x - L.lair.x, player.pos.y - L.lair.y) < 16;
+    L.lairGroup.userData.lairOn += ((near ? 1 : 0) - L.lairGroup.userData.lairOn) * Math.min(1, dt * 1.5);
+    if (inside !== lairInside) { lairInside = inside; if (inside) { lairSnow = wind.snowOverride; wind.snowOverride = 0; if (!lairFound) { lairFound = true; toast('You found the lair! Home, sweet humbug.'); } } else wind.snowOverride = lairSnow; }
+  }
   else player.updateCamera?.(dt);
   if (game?.level && !paused) {
     const r = game.update(dt, t);
