@@ -54,7 +54,7 @@ export function glassNodeMaterial(src) {
   m.colorNode = Fn(() => {
     // The pane's frame, from screen derivatives (before anything branches).
     const pv = positionView, N = normalize(normalView);
-    const dp1 = dFdx(pv), dp2 = dFdy(pv), du1 = dFdx(uvW), du2 = dFdy(uvW);
+    const dp1 = dFdx(pv).toVar(), dp2 = dFdy(pv).toVar(), du1 = dFdx(uvW).toVar(), du2 = dFdy(uvW).toVar();
     const dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
     const Tv = normalize(dp2perp.mul(du1.x).add(dp1perp.mul(du2.x)));
     const Bv = normalize(dp2perp.mul(du1.y).add(dp1perp.mul(du2.y)));

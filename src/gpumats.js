@@ -196,6 +196,7 @@ const wallPattern = Fn(([s, p, n, c, arc]) => {
 export function wallNodeMaterial(src) {
   const m = new THREE.MeshStandardNodeMaterial();
   copyBasics(m, src);
+  m.vertexColors = false;   // the paint is read below (left on, it would be applied twice)
   const band = attribute('aBand', 'float').greaterThan(0.5);
   const s = band.select(float(8), floor(attribute('aSurf', 'float').add(0.5)));
   const base = band.select(vec3(0.55, 0.55, 0.58), vertexColor().rgb);

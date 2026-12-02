@@ -371,13 +371,16 @@ export function wallNodeMaterial(src, { baked, picks = wallPicks(), force = null
     const q = vec2(along, p.y);
     // The surface frame, from screen derivatives (taken here, before any branching).
     const pv = positionView, N = normalize(normalView);
-    const dq1 = dFdx(q), dq2 = dFdy(q), dp1 = dFdx(pv), dp2 = dFdy(pv);
+    // .toVar() makes each be computed right here: left to itself the node system writes code
+    // where a value is first used, which would put the derivatives inside the per-surface
+    // branches below, and WebGPU refuses derivatives there (WebGL lets it pass).
+    const dq1 = dFdx(q).toVar(), dq2 = dFdy(q).toVar(), dp1 = dFdx(pv).toVar(), dp2 = dFdy(pv).toVar();
     const dp2perp = cross(dp2, N), dp1perp = cross(N, dp1);
-    const Tv = normalize(dp2perp.mul(dq1.x).add(dp1perp.mul(dq2.x)));
-    const Bv = normalize(dp2perp.mul(dq1.y).add(dp1perp.mul(dq2.y)));
-    const rho = max(length(dq1), length(dq2)).max(1e-5);    // metres per pixel
-    const V = normalize(pv.negate()), dist = length(pv);
-    const Vt = vec3(dot(V, Tv), dot(V, Bv), dot(V, N).max(0.2));
+    const Tv = normalize(dp2perp.mul(dq1.x).add(dp1perp.mul(dq2.x))).toVar();
+    const Bv = normalize(dp2perp.mul(dq1.y).add(dp1perp.mul(dq2.y))).toVar();
+    const rho = max(length(dq1), length(dq2)).max(1e-5).toVar();    // metres per pixel
+    const V = normalize(pv.negate()).toVar(), dist = length(pv).toVar();
+    const Vt = vec3(dot(V, Tv), dot(V, Bv), dot(V, N).max(0.2)).toVar();
 
     const col = vec3(0).toVar(), nrm = N.toVar(), rough = float(0.85).toVar(), hgt = float(0.5).toVar(), wthr = float(0.5).toVar();
     const shade = (fam) => {
