@@ -217,19 +217,44 @@ const marks = (out) => ({ body: out.body.length, glow: out.glow.length, snow: ou
 function conformNew(out, mark, bd, planeX) {
   if (!bd?.surfX) return;
   for (const list of ['body', 'glow', 'snow']) for (let k = mark[list]; k < out[list].length; k++) {
-    const P = out[list][k].attributes.position;
-    // Big flat triangles span the curve, and the wall bulges out between their corners: clear the
-    // bulge too (how far the wall's middle stands out from the line between its edges).
-    let z0 = Infinity, z1 = -Infinity, ys = 0;
-    for (let i = 0; i < P.count; i++) { z0 = Math.min(z0, P.getZ(i)); z1 = Math.max(z1, P.getZ(i)); ys += P.getY(i); }
-    const ym = ys / Math.max(1, P.count), bulge = Math.max(0, bd.surfX(ym, (z0 + z1) / 2) - (bd.surfX(ym, z0) + bd.surfX(ym, z1)) / 2);
+    // Fine enough to follow the curve: a big flat triangle laid on a round wall either cuts into
+    // it (the wall shows through) or stands off it (you see behind). Split into small ones,
+    // then lay every vertex on the wall's real surface, a constant 2 cm in front of it.
+    const g = out[list][k] = subdivide(out[list][k], 0.15);
+    const P = g.attributes.position;
     for (let i = 0; i < P.count; i++) {
-      // (5 cm clear of the wall: closer than that, the wall flickers through at a distance.)
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), shift = bd.surfX(y, z) + 0.05 + bulge - planeX;
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), shift = bd.surfX(y, z) + 0.02 - planeX;
       if (Number.isFinite(shift)) P.setX(i, x + Math.max(-0.8, Math.min(0.4, shift)));   // (clamped, never skipped: a skipped vertex tears the piece)
     }
     P.needsUpdate = true;
   }
+}
+// Split a non-indexed geometry's triangles (longest edge first) until no edge is longer than
+// maxLen across the wall (in y and z, the wall's plane here), interpolating every attribute.
+function subdivide(g, maxLen) {
+  if (g.index) g = g.toNonIndexed();
+  const names = Object.keys(g.attributes), A = names.map((n) => g.attributes[n]);
+  const tris = [];
+  const vert = (i) => A.map((a) => { const v = []; for (let c = 0; c < a.itemSize; c++) v.push(a.getComponent(i, c)); return v; });
+  for (let i = 0; i < g.attributes.position.count; i += 3) tris.push([vert(i), vert(i + 1), vert(i + 2)]);
+  const pi = names.indexOf('position'), out = [];
+  const span = (a, b) => Math.hypot(a[pi][1] - b[pi][1], a[pi][2] - b[pi][2]);
+  const mid = (a, b) => a.map((arr, k) => arr.map((v, c) => (v + b[k][c]) / 2));
+  let guard = 0;
+  while (tris.length && guard++ < 200000) {
+    const t = tris.pop(), l = [span(t[0], t[1]), span(t[1], t[2]), span(t[2], t[0])], m = Math.max(...l);
+    if (m <= maxLen) { out.push(t); continue; }
+    const e = l.indexOf(m), a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3], ab = mid(a, b);
+    tris.push([a, ab, c], [ab, b, c]);
+  }
+  for (const t of tris) out.push(t);
+  const ng = new THREE.BufferGeometry();
+  names.forEach((n, k) => {
+    const sz = A[k].itemSize, arr = new Float32Array(out.length * 3 * sz);
+    out.forEach((t, ti) => t.forEach((v, vi) => arr.set(v[k], (ti * 3 + vi) * sz)));
+    ng.setAttribute(n, new THREE.BufferAttribute(arr, sz));
+  });
+  return ng;
 }
 function windowInner(out, r, { x, y, z, face = 0, w, h, kind = 'pointed', trim, shutter, glow, shop = false, lights = null, flowers = null, wreathOn = false }) {
   glow ??= pick(r, ROOMS);
