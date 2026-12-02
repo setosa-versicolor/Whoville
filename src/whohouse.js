@@ -218,9 +218,15 @@ function conformNew(out, mark, bd, planeX) {
   if (!bd?.surfX) return;
   for (const list of ['body', 'glow', 'snow']) for (let k = mark[list]; k < out[list].length; k++) {
     const P = out[list][k].attributes.position;
+    // Big flat triangles span the curve, and the wall bulges out between their corners: clear the
+    // bulge too (how far the wall's middle stands out from the line between its edges).
+    let z0 = Infinity, z1 = -Infinity, ys = 0;
+    for (let i = 0; i < P.count; i++) { z0 = Math.min(z0, P.getZ(i)); z1 = Math.max(z1, P.getZ(i)); ys += P.getY(i); }
+    const ym = ys / Math.max(1, P.count), bulge = Math.max(0, bd.surfX(ym, (z0 + z1) / 2) - (bd.surfX(ym, z0) + bd.surfX(ym, z1)) / 2);
     for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), shift = bd.surfX(y, z) + 0.01 - planeX;
-      if (Number.isFinite(shift) && shift < 0.4 && shift > -0.8) P.setX(i, x + shift);
+      // (5 cm clear of the wall: closer than that, the wall flickers through at a distance.)
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), shift = bd.surfX(y, z) + 0.05 + bulge - planeX;
+      if (Number.isFinite(shift)) P.setX(i, x + Math.max(-0.8, Math.min(0.4, shift)));   // (clamped, never skipped: a skipped vertex tears the piece)
     }
     P.needsUpdate = true;
   }
