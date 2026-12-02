@@ -610,8 +610,11 @@ export class CharacterRig {
     this.root.scale.set(1 - sq * 0.5, 1 + sq, 1 - sq * 0.5);
     // Belly-slide: tipped forward onto his tummy (about his feet), lifted so he rests on the snow.
     const belly = S.belly.step(c.belly ?? 0, dt);
+    // (The root is the model the game places every frame, so these add to what it set: the lift
+    // goes on top of his height this frame, and the tip is about his own sideways axis.)
+    this.root.rotation.order = 'YXZ';
     this.root.rotation.x = 1.35 * belly;
-    this.root.position.y = (this.rootBaseY ??= this.root.position.y) + 0.3 * belly;
+    this.root.position.y += 0.3 * belly;
     // Snow on his feet, and the wet in his fur.
     for (const leg of this.legs) leg.clumps.scale.setScalar(Math.max(0.001, (this.footSnow ?? 0) * (leg.side > 0 ? 1 : 0.85)));
     if (this.uniforms.uWet) { this.uniforms.uWet.value = this.wet ?? 0; this.uniforms.uFeetY.value = c.pos.z; }

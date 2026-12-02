@@ -34,7 +34,7 @@ export class Player {
       if (g < this.pos.z - 0.7) g = this.pos.z;
       return g + this.L.snowDepthAt(x, y) * 0.15;
     };               // winding up a jump
-    this.look = 0;                  // how far the way he wants to go is from where he faces
+    this.turnLook = 0;              // how far the way he wants to go is from where he faces (look() is the camera)
     this.prevHv = { x: 0, y: 0 }; this.acc = { f: 0, l: 0 };
     // Footprints come from the gait, where each foot actually lands.
     this.rig.gait.onFootDown = (x, y, z, heading, side, run) => {
@@ -135,8 +135,8 @@ export class Player {
       tx = Math.cos(dir) * speed; ty = Math.sin(dir) * speed;
       let d = dir - this.heading; d = Math.atan2(Math.sin(d), Math.cos(d));
       this.heading += d * Math.min(1, dt * (onIce ? 5 : 12));
-      this.look = d;
-    } else this.look = 0;
+      this.turnLook = d;
+    } else this.turnLook = 0;
     this.skidT = Math.max(0, (this.skidT ?? 0) - dt);
     let grip = !this.onGround ? 0.8 : onIce ? 1.3 : 12 - Math.min(5, depth * 14);
     if (this.onGround && this.skidT > 0) grip *= onIce ? 0.35 : 0.16;
@@ -252,7 +252,7 @@ export class Player {
     if (this.breathT <= 0) { this.breathT = 2.2 + Math.random() * 1.2; this.onBreath?.(this.rig.mouthWorld(), this.heading); }
     this.rig.animate(dt, {
       moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
-      speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.look,
+      speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.turnLook,
       accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood, belly: this.belly ? 1 : 0, onIce: this.onIceNow,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
