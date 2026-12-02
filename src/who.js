@@ -24,6 +24,7 @@
 // weight. Hair, scarf tails, pompoms and the helmet's knob follow through on springs.
 // Coordinates: three.js, y up, the Who faces +z, feet at y = 0.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = (u) => u * u * (3 - 2 * u);
@@ -33,7 +34,7 @@ class Spring {
 }
 
 // ---------- textures (cached by recipe) ----------
-const TEX = new Map();
+const TEX = new Map(), MATS = new Map();
 function canvasTex(key, w, h, draw, repeat = [1, 1]) {
   if (TEX.has(key)) return TEX.get(key);
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -86,7 +87,8 @@ function taperTube(points, r0, r1, radial = 10) {
     for (let j = 0; j <= radial; j++) { const a = (j / radial) * Math.PI * 2; pos.push(p.x + r * (Math.cos(a) * N.x + Math.sin(a) * B.x), p.y + r * (Math.cos(a) * N.y + Math.sin(a) * B.y), p.z + r * (Math.cos(a) * N.z + Math.sin(a) * B.z)); }
   }
   for (let i = 0; i < n; i++) for (let j = 0; j < radial; j++) { const a = i * (radial + 1) + j; idx.push(a, a + radial + 1, a + 1, a + 1, a + radial + 1, a + radial + 2); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const uv = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= radial; j++) uv.push(j / radial, i / n);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
 // A limb sleeve from y = 0 down to y = -len, radius r0 to r1 (open-ended, gently bulging).
@@ -141,7 +143,7 @@ export const WARDROBE = {
     },
     // A constable's greatcoat: double-breasted, two rows of brass buttons, a belt and buckle, a
     // high collar, fringed epaulettes, and a skirt flaring from the hips toward the knee.
-    greatcoat(c, { color = '#1f2f5c', trim = '#d8b04a' } = {}) {
+    greatcoat(c, { color = '#1f2f5c', trim = '#d8b04a', civil = false } = {}) {
       const { m, rig } = c, cloth = c.mat({ map: clothTex(color), roughness: 0.9 }), cloth2 = c.mat({ map: clothTex(color), roughness: 0.9, side: THREE.DoubleSide });
       rig.belly = c.outline(0.012, cloth);
       // The skirt hangs from the hips (not the legs), wide enough for a stride.
@@ -150,14 +152,15 @@ export const WARDROBE = {
       rig.skirt = c.mesh(new THREE.LatheGeometry(sk, 32), cloth2, rig.hips);
       const wy = m.T * 0.16, belt = c.mesh(new THREE.TorusGeometry(m.rAt(wy) + 0.014, 0.022, 6, 36), c.mat({ color: '#1a120c', roughness: 0.4 }), rig.torso); belt.rotation.x = Math.PI / 2; belt.position.y = wy; belt.scale.set(1, 1, 0.55);
       const buckle = c.mesh(new THREE.BoxGeometry(0.07, 0.055, 0.012), c.mat({ color: trim, metalness: 0.7, roughness: 0.3 }), rig.torso); buckle.position.set(0, wy, m.rAt(wy) + 0.038);
-      for (const sx of [-1, 1]) c.frontButtons([0.72, 0.56, 0.4, 0.28], trim, 0.022, sx * 0.065, true);
+      // A constable's: double-breasted. A townsperson's: one row of big buttons.
+      if (civil) c.frontButtons([0.7, 0.5, 0.3], trim, 0.028); else for (const sx of [-1, 1]) c.frontButtons([0.72, 0.56, 0.4, 0.28], trim, 0.022, sx * 0.065, true);
       const col = c.mesh(new THREE.CylinderGeometry(0.095, Math.max(0.1, m.rAt(m.T * 0.93) + 0.012), 0.11, 24, 1, true), cloth2, rig.torso); col.position.y = m.T * 0.93 + 0.055;
       const gold = c.mat({ color: trim, metalness: 0.5, roughness: 0.4 });
-      for (const s of [-1, 1]) {
+      for (const s of civil ? [] : [-1, 1]) {
         const ep = c.mesh(new THREE.BoxGeometry(0.11, 0.022, 0.08), gold, rig.torso); ep.position.set(s * m.shoulderX * 0.82, m.shoulderY + m.armR * 1.25, 0); ep.rotation.z = -s * 0.25;
         for (let k = 0; k < 5; k++) c.mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.04, 4), gold, ep).position.set(s * 0.055, -0.02, -0.03 + k * 0.015);
       }
-      c.sleeves(cloth, c.mat({ map: stripeTex(trim, color, 6), roughness: 0.6 }));
+      c.sleeves(cloth, civil ? c.mat({ map: fuzzTex('#f4efe4'), roughness: 1 }) : c.mat({ map: stripeTex(trim, color, 6), roughness: 0.6 }));
     },
   },
   legs: {
@@ -218,6 +221,20 @@ export const WARDROBE = {
         c.mesh(new THREE.SphereGeometry(R * 0.14, 12, 10), mm, pivot).position.set(s * 0.015, -0.03, 0);
         return { pivot, s, x: new Spring(0, 60, 0.3), z: new Spring(0, 60, 0.3) };
       });
+    },
+    // A knitted bobble hat, sized to the head, its pompom bouncing on a spring.
+    bobble(c, { color = '#d9483b', band = '#f4efe4', pom = '#f4efe4' } = {}) {
+      const { rig, m } = c, R = m.headR, knit = c.mat({ map: knitTex(color), roughness: 0.95 });
+      for (const h of c.who.hairLinks) h.g.visible = false;
+      const g = new THREE.Group(); g.position.set(0, R * 1.18, -R * 0.06); g.rotation.x = -0.15; rig.head.add(g);
+      const prof = []; for (let i = 0; i <= 12; i++) { const u = i / 12; prof.push(new THREE.Vector2(R * 0.98 * Math.cos(u * Math.PI * 0.5) * (1 - u * 0.1) + 0.01, -R * 0.05 + Math.sin(u * Math.PI * 0.5) * R * 0.92 + u * u * R * 0.25)); }
+      c.mesh(new THREE.LatheGeometry(prof, 28), knit, g);
+      const cuff = c.mesh(new THREE.TorusGeometry(R * 0.99, R * 0.1, 8, 32), c.mat({ map: knitTex(band), roughness: 0.95 }), g); cuff.rotation.x = Math.PI / 2; cuff.position.y = -R * 0.02;
+      const pv = new THREE.Group(); pv.position.y = R * 1.12; g.add(pv);
+      c.mesh(new THREE.SphereGeometry(R * 0.26, 14, 12), c.mat({ map: fuzzTex(pom), roughness: 1 }), pv).position.y = R * 0.14;
+      c.who.knob = { g: pv, x: new Spring(0, 45, 0.25), z: new Spring(0, 45, 0.25) };
+      for (const e of c.who.eyes) { e.browY = Math.min(e.browY, R * 1.3); e.brow.position.y = e.browY; }
+      c.who.browMax = 0.35;
     },
     // A constable's helmet, Seussian: tall and domed, tipped back a little, a star badge, a rim,
     // a brass knob on top that wobbles, a chinstrap.
@@ -288,10 +305,11 @@ export const CHARACTERS = {
 };
 // The actions each persona plays (the studio shows these).
 export const ACTIONS = {
-  cheery: ['idle', 'walk', 'wave', 'carol', 'startle'],
-  officer: ['idle', 'walk', 'halt', 'whistle', 'salute', 'startle'],
+  cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle'],
+  officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle'],
 };
 const pickOf = (p) => (Array.isArray(p) ? p : [p, {}]);
+const basic = (k, o) => { if (!MATS.has(k)) MATS.set(k, new THREE.MeshBasicMaterial(o)); return MATS.get(k); };
 
 export class Who {
   // spec: a CHARACTERS entry (or the same shape: body, outfit, skin, eyes, brow, persona).
@@ -299,8 +317,13 @@ export class Who {
     this.spec = spec;
     const m = this.m = measure(spec.body);
     this.persona = spec.persona ?? 'cheery';
-    const mat = (o) => new THREE.MeshStandardMaterial({ roughness: 0.85, ...o });
-    const mesh = (g, mt, parent, cast = true) => { const o = new THREE.Mesh(g, mt); o.castShadow = cast; o.receiveShadow = true; parent.add(o); return o; };
+    // Materials are shared between Whos (one per recipe), so a crowd costs no more programs than one.
+    const mat = (o) => {
+      const k = JSON.stringify(o, (key, v) => (v?.isTexture ? v.uuid : v));
+      if (!MATS.has(k)) MATS.set(k, new THREE.MeshStandardMaterial({ roughness: 0.85, ...o }));
+      return MATS.get(k);
+    };
+    const mesh = (g, mt, parent, cast = true) => { const o = new THREE.Mesh(g, mt); o.castShadow = cast; if (!cast) o.userData.cast = false; o.receiveShadow = true; parent.add(o); return o; };
     const skinC = spec.skin ?? '#f2c9a5', skin = mat({ color: skinC, roughness: 0.6 });
 
     // ---- the rig, laid out from the measurements ----
@@ -327,10 +350,10 @@ export class Who {
     // ---- the head and face, the same for every Who, sized to the head ----
     const R = m.headR, H = this.head, es = R / 0.21;
     const skull = mesh(new THREE.SphereGeometry(R, 32, 24), skin, H); skull.scale.set(1, 0.94, 0.95); skull.position.y = R * 0.81;
-    const cheekMat = new THREE.MeshBasicMaterial({ color: spec.cheek ?? '#ef7f8a', transparent: true, opacity: 0.55, depthWrite: false });
+    const cheekMat = basic('cheek' + (spec.cheek ?? '#ef7f8a'), { color: spec.cheek ?? '#ef7f8a', transparent: true, opacity: 0.55, depthWrite: false });
     this.cheeks = [-1, 1].map((s) => { const c = mesh(new THREE.CircleGeometry(R * 0.21, 20), cheekMat, H, false); c.position.set(s * R * 0.57, R * 0.57, R * 0.82); c.rotation.y = s * 0.55; return c; });
     mesh(new THREE.SphereGeometry(R * 0.18, 16, 12), mat({ color: shade(skinC, 0.9), roughness: 0.4 }), H).position.set(0, R * 0.71, R * 0.98);
-    const white = mat({ color: '#fbfbf6', roughness: 0.25 }), iris = mat({ color: spec.eyes ?? '#4a8a3a', roughness: 0.3 }), black = new THREE.MeshBasicMaterial({ color: '#111' }), glint = new THREE.MeshBasicMaterial({ color: '#fff' }), browMat = mat({ color: spec.brow ?? '#7a4a1c', roughness: 0.8 });
+    const white = mat({ color: '#fbfbf6', roughness: 0.25 }), iris = mat({ color: spec.eyes ?? '#4a8a3a', roughness: 0.3 }), black = basic('black', { color: '#111' }), glint = basic('glint', { color: '#fff' }), browMat = mat({ color: spec.brow ?? '#7a4a1c', roughness: 0.8 });
     this.eyes = [-1, 1].map((s) => {
       const eye = new THREE.Group(); eye.position.set(s * R * 0.36, R * 1.02, R * 0.79); eye.scale.setScalar(es); H.add(eye);
       mesh(new THREE.SphereGeometry(0.052, 20, 16), white, eye).scale.set(0.9, 1.1, 0.75);
@@ -347,7 +370,7 @@ export class Who {
     const dark = mat({ color: '#3a1f1a', roughness: 0.6 });
     this.smile = mesh(taperTube([new THREE.Vector3(-R * 0.33, R * 0.52, R * 0.81), new THREE.Vector3(-R * 0.17, R * 0.4, R * 0.9), new THREE.Vector3(R * 0.17, R * 0.4, R * 0.9), new THREE.Vector3(R * 0.33, R * 0.52, R * 0.81)], 0.007, 0.007, 6), dark, H, false);
     this.mouth = new THREE.Group(); this.mouth.position.set(0, R * 0.39, R * 0.9); H.add(this.mouth);
-    mesh(new THREE.SphereGeometry(R * 0.19, 16, 12), new THREE.MeshBasicMaterial({ color: '#5a1a22' }), this.mouth, false).scale.set(1.1, 1, 0.35);
+    mesh(new THREE.SphereGeometry(R * 0.19, 16, 12), basic('mouth', { color: '#5a1a22' }), this.mouth, false).scale.set(1.1, 1, 0.35);
     mesh(new THREE.SphereGeometry(R * 0.12, 12, 8), mat({ color: '#e05a6a', roughness: 0.5 }), this.mouth, false).position.set(0, -R * 0.1, 0.006);
     for (const s of [-1, 1]) { const ear = mesh(new THREE.SphereGeometry(R * 0.19, 12, 10), skin, H); ear.position.set(s * R * 0.98, R * 0.81, 0); ear.scale.set(0.5, 1, 0.8); }
 
@@ -446,9 +469,41 @@ export class Who {
     this.walkCycle = 0.82 * Math.sqrt((m.thigh + m.shin) / 0.4) * (officer ? 1.25 : 1);
     this.walkSwing = officer ? 0.42 : 0.5;
     this.walkSpeed = (4 * (m.thigh + m.shin) * Math.sin(this.walkSwing)) / this.walkCycle;
+    // Running: a scurry (an officer in pursuit is a blur of little legs).
+    this.runSwing = 0.75; this.runSpeed = officer ? 7.5 : 4.2;
+    this.runCycle = (4 * (m.thigh + m.shin) * Math.sin(this.runSwing)) / this.runSpeed;
+    this.speaking = false; this.panic = false;
   }
 
-  play(action) { this.action = action; this.actionT = 0; }
+  play(action) { if (this.action !== action) { this.action = action; this.actionT = 0; } }
+  replay(action) { this.action = action; this.actionT = 0; }
+
+  // Fewer draw calls for crowds: the meshes riding on the same joint with the same material are
+  // merged into one (whatever animates on its own is left alone). ~110 meshes become ~45.
+  compact() {
+    const keep = new Set([this.smile, ...this.cheeks, this.belly, this.rig.skirt, ...this.eyes.flatMap((e) => [e.lid, e.lowLid, e.brow])].filter(Boolean));
+    const groups = []; this.root.traverse((o) => { if (!o.isMesh) groups.push(o); });
+    for (const g of groups) {
+      const buckets = new Map();
+      for (const c of g.children) if (c.isMesh && !keep.has(c) && !c.children.length) { const k = c.material.uuid + c.castShadow; if (!buckets.has(k)) buckets.set(k, []); buckets.get(k).push(c); }
+      for (const list of buckets.values()) {
+        if (list.length < 2) continue;
+        const geos = list.map((mm) => {
+          mm.updateMatrix(); const q = mm.geometry.clone().applyMatrix4(mm.matrix);
+          for (const a of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(a)) q.deleteAttribute(a);
+          if (!q.attributes.uv) q.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(q.attributes.position.count * 2), 2));
+          return q;
+        });
+        const flat = geos.some((q) => !q.index), merged = mergeGeometries(flat ? geos.map((q) => (q.index ? q.toNonIndexed() : q)) : geos);
+        if (!merged) continue;
+        const one = new THREE.Mesh(merged, list[0].material); one.castShadow = list[0].castShadow; one.receiveShadow = true;
+        for (const mm of list) { g.remove(mm); mm.geometry.dispose(); }
+        g.add(one);
+      }
+    }
+    return this;
+  }
+  setShadows(on) { this.root.traverse((o) => { if (o.isMesh) o.castShadow = on && o.userData.cast !== false; }); }
 
   update(dt) {
     if (!(dt > 0)) return;
@@ -500,6 +555,58 @@ export class Who {
       P.hipRY += Math.sin(ph) * 0.1; P.torsoRY -= Math.sin(ph) * (officer ? 0.08 : 0.18);
       if (!officer) { P.torsoX += 0.08; P.headX -= 0.06; P.shXL = Math.sin(ph) * 0.6; P.shXR = -Math.sin(ph) * 0.6; P.elL = -0.55; P.elR = -0.55; P.shZL = -0.25; P.shZR = 0.25; P.smile = 0.85; }
       P.headY += this.glance.x * 0.25;
+    }
+    if (A === 'run' || A === 'panic') {
+      // A scurry: short quick steps, leaning in; panicking, the arms flail over the head.
+      this.phase = (this.phase + dt / this.runCycle) % 1;
+      const ph = this.phase * Math.PI * 2, sw = this.runSwing;
+      [0, 1].forEach((i) => {
+        const p = ph + i * Math.PI, s = Math.sin(p);
+        P.legs[i].hip = -s * sw - 0.15;
+        P.legs[i].knee = Math.max(0, -Math.cos(p)) * 1.5 + 0.25;
+        P.legs[i].ankle = s * 0.3 - Math.max(0, -Math.cos(p)) * 0.4;
+      });
+      const bob = Math.abs(Math.sin(ph));
+      P.hipY += -0.04 + bob * 0.07; P.squash += (1 - bob) * 0.06 - 0.03;
+      P.torsoX += 0.28; P.headX -= 0.2; P.hipZ += Math.sin(ph) * 0.05; P.torsoRY -= Math.sin(ph) * 0.2;
+      if (A === 'panic') {
+        for (const s of ['L', 'R']) { P['shX' + s] = -2.7 + Math.sin(t * 17 + (s === 'L' ? 0 : 2)) * 0.35; P['el' + s] = -0.4; P['shY' + s] = 0; }
+        P.shZL = -0.45; P.shZR = 0.45; P.mouth = 0.9; P.smile = -0.2; P.browL = P.browR = 1.1; P.hairUp = 0.8; this.wide = 1;
+      } else {
+        P.shXL = Math.sin(ph) * 1.0; P.shXR = -Math.sin(ph) * 1.0; P.elL = P.elR = -1.5; P.shZL = -0.2; P.shZR = 0.2; P.shYL = P.shYR = 0;
+        if (officer) { P.browL = P.browR = -0.6; P.smile = 0.1; }
+      }
+    }
+    if (A === 'talk') {
+      // Chatting: when it's this Who's turn (speaking), hands gesture and the mouth goes; when
+      // listening, nods and smiles. The townsfolk module takes turns.
+      const sp = this.speaking ? 1 : 0, g1 = Math.sin(t * 2.1), g2 = Math.sin(t * 1.3 + 1);
+      if (sp) {
+        const syll = Math.max(0, Math.sin(t * 11)) * (0.5 + 0.5 * Math.sin(t * 3.1));
+        P.mouth = 0.15 + syll * 0.55; P.browL = 0.3 + g2 * 0.3; P.browR = 0.3 - g2 * 0.2;
+        P.shXR = -0.9 + g1 * 0.4; P.shZR = 0.35; P.shYR = 0.3; P.elR = -1.1 + g2 * 0.4; P.wrR = -0.6;
+        if (!officer || g2 > 0.3) { P.shXL = -0.6 - Math.max(0, g2) * 0.6; P.shZL = -0.4; P.elL = -1.0; P.shYL = -0.2; P.wrL = -0.6; }
+        P.headZ += g1 * 0.08; P.headX += g2 * 0.05; P.torsoRY += g1 * 0.08;
+      } else {
+        P.headX += Math.max(0, Math.sin(t * 3.2)) * 0.12 * (Math.sin(t * 0.7) > 0 ? 1 : 0); P.smile = 0.85; P.headZ += 0.08;
+      }
+    }
+    if (A === 'browse') {
+      // Window shopping: leaning in, chin on hand, now and then pointing at something lovely.
+      const pt = Math.sin(t * 0.45) > 0.7 ? 1 : 0;
+      P.torsoX += 0.12; P.headX += 0.05; P.headZ += 0.1 + Math.sin(t * 0.3) * 0.08;
+      P.shXL = -1.8; P.shZL = 0.7; P.shYL = 0; P.elL = -0.8; P.wrL = -0.6;
+      if (pt) { P.shXR = -1.5; P.shZR = 0.1; P.shYR = 0; P.elR = -0.1; P.wrR = -0.2; P.mouth = 0.3; P.browL = P.browR = 0.6; }
+      P.smile = 0.75; P.headY += this.glance.x * 0.5;
+    }
+    if (A === 'dance') {
+      // A Who-ville jig: bouncing on the beat, hips swinging, arms pumping turn and turn about.
+      const beat = t * Math.PI * 2 * 1.8, b = Math.abs(Math.sin(beat / 2)), sw = Math.sin(beat / 2);
+      P.hipY += b * 0.06; P.squash -= b * 0.05; P.hipZ += sw * 0.08; P.torsoZ -= sw * 0.12; P.headZ += sw * 0.15;
+      P.hipRY += Math.sin(beat / 4) * 0.35;
+      P.shXL = -1.6 - Math.max(0, sw) * 1.0; P.shXR = -1.6 - Math.max(0, -sw) * 1.0; P.shZL = -0.6; P.shZR = 0.6; P.shYL = P.shYR = 0; P.elL = P.elR = -1.2;
+      [0, 1].forEach((i) => { const up = Math.max(0, i ? sw : -sw); P.legs[i].hip = -up * 0.6; P.legs[i].knee = up * 1.1; });
+      P.smile = 1; P.mouth = 0.25 + b * 0.2; P.browL = P.browR = 0.5; P.hairUp = 0.2;
     }
     if (A === 'wave') {
       const k = smooth(clamp(u / 0.35, 0, 1)) * (1 - smooth(clamp((u - 2.6) / 0.5, 0, 1)));
@@ -554,7 +661,7 @@ export class Who {
       P.headX -= alarm * 0.15 - sigh * 0.25; P.torsoX += sigh * 0.12; P.squash -= sigh * 0.05;
       this.wide = alarm;
       if (u > 3) this.play('idle');
-    } else if (A !== 'whistle') this.wide = 0;
+    } else if (A !== 'whistle' && A !== 'panic') this.wide = 0;
 
     this.glance.t -= dt;
     if (this.glance.t < 0) this.glance = { x: (Math.random() - 0.5) * 1.2, y: (Math.random() - 0.5) * 0.5, t: 1.2 + Math.random() * 2.4 };
@@ -581,7 +688,7 @@ export class Who {
     }
     const tip = st('tip', P.tip);
     this.legs.forEach((leg, i) => {
-      const L0 = P.legs[i], k = Math.min(1, dt * 18);
+      const L0 = P.legs[i], k = A === 'run' || A === 'panic' ? 1 : Math.min(1, dt * 18);
       leg.hip.rotation.x += (L0.hip - leg.hip.rotation.x) * k;
       leg.knee.rotation.x += (L0.knee - leg.knee.rotation.x) * k;
       leg.ankle.rotation.x += (L0.ankle + tip * 0.5 - leg.ankle.rotation.x) * k;
@@ -589,7 +696,7 @@ export class Who {
     });
     // Feet on the ground: bent knees lower the hips (the straighter leg carries him).
     const legLen = (i) => { const h = this.legs[i].hip.rotation.x, kn = this.legs[i].knee.rotation.x; return m.thigh * Math.cos(h) + m.shin * Math.cos(h - kn); };
-    if (A !== 'startle') this.hips.position.y += Math.max(legLen(0), legLen(1)) - (m.thigh + m.shin) + tip * 0.025;
+    if (A !== 'startle' && A !== 'dance') this.hips.position.y += Math.max(legLen(0), legLen(1)) - (m.thigh + m.shin) + tip * 0.025;
     const smile = st('smile', P.smile), mo = st('mouth', P.mouth), puff = st('puff', P.puff);
     this.smile.scale.set(1, 0.6 + smile * 0.6, 1); this.smile.visible = mo < 0.2;
     this.mouth.scale.set(0.6 + mo * 0.5, Math.max(0.001, mo * 1.2), 1); this.mouth.visible = mo >= 0.08;
@@ -640,4 +747,74 @@ export class Who {
     if (this.knob) { this.knob.g.rotation.x = this.knob.x.step(az * 0.02 - nod * 0.6 + ay * 0.01, dt); this.knob.g.rotation.z = this.knob.z.step(-ax * 0.02 - tilt * 0.7, dt); }
     if (this.rig.skirt) this.rig.skirt.rotation.x = clamp(-az * 0.008, -0.15, 0.15);
   }
+}
+
+// ---------- far away: one mesh per Who ----------
+// Beyond a few dozen metres a Who is a handful of pixels: one merged, vertex-coloured mesh in its
+// outfit's colours (no joints), bobbing as it goes.
+const FAR_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+const DEFAULT_COLOR = { sweater: '#c8423a', greatcoat: '#1f2f5c', stockings: '#3c6fa8', trousers: '#1f2f5c', curly: '#5b3d27', shiny: '#121214', mittens: '#2f6b33', gloves: '#f4f2ea', spiral: '#f0a13a', tuft: '#7a5a3a', helmet: '#1f2f5c', earmuffs: '#8a5a9e', bobble: '#d9483b' };
+const colorOf = (pick) => { if (!pick) return null; const [id, o] = pickOf(pick); return id === 'none' ? null : o.color ?? o.b ?? o.band ?? DEFAULT_COLOR[id] ?? '#888888'; };
+export function buildFar(spec) {
+  const m = measure(spec.body), o = spec.outfit ?? {}, parts = [];
+  const add = (geo, color, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) => {
+    geo.scale(sx, sy, sz); geo.translate(x, y, z);
+    for (const a of Object.keys(geo.attributes)) if (!['position', 'normal'].includes(a)) geo.deleteAttribute(a);
+    const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(color), n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3)); parts.push(g);
+  };
+  const top = colorOf(o.top) ?? '#c8423a', legs = colorOf(o.legs) ?? '#3c6fa8', feet = colorOf(o.feet) ?? '#5b3d27', skin = spec.skin ?? '#f2c9a5', hands = colorOf(o.hands) ?? top;
+  const hy = m.hipsY;
+  for (const s of [-1, 1]) {
+    add(new THREE.CylinderGeometry(m.legR * 1.1, m.legR, m.thigh + m.shin, 6), legs, s * m.hipW, hy - (m.thigh + m.shin) / 2);
+    add(new THREE.SphereGeometry(0.075, 6, 4), feet, s * m.hipW, 0.04, 0.04, 0.9, 0.6, 1.5);
+    add(new THREE.CylinderGeometry(m.armR, m.armR * 0.9, m.upperArm + m.foreArm, 6), top, s * (m.shoulderX + 0.02), hy + m.shoulderY - (m.upperArm + m.foreArm) / 2, 0, 1, 1, 1);
+    add(new THREE.SphereGeometry(0.05, 6, 4), hands, s * (m.shoulderX + 0.02), hy + m.shoulderY - m.upperArm - m.foreArm);
+  }
+  add(new THREE.LatheGeometry(m.prof.map(([r, v]) => new THREE.Vector2(r ? r * m.R + 0.01 : 0, v * m.T)), 10), top, 0, hy);
+  if (pickOf(o.top ?? 'x')[0] === 'greatcoat') add(new THREE.CylinderGeometry(m.rAt(0.02) + 0.01, m.hipW + m.legR * 2.6, m.thigh * 0.78, 10, 1, true), top, 0, hy - m.thigh * 0.39);
+  const R = m.headR, headY = hy + m.T * 0.93 + m.neck + R * 0.81;
+  add(new THREE.SphereGeometry(R, 10, 8), skin, 0, headY);
+  const hw = pickOf(o.headwear ?? 'none')[0], hair = pickOf(o.hair ?? 'none')[0];
+  if (hw === 'helmet') add(new THREE.ConeGeometry(R * 0.92, R * 1.9, 10), colorOf(o.headwear), 0, headY + R * 1.35);
+  else if (hw === 'bobble') { add(new THREE.SphereGeometry(R * 1.0, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), colorOf(o.headwear), 0, headY + R * 0.35); add(new THREE.SphereGeometry(R * 0.26, 6, 4), '#f4efe4', 0, headY + R * 1.55); }
+  else if (hair === 'spiral') add(new THREE.ConeGeometry(R * 0.25, R * 2.2, 6), colorOf(o.hair), 0, headY + R * 1.8);
+  if (hw === 'earmuffs') for (const s of [-1, 1]) add(new THREE.SphereGeometry(R * 0.33, 6, 4), '#f7f2ea', s * R, headY, 0, 0.6, 1, 1);
+  const g = mergeGeometries(parts); g.computeBoundingSphere();
+  const mesh = new THREE.Mesh(g, FAR_MAT); mesh.receiveShadow = false;
+  return mesh;
+}
+
+// ---------- a villager from a seed: a random body and a random outfit ----------
+const PAL = {
+  skin: ['#f2c9a5', '#eebfa0', '#e3a982', '#c98a62', '#9b6444', '#f6d3b8'],
+  eyes: ['#4a8a3a', '#3a5a8a', '#6a4a2a', '#2f7f7a', '#7a4a8a'],
+  wool: ['#c8423a', '#e07a2e', '#f2c14e', '#3fa7a0', '#2f6bb0', '#7a4a9e', '#d65a8a', '#4f8a3a', '#b0302f', '#e8d6b0'],
+  coat: ['#2f4a7a', '#6a2a3a', '#2f5a3a', '#7a5a3a', '#4a3a6a', '#8a3a2a'],
+  hair: ['#f0a13a', '#7a5a3a', '#3a2a1a', '#c8c0b8', '#d8642a', '#f2d27a', '#a83a2a'],
+  stripe: ['#ffffff', '#f2c14e', '#f4efe4'],
+};
+export function randomVillager(seed) {
+  let a = (seed * 2654435761) >>> 0;
+  const r = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = (arr) => arr[Math.floor(r() * arr.length)];
+  const girth = 0.8 + r() * 0.65, height = 0.82 + r() * 0.38;
+  const wool = pick(PAL.wool), wool2 = pick(PAL.wool.filter((c) => c !== wool)), coat = r() < 0.2;
+  const hairC = pick(PAL.hair), hw = r();
+  return {
+    name: 'Villager', body: { height, girth, shape: pick(['pear', 'pear', 'round', 'slim', 'barrel']), head: 0.94 + r() * 0.14 },
+    skin: pick(PAL.skin), eyes: pick(PAL.eyes), brow: hairC === '#c8c0b8' ? '#a8a098' : '#6a4a2a', persona: 'cheery',
+    outfit: {
+      top: coat ? ['greatcoat', { color: pick(PAL.coat), trim: pick(['#3a2a1a', '#f4efe4', '#d8b04a']), civil: true }] : ['sweater', { color: wool, buttons: pick(['#f2c14e', '#ffffff', '#3a2a1a']) }],
+      legs: r() < 0.65 ? ['stockings', { a: pick(PAL.stripe), b: wool2 }] : ['trousers', { color: pick(PAL.coat), stripe: pick(PAL.coat) }],
+      feet: r() < 0.7 ? ['curly', { color: pick(['#5b3d27', '#7a2a2a', '#2a3a5a', '#3a2a1a']) }] : 'shiny',
+      hands: r() < 0.7 ? ['mittens', { color: wool2 }] : ['gloves', { color: pick(['#f4f2ea', '#3a2a1a', wool2]) }],
+      neck: r() < 0.6 ? ['scarf', { a: wool2, b: pick(PAL.wool) }] : null,
+      hair: r() < 0.6 ? ['spiral', { color: hairC }] : ['tuft', { color: hairC }],
+      headwear: hw < 0.35 ? ['earmuffs', { muff: '#f7f2ea', band: pick(PAL.wool) }] : hw < 0.7 ? ['bobble', { color: wool2, band: '#f4efe4', pom: pick(PAL.stripe) }] : null,
+      face: girth > 1.15 && r() < 0.35 ? ['moustache', { color: hairC }] : null,
+      extras: [],
+    },
+  };
 }

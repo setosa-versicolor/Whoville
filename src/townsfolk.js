@@ -1,0 +1,415 @@
+// The townsfolk: Whos going about their day around the Grinch.
+//
+// A fixed cast (villagers made from seeds, plus constables) is built once while the town loads.
+// Whos are placed in a ring around the Grinch, out of sight where possible, and stood down once
+// they're far behind, so wherever he goes the town around him is alive, at no cost elsewhere.
+//
+// What they do (day): stroll the pavements, stop and chat in twos and threes (taking turns to
+// talk, gesturing), window-shop at shop fronts, dance in the squares, carol. At night only a
+// few are about, milling and chatting, and a constable walks the beat.
+//
+// The Grinch: nobody minds him, unless he's carrying sacks. A Who who sees him with a sack
+// panics and runs for the nearest constable (if none is about, one turns up ahead of them); the
+// constable blows his whistle and gives chase at a furious scurry. If he catches the Grinch,
+// the sacks go flying. Outrun him, or get rid of the sacks, and he gives up.
+//
+// Drawing: the nearest few Whos are full rigs (merged to ~45 meshes each); the rest are a
+// single vertex-coloured mesh each.
+import * as THREE from 'three';
+import { Who, CHARACTERS, randomVillager, buildFar } from './who.js';
+
+const TAU = Math.PI * 2;
+// Whos in town are drawn a third bigger than in the studio (beside the Grinch and the doors).
+const SCALE = 1.35;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pickW = (opts) => { let s = 0; for (const [, w] of opts) s += w; let r = Math.random() * s; for (const [v, w] of opts) if ((r -= w) <= 0) return v; return opts[0][0]; };
+
+export class Townsfolk {
+  static async create(opts) {
+    const f = new Townsfolk(opts);
+    await f.build();
+    return f;
+  }
+  constructor({ L, scene, player, heist, lite = false }) {
+    Object.assign(this, { L, scene, player, heist, lite });
+    this.agents = []; this.groups = [];
+    this.night = true; this.enabled = false;
+    this.nFull = lite ? 5 : 10;
+    this.spawnT = 0; this.first = true; this.alarmCool = 0; this.catchCool = 0;
+    this.frustum = new THREE.Frustum(); this.m4 = new THREE.Matrix4(); this.v = new THREE.Vector3();
+    // Callbacks: onAlarm (a Who saw his sacks), onCaught, onEscape.
+    this.onAlarm = this.onCaught = this.onEscape = null;
+    this.spots();
+  }
+
+  async build() {
+    const nV = this.lite ? 12 : 20, nO = 2;
+    for (let i = 0; i < nV + nO; i++) {
+      const officer = i >= nV, spec = officer ? CHARACTERS.officer : randomVillager(i * 7 + 3);
+      const who = new Who(spec).compact(), far = buildFar(spec), node = new THREE.Group();
+      node.add(who.root, far); node.scale.setScalar(SCALE); node.visible = false;
+      who.walkSpeed *= SCALE; who.runSpeed *= SCALE; this.scene.add(node);
+      who.setShadows(false);
+      this.agents.push({ id: i, spec, who, far, node, officer, active: false, x: 0, y: 0, z: 0, heading: 0, speed: 0, dist: 1e9, task: null, alarm: null, waveCool: rnd(0, 20), phase: Math.random() });
+      if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
+    }
+  }
+
+  // Places Whos can be: pavements, shop fronts, squares.
+  spots() {
+    const L = this.L;
+    this.street = [];
+    for (const s of L.streets) for (let i = 2; i < s.pts.length - 2; i += 3) this.street.push({ s, i, x: s.pts[i][0], y: s.pts[i][1] });
+    this.shops = [];
+    for (const lot of L.fillers) {
+      if (lot.kind !== 'shop' || !lot.w) continue;
+      const c = Math.cos(lot.facing), sn = Math.sin(lot.facing);
+      for (const v of [-0.25, 0.25]) {
+        const u = lot.d / 2 + 1.1, x = lot.x + u * c - v * lot.w * sn, y = lot.y + u * sn + v * lot.w * c;
+        if (Math.abs(L.topSurface(x, y) - lot.z) < 0.6) this.shops.push({ x, y, face: lot.facing + Math.PI });
+      }
+    }
+    this.plazas = L.plazas.filter((p) => p.kind === 'square' || p.kind === 'townsquare');
+  }
+
+  ground(x, y) { return this.L.topSurface(x, y) + this.L.snowDepthAt(x, y) * 0.1; }
+  // Can a Who stand at (x, y), stepping there from (fx, fy)? Not in a building, tree or lamp, not
+  // up a wall or off a drop, not on the river.
+  free(x, y, fx, fy) {
+    const L = this.L, z0 = L.topSurface(fx, fy), z1 = L.topSurface(x, y);
+    if (z1 - z0 > 0.6 || z0 - z1 > 0.9) return false;
+    if (L.inRiver(x, y) && !L.onBridge(x, y)) return false;
+    return !this.heist.blocked(x, y, z1 + 0.6, fx, fy);
+  }
+
+  setNight(n) { this.night = n; }
+  target() { return this.night ? (this.lite ? 2 : 4) : (this.lite ? 10 : 18); }
+  reset() { for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
+
+  activate(a, x, y, heading) {
+    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0 });
+    a.node.visible = true; a.who.replay('idle');
+  }
+  deactivate(a) {
+    a.active = false; a.node.visible = false; a.alarm = null;
+    if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
+    a.task = null;
+  }
+
+  // ---------- spawning ----------
+  inView(x, y, z) { return this.frustum.containsPoint(this.v.set(x, z + 0.7, -y)); }
+  // A spot from `list` between r0 and r1 metres from the Grinch, out of view if it can be.
+  findSpot(list, r0, r1, hidden) {
+    const P = this.player.pos, cand = [];
+    for (const s of list) { const d = Math.hypot(s.x - P.x, s.y - P.y); if (d > r0 && d < r1) cand.push(s); }
+    for (let k = 0; k < 12 && cand.length; k++) {
+      const s = cand[Math.floor(Math.random() * cand.length)];
+      if (hidden && this.inView(s.x, s.y, this.L.topSurface(s.x, s.y)) && Math.hypot(s.x - P.x, s.y - P.y) < 55) continue;
+      return s;
+    }
+    return null;
+  }
+  // A point on a street sample, out on the pavement on one side.
+  pavement(s, i, side = Math.random() < 0.5 ? -1 : 1) {
+    const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
+    const tx = q[0] - o[0], ty = q[1] - o[1], tl = Math.hypot(tx, ty) || 1, off = side * Math.max(0.5, s.halfW - rnd(0.9, 1.6));
+    return [p[0] + (ty / tl) * off, p[1] - (tx / tl) * off];
+  }
+  spawnGroup() {
+    const idle = this.agents.filter((a) => !a.active && !a.officer);
+    const activeV = this.agents.filter((a) => a.active && !a.officer).length, want = this.target() - activeV;
+    // The constable on the beat.
+    const cop = this.agents.find((a) => a.officer && !a.active);
+    if (cop && !this.agents.some((a) => a.officer && a.active)) {
+      const s = this.findSpot(this.street, this.first ? 12 : 35, 70, !this.first);
+      if (s) { const [x, y] = this.pavement(s.s, s.i); if (this.free(x, y, x, y)) { this.activate(cop, x, y, rnd(0, TAU)); this.stroll(cop); } }
+      return;
+    }
+    if (want <= 0 || !idle.length) return;
+    const r0 = this.first ? 6 : 30, r1 = this.first ? 60 : 70, hidden = !this.first;
+    const kind = this.night ? pickW([['stroll', 0.65], ['chat', 0.35]])
+      : pickW([['stroll', 0.32], ['chat', 0.26], ['window', 0.18], ['dance', 0.12], ['carol', 0.12]]);
+    const take = (n) => idle.splice(0, Math.min(n, want, idle.length));
+    if (kind === 'window') {
+      const s = this.findSpot(this.shops, r0, r1, hidden); if (!s || !this.free(s.x, s.y, s.x, s.y)) return;
+      const [a] = take(1); this.activate(a, s.x, s.y, s.face);
+      a.task = { kind: 'window', until: rnd(12, 30), t: 0 }; a.who.play('browse');
+      return;
+    }
+    if (kind === 'stroll') {
+      const s = this.findSpot(this.street, r0, r1, hidden); if (!s) return;
+      const [x, y] = this.pavement(s.s, s.i); if (!this.free(x, y, x, y)) return;
+      const [a] = take(1); this.activate(a, x, y, 0); this.stroll(a, s.s, s.i);
+      return;
+    }
+    // Groups: chat on the pavement or in a square; dance and carol in the squares (or on a wide street).
+    const inPlaza = kind !== 'chat' || Math.random() < 0.35;
+    let cx, cy;
+    if (inPlaza) {
+      const p = this.findSpot(this.plazas, r0 - 10, r1 + 10, false); if (!p) return;
+      const a = rnd(0, TAU), r = rnd(0.3, 0.7) * p.r; cx = p.x + Math.cos(a) * r; cy = p.y + Math.sin(a) * r;
+      if (hidden && this.inView(cx, cy, this.L.topSurface(cx, cy)) && Math.hypot(cx - this.player.pos.x, cy - this.player.pos.y) < 55) return;
+    } else {
+      const s = this.findSpot(this.street, r0, r1, hidden); if (!s) return;
+      [cx, cy] = this.pavement(s.s, s.i);
+    }
+    const n = kind === 'chat' ? (Math.random() < 0.6 ? 2 : 3) : kind === 'dance' ? 2 + Math.floor(Math.random() * 3) : 3 + Math.floor(Math.random() * 2);
+    const R = kind === 'chat' ? (n === 2 ? 0.6 : 0.75) : kind === 'dance' ? 1.3 : 1.1;
+    const a0 = rnd(0, TAU), spots = [];
+    for (let k = 0; k < n; k++) {
+      // Carollers stand in an arc, facing the same way; the rest face the middle.
+      const ang = kind === 'carol' ? a0 + (k - (n - 1) / 2) * 0.55 : a0 + (k / n) * TAU;
+      const x = cx + Math.cos(ang) * R, y = cy + Math.sin(ang) * R;
+      if (!this.free(x, y, cx, cy) || Math.abs(this.L.topSurface(x, y) - this.L.topSurface(cx, cy)) > 0.4) continue;
+      spots.push([x, y, kind === 'carol' ? a0 + Math.PI : ang + Math.PI]);
+    }
+    if (spots.length < 2) return;
+    const members = take(spots.length);
+    if (members.length < 2) { idle.push(...members); return; }
+    const g = { kind, members, x: cx, y: cy, until: kind === 'chat' ? rnd(20, 45) : rnd(30, 60), t: 0, speaker: 0, turn: rnd(2, 4) };
+    members.forEach((a, k) => {
+      this.activate(a, spots[k][0], spots[k][1], spots[k][2]);
+      a.task = { kind: 'group', group: g, face: spots[k][2] };
+      a.who.play(kind === 'chat' ? 'talk' : kind);
+    });
+    this.groups.push(g);
+  }
+
+  // Walk along a street (the nearest one if none is given), on the pavement.
+  stroll(a, s = null, i = 0) {
+    if (!s) { const ns = this.L.nearestStreet(a.x, a.y, 40); if (!ns) { a.task = { kind: 'stand', until: 5, t: 0 }; return; } s = ns.s; i = ns.i; }
+    // Keep to the side of the street it's on.
+    const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
+    const side = Math.sign((a.x - p[0]) * (q[1] - o[1]) - (a.y - p[1]) * (q[0] - o[0])) || 1;
+    a.task = { kind: 'stroll', s, i, dir: Math.random() < 0.5 ? -1 : 1, side, until: rnd(25, 70), t: 0, pause: rnd(6, 16) };
+    a.who.play('walk');
+  }
+
+  // ---------- moving ----------
+  // Head toward (tx, ty) at `speed`, steering round whatever's in the way. Returns the distance left.
+  steer(a, tx, ty, speed, dt) {
+    const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy);
+    if (d < 0.05) return d;
+    const want = Math.atan2(dy, dx);
+    let go = null;
+    for (const off of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, 2.2, -2.2]) {
+      const h = want + off * (a.bias ?? 1), c = Math.cos(h), s = Math.sin(h);
+      if (this.free(a.x + c * 0.6, a.y + s * 0.6, a.x, a.y) && this.free(a.x + c * 1.4, a.y + s * 1.4, a.x, a.y)) { go = h; break; }
+    }
+    if (go === null) { a.stuck += dt; a.bias = -(a.bias ?? 1); return d; }
+    a.stuck = Math.max(0, a.stuck - dt);
+    a.heading += wrap(go - a.heading) * Math.min(1, dt * 7);
+    const step = Math.min(d, speed * dt) * Math.max(0, Math.cos(wrap(go - a.heading)));
+    const nx = a.x + Math.cos(a.heading) * step, ny = a.y + Math.sin(a.heading) * step;
+    if (this.free(nx, ny, a.x, a.y)) { a.x = nx; a.y = ny; }
+    return d;
+  }
+  face(a, h, dt) { a.heading += wrap(h - a.heading) * Math.min(1, dt * 5); }
+  // Keep out of each other's way (and the Grinch's).
+  separate(a, others) {
+    const P = this.player.pos;
+    const push = (ox, oy, r) => {
+      const dx = a.x - ox, dy = a.y - oy, d = Math.hypot(dx, dy);
+      if (d > 1e-3 && d < r) { const k = (r - d) * 0.5, nx = a.x + (dx / d) * k, ny = a.y + (dy / d) * k; if (this.free(nx, ny, a.x, a.y)) { a.x = nx; a.y = ny; } }
+    };
+    push(P.x, P.y, 1.3);
+    for (const b of others) if (b !== a && Math.abs(b.x - a.x) < 1 && Math.abs(b.y - a.y) < 1) push(b.x, b.y, 0.75);
+  }
+
+  // ---------- each frame ----------
+  update(dt, camera, playing) {
+    dt = Math.min(dt, 0.05);
+    camera.updateMatrixWorld();
+    this.m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.m4);
+    const P = this.player.pos, carrying = playing && this.player.load > 0 && !this.player.tumble;
+    this.alarmCool -= dt; this.catchCool -= dt;
+    // Top up the town around him (all at once the first time), stand down those far behind.
+    this.spawnT -= dt;
+    if (this.first) { for (let k = 0; k < 40; k++) this.spawnGroup(); this.first = false; }
+    else if (this.spawnT <= 0) { this.spawnT = 0.4; this.spawnGroup(); }
+    const active = this.agents.filter((a) => a.active);
+    for (const a of active) {
+      a.dist = Math.hypot(a.x - P.x, a.y - P.y);
+      if (a.dist > 85 && a.alarm?.kind !== 'pursue') this.deactivate(a);
+    }
+    // Nightfall: the extra Whos go home (quietly, out of sight).
+    let excess = this.agents.filter((a) => a.active && !a.officer).length - this.target();
+    for (const a of active) if (excess > 0 && a.active && !a.officer && !a.alarm && a.dist > 20 && !this.inView(a.x, a.y, a.z)) { this.deactivate(a); excess--; }
+    for (const g of this.groups) { g.members = g.members.filter((m) => m.active && m.task?.group === g); g.t += dt; }
+    this.groups = this.groups.filter((g) => g.members.length);
+    for (const g of this.groups) {
+      if (g.kind === 'chat') { g.turn -= dt; if (g.turn <= 0) { g.turn = rnd(1.8, 4.5); g.speaker = (g.speaker + 1 + Math.floor(Math.random() * (g.members.length - 1))) % g.members.length; } }
+      if (g.t > g.until || g.members.length < 2) { for (const m of g.members) this.stroll(m); g.members = []; }
+    }
+
+    const live = this.agents.filter((a) => a.active);
+    for (const a of live) {
+      a.dist = Math.hypot(a.x - P.x, a.y - P.y);
+      if (a.officer) this.officer(a, dt, carrying);
+      else this.villager(a, dt, carrying);
+      if (a.who.action === 'walk' || a.who.action === 'run' || a.who.action === 'panic') this.separate(a, live);
+      a.z += (this.ground(a.x, a.y) - a.z) * Math.min(1, dt * 12);
+    }
+
+    // Level of detail: the nearest few as full rigs, the rest as one mesh each.
+    live.sort((a, b) => a.dist - b.dist);
+    live.forEach((a, k) => {
+      const full = k < this.nFull && a.dist < 34, show = a.dist < 130;
+      a.node.visible = show;
+      a.node.position.set(a.x, a.z, -a.y); a.node.rotation.y = a.heading + Math.PI / 2;
+      a.who.root.visible = full; a.far.visible = show && !full;
+      const shadow = full && a.dist < 22 && !this.lite;
+      if (shadow !== a.shadow) { a.shadow = shadow; a.who.setShadows(shadow); }
+      const moving = ['walk', 'run', 'panic'].includes(a.who.action);
+      if (full) {
+        if (a.task?.group?.kind === 'chat') a.who.speaking = a.task.group.members[a.task.group.speaker] === a;
+        a.who.update(dt);
+      } else {
+        a.phase += dt * (a.who.action === 'walk' ? 1 / a.who.walkCycle : moving ? 1 / a.who.runCycle : a.who.action === 'dance' ? 1.8 : 0);
+        a.far.position.y = moving ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.05 : a.who.action === 'dance' ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.08 : 0;
+      }
+    });
+  }
+
+  villager(a, dt, carrying) {
+    const P = this.player.pos, T = a.task, al = a.alarm;
+    // Seeing the Grinch with a sack on his back: panic, then run for a constable.
+    if (!al && carrying && a.dist < 13 && Math.abs(P.z - a.z) < 3.5) {
+      a.alarm = { kind: 'startle', t: 0 };
+      if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
+      a.task = null;
+      a.who.replay('startle');
+      if (this.alarmCool <= 0) { this.alarmCool = 12; this.onAlarm?.(); }
+      return;
+    }
+    if (al) {
+      al.t += dt;
+      if (al.kind === 'startle') {
+        this.face(a, Math.atan2(P.y - a.y, P.x - a.x), dt);
+        if (al.t > 0.8) { al.kind = 'flee'; al.t = 0; al.cop = this.findCop(a); a.who.play('panic'); }
+        return;
+      }
+      if (al.kind === 'flee') {
+        const cop = al.cop?.active ? al.cop : (al.cop = this.findCop(a));
+        if (cop) {
+          const d = this.steer(a, cop.x, cop.y, a.who.runSpeed, dt);
+          if (d < 2.4 || al.t > 14) { this.alert(cop); al.kind = 'tell'; al.t = 0; a.who.play('talk'); a.who.speaking = true; }
+        } else {
+          // Away from the Grinch.
+          this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.who.runSpeed, dt);
+        }
+        if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
+        return;
+      }
+      if (al.kind === 'tell') {
+        // Telling the constable all about it, pointing the way.
+        if (al.cop) this.face(a, Math.atan2(al.cop.y - a.y, al.cop.x - a.x), dt);
+        if (al.t > 2.5) { al.kind = 'shaken'; al.t = 0; a.who.play('idle'); }
+        return;
+      }
+      if (al.kind === 'shaken') {
+        if (al.t > 4 && (!carrying || a.dist > 18)) { a.alarm = null; this.stroll(a); }
+        return;
+      }
+    }
+    // Friendly: a wave to the Grinch as he passes (he isn't carrying anything).
+    a.waveCool -= dt;
+    if (!carrying && a.dist < 6 && a.waveCool <= 0 && T?.kind !== 'wave') {
+      a.waveCool = rnd(25, 50);
+      if (Math.random() < 0.6) { a.resume = T; a.task = { kind: 'wave', t: 0 }; a.who.replay('wave'); return; }
+    }
+    this.routine(a, dt);
+  }
+
+  routine(a, dt) {
+    const T = a.task, P = this.player.pos;
+    if (!T) { this.stroll(a); return; }
+    T.t = (T.t ?? 0) + dt;
+    if (T.kind === 'wave') {
+      this.face(a, Math.atan2(P.y - a.y, P.x - a.x), dt);
+      if (T.t > 2.8) {
+        a.task = a.resume; a.resume = null;
+        const k = a.task?.kind;
+        a.who.play(!a.task ? 'idle' : k === 'stroll' ? 'walk' : k === 'window' ? 'browse' : k === 'group' ? (a.task.group.kind === 'chat' ? 'talk' : a.task.group.kind) : 'idle');
+        if (!a.task) this.stroll(a);
+      }
+      return;
+    }
+    if (T.kind === 'group') { this.face(a, T.face, dt); return; }
+    if (T.kind === 'window') { this.face(a, Math.atan2(Math.sin(T.face ?? a.heading), Math.cos(T.face ?? a.heading)), dt); if (T.t > T.until) this.stroll(a); return; }
+    if (T.kind === 'stand') { if (T.t > T.until) this.stroll(a); return; }
+    if (T.kind === 'stroll') {
+      // Now and then a stop to look about.
+      if (T.stop > 0) { T.stop -= dt; if (T.stop <= 0) a.who.play('walk'); return; }
+      T.pause -= dt;
+      if (T.pause <= 0) { T.pause = rnd(8, 20); T.stop = rnd(1.5, 4); a.who.play('idle'); return; }
+      const s = T.s;
+      const [tx, ty] = this.pavePoint(s, T.i, T.side);
+      const d = this.steer(a, tx, ty, a.who.walkSpeed * (a.officer ? 1 : rnd(0.95, 1.05)), dt);
+      if (d < 1.0) {
+        T.i += T.dir * 3;
+        if (T.i < 1 || T.i > s.pts.length - 2) { T.dir *= -1; T.i = Math.max(1, Math.min(s.pts.length - 2, T.i)); T.side *= -1; }
+      }
+      if (a.stuck > 2) { T.dir *= -1; T.i += T.dir * 3; T.i = Math.max(1, Math.min(s.pts.length - 2, T.i)); a.stuck = 0; }
+    }
+  }
+  pavePoint(s, i, side) {
+    const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
+    const tx = q[0] - o[0], ty = q[1] - o[1], tl = Math.hypot(tx, ty) || 1, off = side * Math.max(0.5, s.halfW - 1.2);
+    return [p[0] + (ty / tl) * off, p[1] - (tx / tl) * off];
+  }
+
+  // The nearest constable about (within 90 m), or one who comes round the corner ahead.
+  findCop(a) {
+    let best = null, bd = 90;
+    for (const c of this.agents) if (c.officer && c.active && c.alarm?.kind !== 'pursue') { const d = Math.hypot(c.x - a.x, c.y - a.y); if (d < bd) { bd = d; best = c; } }
+    if (best) return best;
+    const cop = this.agents.find((c) => c.officer && !c.active);
+    if (!cop) return null;
+    // Ahead of the Who, away from the Grinch, 20-40 m off.
+    const P = this.player.pos, away = Math.atan2(a.y - P.y, a.x - P.x);
+    let bestS = null, bs = -1e9;
+    for (const s of this.street) {
+      const d = Math.hypot(s.x - a.x, s.y - a.y);
+      if (d < 18 || d > 45) continue;
+      const score = Math.cos(Math.atan2(s.y - a.y, s.x - a.x) - away) * 10 - Math.abs(d - 28) * 0.2 + Math.random();
+      if (score > bs) { bs = score; bestS = s; }
+    }
+    if (!bestS) return null;
+    const [x, y] = this.pavement(bestS.s, bestS.i);
+    this.activate(cop, x, y, Math.atan2(a.y - y, a.x - x)); this.stroll(cop, bestS.s, bestS.i);
+    return cop;
+  }
+  alert(cop) {
+    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0 }; cop.task = null; cop.who.replay('whistle'); }
+  }
+
+  officer(a, dt, carrying) {
+    const P = this.player.pos, al = a.alarm;
+    // He sees the sacks himself.
+    if (!al && carrying && a.dist < 16 && Math.abs(P.z - a.z) < 3.5 && this.catchCool <= 0) this.alert(a);
+    if (al) {
+      al.t += dt;
+      const toward = Math.atan2(P.y - a.y, P.x - a.x);
+      if (al.kind === 'whistle') { this.face(a, toward, dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.who.play('run'); } return; }
+      if (al.kind === 'pursue') {
+        if (!carrying || this.catchCool > 0) { al.kind = 'scold'; al.t = 0; a.who.replay('halt'); return; }   // the sacks are gone: that'll do
+        if (al.t > 40 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
+        this.steer(a, P.x, P.y, a.who.runSpeed, dt);
+        if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
+        if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2) {
+          // Nabbed!
+          this.player.stumble('caught');
+          this.catchCool = 8;
+          this.onCaught?.();
+          al.kind = 'scold'; al.t = 0; a.who.replay('halt');
+        }
+        return;
+      }
+      if (al.kind === 'scold') { this.face(a, toward, dt); if (al.t > 3) { a.alarm = null; a.who.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 }; } return; }
+    }
+    if (a.task?.kind === 'stand') { a.task.t += dt; if (a.task.t > a.task.until) this.stroll(a); return; }
+    this.routine(a, dt);
+  }
+}

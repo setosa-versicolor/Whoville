@@ -16,6 +16,7 @@ import { makePost } from './post.js';
 import { BUILD } from './buildmat.js';
 import { Game, LEVELS, bestLevel } from './game.js';
 import { Markers } from './markers.js';
+import { Townsfolk } from './townsfolk.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -442,6 +443,7 @@ function frameBody() {
     if (r) showResult(r);
   }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
+  if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); }
   houses.updateLOD(camera, t);
   updateLampLights(t);
   heist.update(dt);
@@ -548,12 +550,20 @@ player.rig.onClumpFall = (p) => {
   puffs.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6, 3, 0.18 + Math.random() * 0.1, 0.95, 9.8, 0.2, 0);
   puffs.burst(p.x, p.z, p.y, 6, 0.25);
 };
+// ---------- the townsfolk ----------
+await loadStep('Waking the Whos…', 0.95);
+const folk = await Townsfolk.create({ L, scene, player, heist, lite });
+folk.onAlarm = () => toast('A Who saw your sacks! They’re running for the constable…');
+folk.onCaught = () => toast('Nabbed by the constable! Your sacks go flying.');
+folk.onEscape = () => toast('You gave the constable the slip!');
+window.__folk = folk;
 // ---------- menus, game mode, the top bar ----------
 houseTags = new Markers(scene, { color: '#ffd166', count: 26 });
 sackTags = new Markers(scene, { color: '#ff7a6b', size: 0.8, count: 20, xray: true });
 game = new Game({ L, scene, player, heist, houses, onReset: () => {
   for (const [i, h] of L.houses.entries()) if (h.stolen) { h.stolen = false; houses.markFresh(i); }
   stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;
+  folk.reset();
   heist.reset(); player.clearSacks();
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
