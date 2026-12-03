@@ -6,7 +6,7 @@ import { sackGeometry, SACK_MAT } from './heist.js';
 import { Spring, Gait, PointTracker, solveLeg, ANKLE_H } from './locomotion.js';
 
 // Our own original character: a tall, lanky, hunched green grump with shaggy fur,
-// long floppy ears, heavy-lidded amber eyes and a knitted mustard-and-plum scarf.
+// long floppy ears, big mismatched heavy-lidded eyes, a cold potato nose, a snaggle-toothed pout and a knitted mustard-and-plum scarf.
 // Built from jointed parts so the walk has knees and elbows; fur is thousands of
 // individual strands that sway in the wind; the scarf tails are a cloth simulation.
 // Local space: feet at y = 0, facing +z, about 2.4 m tall.
@@ -266,25 +266,36 @@ export class CharacterRig {
     head.add(new THREE.Mesh(skullGeo, skin));
     const muzzleGeo = new THREE.SphereGeometry(0.17, 20, 14); muzzleGeo.scale(1.25, 0.72, 1); muzzleGeo.translate(0, 0.13, 0.19);
     head.add(new THREE.Mesh(muzzleGeo, mat('#6fae42')));
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), dark); nose.scale.set(1.3, 0.9, 1); nose.position.set(0, 0.18, 0.35); head.add(nose);
+    // A big lumpy potato nose, ruddy from the cold.
+    const noseMat = mat('#94604c', { roughness: 0.55 });
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), noseMat); nose.scale.set(1.25, 0.92, 1); nose.position.set(0, 0.195, 0.345); head.add(nose);
+    const lump = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), noseMat); lump.position.set(0.04, 0.172, 0.368); head.add(lump);
+    // A lopsided frown over a pouty underbite, with one snaggle tooth poking up.
+    const lipMat = mat('#5c9636');
     const mouth = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.14, 0.05, 0.27), new THREE.Vector3(-0.06, 0.085, 0.33), new THREE.Vector3(0.06, 0.085, 0.33), new THREE.Vector3(0.14, 0.05, 0.27)]), 16, 0.012, 6), mat('#24381a'));
+      new THREE.Vector3(-0.13, 0.04, 0.29), new THREE.Vector3(-0.05, 0.078, 0.338), new THREE.Vector3(0.05, 0.082, 0.338), new THREE.Vector3(0.135, 0.058, 0.295)]), 16, 0.011, 6), mat('#24381a'));
     head.add(mouth);
+    const lip = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.1, 4, 10), lipMat); lip.rotation.z = Math.PI / 2; lip.scale.z = 0.7; lip.position.set(0.012, 0.052, 0.322); head.add(lip);
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.046, 8), mat('#f1e6c0', { roughness: 0.4 })); tooth.position.set(0.048, 0.092, 0.345); tooth.rotation.set(0.35, 0, -0.18); head.add(tooth);
+    // Big, mismatched, heavy-lidded eyes: one droops lower than the other, the pupils are large
+    // and soft (lit, not glowing), and they drift a touch inward. Grumpy, but you'd forgive him.
+    const irisMat = mat('#b07a2a', { roughness: 0.35 }), pupilMat = mat('#141008', { roughness: 0.2 });
     for (const s of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 16, 12), mat('#f4f1c9', { roughness: 0.4 }));
-      eye.position.set(s * 0.105, 0.29, 0.22); head.add(eye);
-      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), new THREE.MeshBasicMaterial({ color: '#e8901a' }));
-      iris.position.set(s * 0.1, 0.285, 0.282); head.add(iris);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshBasicMaterial({ color: '#111' }));
-      pupil.position.set(s * 0.099, 0.285, 0.31); head.add(pupil);
-      // A catchlight, so the eyes glint even in the dark.
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0075, 6, 4), new THREE.MeshBasicMaterial({ color: '#fffbe8' }));
-      glint.position.set(s * 0.099 - 0.008, 0.297, 0.318); head.add(glint);
-      // Heavy upper lid, half closed: the grump look.
-      const lid = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), skin);
-      lid.position.copy(eye.position); lid.rotation.x = 0.55; head.add(lid); (this.lids ??= []).push(lid);
-      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.12, 4, 8), dark);
-      brow.position.set(s * 0.1, 0.375, 0.24); brow.rotation.z = Math.PI / 2 + s * 0.38; head.add(brow);
+      const big = s < 0 ? 1.08 : 1, r = 0.078 * big;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat('#f4f1d8', { roughness: 0.3 }));
+      eye.position.set(s * 0.108, 0.295, 0.215); head.add(eye);
+      const look = new THREE.Group(); look.position.copy(eye.position); look.rotation.set(0.06, -s * 0.13, 0); head.add(look);
+      const iris = new THREE.Mesh(new THREE.SphereGeometry(0.043 * big, 16, 10), irisMat); iris.scale.z = 0.4; iris.position.z = r - 0.008; look.add(iris);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.027 * big, 14, 8), pupilMat); pupil.scale.z = 0.4; pupil.position.z = r + 0.002; look.add(pupil);
+      // A small catchlight, so there's a spark of life in them even in the dark.
+      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.008, 6, 4), new THREE.MeshBasicMaterial({ color: '#fffbe8' }));
+      glint.position.set(-0.012, 0.014, r + 0.009); look.add(glint);
+      // Heavy upper lids, the right one drooping lower.
+      const lid = new THREE.Mesh(new THREE.SphereGeometry(r + 0.007, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), skin);
+      lid.position.copy(eye.position); lid.userData.base = s < 0 ? 0.32 : 0.62; lid.rotation.x = lid.userData.base; lid.rotation.z = s * 0.3; head.add(lid); (this.lids ??= []).push(lid);
+      // Bushy brows: one scowling, the other cocked up in disbelief.
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.1, 4, 8), dark);
+      brow.position.set(s * 0.105, s < 0 ? 0.405 : 0.385, 0.25); brow.rotation.z = Math.PI / 2 + s * (s < 0 ? 0.1 : 0.3); head.add(brow);
       const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
       // Each ear hangs from a pivot at its root, so it can flop on springs (see secondary()).
       const pivot = new THREE.Group(); pivot.position.set(s * 0.22, 0.36, -0.02); head.add(pivot);
@@ -542,7 +553,9 @@ export class CharacterRig {
   // Where the mouth is, in world space (for breath puffs).
   mouthWorld(out = new THREE.Vector3()) { this.head.updateWorldMatrix(true, false); return out.set(0, 0.14, 0.42).applyMatrix4(this.head.matrixWorld); }
 
-  setNight(on) { for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000'); }
+  setNight(on) {
+    for (const m of this.skinMats) m.emissive.set(on ? '#1d3a12' : '#000000');
+  }
 
   // ---------- locomotion ----------
   springs() {
@@ -662,7 +675,7 @@ export class CharacterRig {
     const idleWander = idle * Math.sin(this.t * 0.31) * 0.25 * (1 - A.gazeW);
     const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idleWander + 0.4 * pelvisYaw + A.headY, dt);
     this.head.rotation.z = S.headZ.step(A.headZ, dt);
-    for (const lid of this.lids ?? []) lid.rotation.x = 0.55 + A.squint * 0.35;
+    for (const lid of this.lids ?? []) lid.rotation.x = lid.userData.base + A.squint * 0.35;
     if (this.shakeT <= 0) this.head.rotation.y = headY;
 
     // Arms: swing against the legs, out for balance wading or in the air, back for a jump.
