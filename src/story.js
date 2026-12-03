@@ -112,6 +112,8 @@ export function makeStory({ L, camera, player }) {
     // The point the flight is looking at: the snow detail, shadows and drifting powder follow it
     // (they normally follow Chuck), so the town is dressed wherever the camera is.
     get focus() { return active ? focus : null; },
+    // The close-up: no big out-of-focus flakes drifting across his face.
+    get closeUp() { return active && t > 34.5; },
     // The close-up's key light (fading up as the camera arrives), or null.
     get key() { if (!active) return null; key.k = Math.min(1, Math.max(0, (t - 30) / 5)); return key.k > 0 ? key : null; },
     start(done) {

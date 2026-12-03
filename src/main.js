@@ -470,6 +470,7 @@ function frameBody() {
   }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
   story.update(dt);
+  { const nf = flakes.near.pts.userData.portedTo ?? flakes.near.pts; nf.visible = !story.closeUp; }   // (the WebGPU copy, if it was ported)
   if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); __balls.update(dt); }
   houses.updateLOD(camera, t);
   updateLampLights(t);
