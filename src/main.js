@@ -586,7 +586,11 @@ player.rig.onClumpFall = (p) => {
 // ---------- the townsfolk ----------
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
-folk.onAlarm = () => toast('A townsperson saw your sacks! They’re running for the constable…');
+folk.onAlarm = () => {
+  const lv = game?.level;
+  if (lv?.maxSeen) { const n = game.spotted(); toast(n >= lv.maxSeen ? 'Spotted again! Lights are coming on all down the street…' : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
+  else toast(folk.rules.cops ? 'A townsperson saw your sacks! They’re running for the constable…' : 'A townsperson saw your sacks and ran off shrieking!');
+};
 folk.onCaught = (why) => game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
 folk.onBothered = (a, how) => { if (how === 'complain') toast('That one’s in a huff: off to fetch the constable…'); else if (how === 'cop') toast('You’ve hit a constable. He’s coming for you!'); };
 const balls = new Snowballs({ scene, L, heist, puffs, folk, player });
@@ -620,7 +624,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
   heist.reset(); player.clearSacks();
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
-game.missions = missions;
+game.missions = missions; game.folk = folk;
 const overlays = ['menu', 'levels', 'intro', 'result'];
 const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -637,7 +641,8 @@ function updateHud() {
   $('hudTime').textContent = fmt(game.timeLeft);
   $('hudTime').classList.toggle('low', game.timeLeft < 20);
   $('hudName').textContent = `Level ${lv.id} · ${lv.name}`;
-  $('hudGoals').innerHTML = game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('');
+  $('hudGoals').innerHTML = game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('')
+    + (lv.maxSeen ? `<span class="g">Spotted <b>${game.seen}/${lv.maxSeen}</b></span>` : '');
 }
 function openMenu() { show('menu'); }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
@@ -660,8 +665,9 @@ function startLevel(id) {
 }
 function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
-  $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : 'Out of time!';
-  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : 'The townsfolk are stirring. Try again?';
+  const seen = r !== 'won' && game.why === 'seen';
+  $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : seen ? 'Spotted!' : 'Out of time!';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : seen ? 'Too many neighbours saw your sacks, and now the whole street is awake. Try again, and keep to the shadows?' : 'The townsfolk are stirring. Try again?';
   $('resNext').style.display = r === 'won' && next ? '' : 'none';
   show('result');
 }

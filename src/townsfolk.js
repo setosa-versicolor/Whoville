@@ -52,6 +52,9 @@ export class Townsfolk {
     if (this.glow) scene.add(this.glow);
     this.agents = []; this.groups = [];
     this.night = true; this.enabled = false;
+    // Who's about, set per level: villagers (how many out at night; null for the usual) and
+    // cops (false: no constable walks the beat, and nobody can fetch one).
+    this.rules = { villagers: null, cops: true };
     this.nFull = lite ? 5 : 10;
     this.spawnT = 0; this.first = true; this.alarmCool = 0; this.catchCool = 0;
     this.frustum = new THREE.Frustum(); this.m4 = new THREE.Matrix4(); this.v = new THREE.Vector3();
@@ -160,7 +163,11 @@ export class Townsfolk {
   }
 
   setNight(n) { this.night = n; }
-  target() { return this.night ? (this.lite ? 2 : 4) : (this.lite ? 10 : 18); }
+  target() {
+    const v = this.rules.villagers;
+    if (v != null) return this.lite ? Math.min(v, Math.ceil(v * 0.7)) : v;
+    return this.night ? (this.lite ? 2 : 4) : (this.lite ? 10 : 18);
+  }
   reset() { for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
 
   activate(a, x, y, heading) {
@@ -198,7 +205,7 @@ export class Townsfolk {
     const activeV = this.agents.filter((a) => a.active && !a.officer).length, want = this.target() - activeV;
     // The constable on the beat.
     const cop = this.agents.find((a) => a.officer && !a.active);
-    if (cop && !this.agents.some((a) => a.officer && a.active)) {
+    if (cop && this.rules.cops && !this.agents.some((a) => a.officer && a.active)) {
       const s = this.findSpot(this.street, this.first ? 12 : 35, 70, !this.first);
       if (s) { const [x, y] = this.pavement(s.s, s.i); if (this.free(x, y, x, y)) { this.activate(cop, x, y, rnd(0, TAU)); this.stroll(cop); } }
       return;
@@ -502,6 +509,7 @@ export class Townsfolk {
 
   // The nearest constable about (within 90 m), or one who comes round the corner ahead.
   findCop(a) {
+    if (!this.rules.cops) return null;
     let best = null, bd = 90;
     for (const c of this.agents) if (c.officer && c.active && !c.post && c.alarm?.kind !== 'pursue') { const d = Math.hypot(c.x - a.x, c.y - a.y); if (d < bd) { bd = d; best = c; } }
     if (best) return best;
