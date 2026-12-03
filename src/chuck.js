@@ -30,9 +30,9 @@ export class Player {
     // drop he's standing at the edge of), sunk to the bottom of its print.
     this.footGround = (x, y) => {
       let g = -Infinity;
-      for (const h of this.L.surfaces(x, y)) if (h <= this.pos.z + 1.1 && h > g) g = h;
+      for (const h of this.surf(x, y)) if (h <= this.pos.z + 1.1 && h > g) g = h;
       if (g < this.pos.z - 0.7) g = this.pos.z;
-      return g + this.L.snowDepthAt(x, y) * 0.15;
+      return g + this.snowAt(x, y) * 0.15;
     };               // winding up a jump
     this.turnLook = 0;              // how far the way he wants to go is from where he faces (look() is the camera)
     this.prevHv = { x: 0, y: 0 }; this.acc = { f: 0, l: 0 };
@@ -44,7 +44,7 @@ export class Player {
   }
 
   spawn(x, y, facingDeg) {
-    const s = this.L.surfaces(x, y);
+    const s = this.surf(x, y);
     this.pos = { x, y, z: Math.max(...s) };
     this.vz = 0; if (this.hv) { this.hv.x = this.hv.y = 0; }
     this.heading = (facingDeg * Math.PI) / 180;
@@ -80,22 +80,28 @@ export class Player {
     this.lastLook = performance.now();
   }
   zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
-  jump() { if (!this.throwing) this.jumpQueued = true; }
+  jump() { if (!this.throwing && !this.disguise) this.jumpQueued = true; }
 
   // A snowball: he stops, reaches down into the snow, packs it, winds up and lets fly. It takes a
   // second and a bit, and he can't move meanwhile (so a charging constable may get to him first).
   // onThrowStart() may return a heading to turn to (a target); onThrow() fires at the release.
   static THROW = { release: 1.0, end: 1.4 };
   throwSnowball() {
-    if (this.tumble || !this.onGround || this.belly || this.throwing || this.crouchT > 0) return false;
+    if (this.tumble || !this.onGround || this.belly || this.throwing || this.crouchT > 0 || this.disguise) return false;
+    if (this.indoors) { this.onNoSnow?.(); return false; }   // (no snow to scoop up in here)
     this.throwing = { t: 0, released: false, aim: this.onThrowStart?.() ?? null };
     return true;
   }
 
+  // The ground under him: indoors (a level's shop interior, `indoors` = { surfaces, blocks }) its
+  // floor and furniture; outdoors, the town. No snow indoors.
+  surf(x, y) { return this.indoors ? this.indoors.surfaces(x, y) : this.L.surfaces(x, y); }
+  snowAt(x, y) { return this.indoors ? 0 : this.L.snowDepthAt(x, y); }
+
   // Can Chuck stand at (x, y) when his feet are at height z?
   groundAt(x, y, z) {
     const L = this.L;
-    const ok = L.surfaces(x, y).filter((h) => h <= z + 1.1);
+    const ok = this.surf(x, y).filter((h) => h <= z + 1.1);
     if (!ok.length) return null;          // a wall in the way
     const g = Math.max(...ok);
     for (const c of this.colliders) if (z + 1 > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r + 0.5) return null;
@@ -110,6 +116,7 @@ export class Player {
   }
 
   blocksCamera(x, y, z) {
+    if (this.indoors) return this.indoors.blocks(x, y, z);
     if (z < this.L.terrainHeight(x, y) + 0.5) return true;
     if (this.L.lairRock?.(x, y, z)) return true;
     for (const c of this.colliders) if (z > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r) return true;
@@ -131,6 +138,7 @@ export class Player {
     const usingStick = mag > 0.12;
     if (usingStick) { fwd = this.stick.y; strafe = this.stick.x; }
     let run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
+    if (this.disguise) run = false;   // (snowmen don't run)
     // Throwing a snowball: rooted to the spot, turning to face the target.
     if (this.throwing) {
       const T = this.throwing;
@@ -140,8 +148,9 @@ export class Player {
       if (T.t >= Player.THROW.end) this.throwing = null;
     }
     // Deep powder slows him down; packed streets don't.
-    const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
-    const speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
+    const depth = this.snowAt(this.pos.x, this.pos.y);
+    let speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
+    if (this.disguise) speed = Math.min(speed, this.disguise.speed);
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
@@ -177,7 +186,8 @@ export class Player {
         // Ledge guard: walking won't take you off a big drop (look a little ahead); jumping will.
         if (this.onGround) {
           const ux = (mx - this.pos.x) / stepLen, uy = (my - this.pos.y) / stepLen;
-          const ahead = Math.max(...this.L.surfaces(mx + ux * 0.9, my + uy * 0.9).filter((h) => h <= this.pos.z + 1.1), -50);
+          const ok = this.surf(mx + ux * 0.9, my + uy * 0.9).filter((h) => h <= this.pos.z + 1.1);
+          const ahead = ok.length || !this.indoors ? Math.max(...ok, -50) : this.pos.z;   // (indoors, furniture ahead is a wall, not a drop)
           if (gNext < this.pos.z - 2.5 || ahead < this.pos.z - 2.5) continue;
         }
         {
@@ -205,9 +215,9 @@ export class Player {
       if (this.slideDist > 0.3) { this.slideDist = 0; this.onSlide?.(this.pos.x, this.pos.y, this.pos.z, Math.atan2(this.hv.y, this.hv.x), hsp, onIce); }
     }
     // Vertical: gravity toward the highest surface underfoot.
-    const g = Math.max(-5, ...this.L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
+    const g = Math.max(-5, ...this.surf(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
     // Jumping: a quick crouch to wind up (under a tenth of a second), then the spring.
-    if ((k.has('Space') || this.jumpQueued) && this.onGround && this.crouchT === 0) this.crouchT = 0.075;
+    if ((k.has('Space') || this.jumpQueued) && this.onGround && this.crouchT === 0 && !this.disguise) this.crouchT = 0.075;
     this.jumpQueued = false;
     if (this.crouchT > 0) {
       this.crouchT = Math.max(0, this.crouchT - dt);
@@ -226,7 +236,7 @@ export class Player {
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
       if (!wasOnGround && vzBefore < -2) { this.rig.land(-vzBefore); this.camShake = Math.max(this.camShake ?? 0, Math.min(1, (-vzBefore - 4) / 10)); }
       if (!wasOnGround) {
-        const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.L.snowDepthAt(this.pos.x, this.pos.y);
+        const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.snowAt(this.pos.x, this.pos.y);
         this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
         // In snow, speed and depth decide: packed streets skid; deep powder at speed trips him.
         if (!ice && dd > 0.15 && hs > 6.5 && Math.random() < Math.min(0.95, (hs - 6.5) / 6 + (dd - 0.15) * 2.5)) hardLanding = true;
@@ -298,8 +308,10 @@ export class Player {
   }
 
   // ---------- sacks and tumbles ----------
-  addSack() { this.load++; this.rig.setSacks(this.load); this.balance = Math.min(0.95, this.balance + 0.08); }
-  clearSacks() { this.load = 0; this.rig.setSacks(0); this.balance = 0; }
+  // What's on his back: sacks, or a level's own loot (cargoView, e.g. a pie balanced on his head).
+  showLoad(n) { if (this.cargoView) { this.rig.setSacks(0); this.cargoView(n); } else this.rig.setSacks(n); }
+  addSack() { this.load++; this.showLoad(this.load); this.balance = Math.min(0.95, this.balance + 0.08); }
+  clearSacks() { this.load = 0; this.showLoad(0); this.balance = 0; }
 
   stumble(reason) {
     if (this.tumble) return;
@@ -311,7 +323,7 @@ export class Player {
       pitch: 0, pitchV: reason === 'fall' ? 5 : 0, roll: 0, rollV: (Math.random() - 0.5) * 3, landed: false, furrow: 0, reason };
     this.heading = dirT;
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
-    this.load = 0; this.rig.setSacks(0); this.balance = 0;
+    this.load = 0; this.showLoad(0); this.balance = 0;
     this.rig.joints();
     this.onTumble?.(reason);
   }
@@ -328,7 +340,7 @@ export class Player {
       const g = this.groundAt(nx, ny, this.pos.z);
       if (g !== null && g > this.pos.z - 2.5) { this.pos.x = nx; this.pos.y = ny; } else { T.vx *= -0.3; T.vy *= -0.3; }
     };
-    const ice = L.onIce(this.pos.x, this.pos.y), depth = L.snowDepthAt(this.pos.x, this.pos.y);
+    const ice = L.onIce(this.pos.x, this.pos.y), depth = this.snowAt(this.pos.x, this.pos.y);
     const ease = (u) => u * u * (3 - 2 * u);
     switch (T.stage) {
       case 'stagger': {   // arms windmilling, lurching forward, trying to catch himself
@@ -390,7 +402,7 @@ export class Player {
     }
     const stage = this.tumble ? T.stage : 'rise';
     this.rig.tumblePose(dt, stage, T.t, T.pitch);
-    const g = Math.max(-5, ...L.surfaces(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
+    const g = Math.max(-5, ...this.surf(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
     this.pos.z = g; this.vz = 0; this.onGround = true;
     // Body orientation: heading, then pitched onto his front, with a little roll.
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading + Math.PI / 2)
@@ -422,8 +434,8 @@ export class Player {
     this.dist = baseDist * (1 - 0.22 * cs.sneak + 0.15 * cs.rest);
     this.pitch = basePitch - 0.12 * cs.sneak - 0.08 * cs.rest;
     // In his lair: a close, low camera, so it stays under the rock ceiling.
-    cs.lair = (cs.lair ?? 0) + ((this.L.inLair?.(this.pos.x, this.pos.y) ? 1 : 0) - (cs.lair ?? 0)) * Math.min(1, dt * 3);
-    if (cs.lair > 0.01) { this.dist += (Math.min(this.dist, 3.6) - this.dist) * cs.lair; this.pitch += (Math.min(this.pitch, 0.18) - this.pitch) * cs.lair; }
+    cs.lair = (cs.lair ?? 0) + ((this.L.inLair?.(this.pos.x, this.pos.y) || this.indoors ? 1 : 0) - (cs.lair ?? 0)) * Math.min(1, dt * 3);
+    if (cs.lair > 0.01) { const [cd, cp] = this.indoors?.cam ?? [3.6, 0.18]; this.dist += (Math.min(this.dist, cd) - this.dist) * cs.lair; this.pitch += (Math.min(this.pitch, cp) - this.pitch) * cs.lair; }
     const target = V(this.pos.x + cs.lx, this.pos.y + cs.ly, this.pos.z + lookH);
     // Pull the camera in front of any building between it and Chuck. On narrow
     // streets, try swinging up over the rooftops first, so it doesn't end up in his fur.
@@ -441,7 +453,7 @@ export class Player {
     };
     let best = clearFrac(this.pitch);
     for (const lift of [0.35, 0.7, 1.1]) {
-      if (best.f > 0.6) break;
+      if (best.f > 0.6 || this.indoors) break;   // (indoors there's no going over the roof)
       const alt = clearFrac(Math.min(1.35, this.pitch + lift));
       if (alt.f > best.f + 0.15) best = alt;
     }

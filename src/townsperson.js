@@ -272,6 +272,21 @@ export const WARDROBE = {
       const strap = []; for (let i = 0; i <= 12; i++) { const a = Math.PI * (i / 12); strap.push(new THREE.Vector3(-Math.cos(a) * R * 1.0, -R * 0.19 - Math.sin(a) * R * 1.22, Math.sin(a) * R * 0.7 + R * 0.1)); }
       c.mesh(taperTube(strap, 0.007, 0.007, 5), c.mat({ color: '#1a120c', roughness: 0.4 }), g);
     },
+    // A baker's toque: a tall, puffed, pleated white hat with a band.
+    toque(c, { color = '#fbfaf6' } = {}) {
+      const { rig, m } = c, R = m.headR, cloth = c.mat({ color, roughness: 0.9 });
+      for (const h of c.person.hairLinks) h.g.visible = false;
+      const g = new THREE.Group(); g.position.set(0, R * 1.05, -R * 0.05); g.rotation.x = -0.12; rig.head.add(g);
+      const band = c.mesh(new THREE.CylinderGeometry(R * 0.96, R * 0.98, R * 0.42, 28, 1, true), cloth, g); band.position.y = R * 0.1;
+      // The puff: a pleated (fluted) lathe, wider at the top, with a domed crown.
+      const prof = []; for (let i = 0; i <= 14; i++) { const u = i / 14; prof.push(new THREE.Vector2(R * (1.0 + 0.32 * Math.sin(u * Math.PI * 0.8)) * (u > 0.85 ? Math.cos((u - 0.85) / 0.15 * Math.PI / 2) : 1) + 0.001, R * 0.3 + u * R * 1.5)); }
+      const puff = new THREE.LatheGeometry(prof, 36), pp = puff.attributes.position;
+      for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), z = pp.getZ(i), a = Math.atan2(z, x), k = 1 + 0.06 * Math.cos(a * 12); pp.setX(i, x * k); pp.setZ(i, z * k); }
+      puff.computeVertexNormals();
+      c.mesh(puff, cloth, g);
+      for (const e of c.person.eyes) { e.browY = Math.min(e.browY, R * 1.3); e.brow.position.y = e.browY; }
+      c.person.browMax = 0.4;
+    },
     none() {},
   },
   face: {
@@ -297,6 +312,17 @@ export const WARDROBE = {
       c.mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.34, 10), c.mat({ map: stripeTex('#ffffff', '#d62828', 10), roughness: 0.4 }), g).position.y = -0.15;
       c.mesh(new THREE.SphereGeometry(0.03, 10, 8), c.mat({ color: '#d62828', roughness: 0.4 }), g).position.y = 0.02;
     },
+    // A baker's apron: a white bib and skirt tied over the jumper, a dusting of flour.
+    apron(c, { color = '#fbfaf6' } = {}) {
+      const { rig, m } = c, mat = c.mat({ color, roughness: 0.95, side: THREE.DoubleSide });
+      const y0 = -m.T * 0.05, y1 = m.T * 0.72, n = 10, pts = [];
+      for (let i = 0; i <= n; i++) { const y = y0 + (y1 - y0) * (i / n); pts.push(new THREE.Vector2(m.rAt(Math.max(0, y)) + 0.05, y)); }
+      const bib = new THREE.LatheGeometry(pts, 20, -Math.PI * 0.32, Math.PI * 0.64);   // the front only
+      c.mesh(bib, mat, rig.torso);
+      const sk = []; for (let i = 0; i <= 6; i++) { const u = i / 6; sk.push(new THREE.Vector2(m.rAt(0.02) + 0.03 + u * 0.05, 0.02 - u * m.thigh * 0.85)); }
+      rig.apronSkirt = c.mesh(new THREE.LatheGeometry(sk, 16, -Math.PI * 0.36, Math.PI * 0.72), mat, rig.hips);
+      const tie = c.mesh(new THREE.TorusGeometry(m.rAt(m.T * 0.16) + 0.024, 0.012, 5, 30), mat, rig.torso); tie.rotation.x = Math.PI / 2; tie.position.y = m.T * 0.16;
+    },
     badge(c, { color = '#d8b04a' } = {}) {
       const { rig, m } = c, y = m.T * 0.7, star = new THREE.Shape();
       for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI * 2 + Math.PI / 2, r = k % 2 ? 0.022 : 0.05; k ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
@@ -312,6 +338,10 @@ export const CHARACTERS = {
     name: 'Villager', body: { height: 1, girth: 1, shape: 'pear' }, skin: '#f2c9a5', eyes: '#4a8a3a', persona: 'cheery',
     outfit: { top: 'sweater', legs: 'stockings', feet: 'curly', hands: 'mittens', neck: 'scarf', hair: 'spiral', headwear: 'earmuffs', face: 'none', extras: [] },
   },
+  baker: {
+    name: 'Baker', body: { height: 1.05, girth: 1.35, shape: 'pear', head: 1.02 }, skin: '#f4c7a2', eyes: '#5a3a22', brow: '#d9d4cc', persona: 'cheery',
+    outfit: { top: ['sweater', { color: '#e98aa8', buttons: '#fff3e6' }], legs: ['stockings', { a: '#fff3e6', b: '#e98aa8' }], feet: 'curly', hands: ['mittens', { color: '#fbfaf6' }], neck: 'none', hair: ['tuft', { color: '#d9d4cc' }], headwear: 'toque', face: ['moustache', { color: '#e6e1da' }], extras: ['apron'] },
+  },
   officer: {
     name: 'Officer', body: { height: 1.16, girth: 1.32, shape: 'barrel', head: 1.04 }, skin: '#eebfa0', eyes: '#3a5a8a', brow: '#5a3a22', persona: 'officer',
     outfit: { top: 'greatcoat', legs: 'trousers', feet: 'shiny', hands: 'gloves', neck: 'whistle', hair: 'tuft', headwear: 'helmet', face: 'moustache', extras: ['baton', 'badge'] },
@@ -319,7 +349,7 @@ export const CHARACTERS = {
 };
 // The actions each persona plays (the studio shows these).
 export const ACTIONS = {
-  cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle', 'knocked'],
+  cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle', 'knocked', 'doze'],
   officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle', 'knocked'],
 };
 const pickOf = (p) => (Array.isArray(p) ? p : [p, {}]);
@@ -674,6 +704,20 @@ export class Townsperson {
       P.torsoX -= 0.05 * k; P.headX -= 0.06 * k; P.smile = 0.45; P.tip = 0.5 * k;
       if (u > 2.4) this.play('idle');
     }
+    // Dozing on his feet: chin on chest, hands folded on the tummy, a slow snoring sway, and now
+    // and then a snort and a jerk of the head. `stir` (0..1, set from outside) half-wakes him:
+    // the head comes up, the eyes flicker, the snoring stops.
+    let sleep = 0;
+    if (A === 'doze') {
+      const st = this.stir ?? 0, br = Math.sin(t * 1.4), jerk = (t % 11) < 0.35 ? Math.sin(((t % 11) / 0.35) * Math.PI) : 0;
+      sleep = 1 - st * 0.85;
+      P.headX += (0.55 + br * 0.06) * sleep - jerk * 0.4 - st * 0.1; P.headZ += 0.12 * sleep + Math.sin(t * 0.4) * 0.05;
+      P.torsoX += 0.12 * sleep + br * 0.02; P.hipZ += Math.sin(t * 0.5) * 0.03; P.squash += br * 0.03;
+      for (const s of ['L', 'R']) { P['shX' + s] = -0.55; P['el' + s] = -1.55; P['shY' + s] = 0; }
+      P.shZL = 0.55; P.shZR = -0.55;
+      P.mouth = Math.max(0, br) * 0.35 * sleep; P.smile = 0.5; P.browL = P.browR = -0.2 * sleep + st * 0.8;
+      P.headY += st * Math.sin(t * 3) * 0.4;
+    }
     // Knocked flat by a snowball: down on the bottom, legs in the air, seeing stars; then up again.
     let knock = 0;
     if (A === 'knocked') {
@@ -706,6 +750,7 @@ export class Townsperson {
     let lid = 1;
     if (this.blinkT < 0.12) lid = this.blinkT < 0 ? 1 : Math.abs(this.blinkT - 0.06) / 0.06;
     if (this.blinkT < 0) this.blinkT = Math.random() < 0.2 ? 0.25 : 2 + Math.random() * 3.5;
+    if (sleep > 0) lid = Math.max(0, 1 - sleep * 1.2) * (0.6 + 0.4 * Math.sin(t * 7));   // eyes shut (fluttering, stirring)
 
     const st = (k, v) => S[k].step(v, dt);
     this.hips.position.y = m.hipsY + st('hipY', P.hipY);

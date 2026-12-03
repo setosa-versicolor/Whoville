@@ -978,8 +978,12 @@ function townProps(L, colliders, animated) {
     put(stall(r), x, y, 0, a + Math.PI);
     colliders.push({ x, y, r: 1.7, zMin: -1, zMax: 3 });
   }
-  put(snowman(r), qx + 26, qy - 14, 0, Math.PI);
-  colliders.push({ x: qx + 26, y: qy - 14, r: 0.8, zMin: -1, zMax: 3.5 });
+  // The square's snowman is its own mesh (a level has Chuck hide inside it and shuffle about).
+  const smMesh = new THREE.Mesh(mergeGeometries(snowman(r)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  smMesh.castShadow = true; smMesh.position.copy(V(qx + 26, qy - 14, 0)); smMesh.rotation.y = Math.PI;
+  const smCol = { x: qx + 26, y: qy - 14, r: 0.8, zMin: -1, zMax: 3.5 };
+  colliders.push(smCol);
+  L.squareSnowman = { mesh: smMesh, collider: smCol, x: qx + 26, y: qy - 14, face: Math.PI };
   const top = V(qx, qy, 33.5), strands = 10;
   for (let k = 0; k < strands; k++) {
     const a = (k / strands) * Math.PI * 2 + 0.1, rr = QR - 3, px = qx + rr * Math.cos(a), py = qy + rr * Math.sin(a);
@@ -1084,6 +1088,7 @@ function townProps(L, colliders, animated) {
   const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   bm.castShadow = true; bm.receiveShadow = true;
   g.add(bm, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+  if (L.squareSnowman) g.add(L.squareSnowman.mesh);
   for (const sg of signs) {
     // Two single-sided boards back to back, so the lettering reads the right way from both sides.
     const mat = new THREE.MeshStandardMaterial({ map: signTexture(sg.text), roughness: 0.9 });

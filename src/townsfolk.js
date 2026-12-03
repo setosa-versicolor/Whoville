@@ -61,7 +61,7 @@ export class Townsfolk {
   }
 
   async build() {
-    const nV = this.lite ? 12 : 20, nO = 2;
+    const nV = this.lite ? 12 : 20, nO = 4;   // (constables: one on patrol, more for guard duty in some levels)
     for (let i = 0; i < nV + nO; i++) {
       const officer = i >= nV, spec = officer ? CHARACTERS.officer : randomVillager(i * 7 + 3);
       const person = new Townsperson(spec).compact(), far = buildFar(spec), node = new THREE.Group();
@@ -147,6 +147,7 @@ export class Townsfolk {
     a.lookT = (a.lookT ?? Math.random() * 0.15) - dt;
     if (a.lookT > 0) return a.seen;
     a.lookT = 0.15;
+    if (this.player.hidden) return (a.seen = false);   // indoors, or inside a snowman
     const P = this.player.pos, dx = P.x - a.x, dy = P.y - a.y, d = Math.hypot(dx, dy);
     a.seen = d < range && Math.abs(P.z - a.z) < 8 && (looking || d < 3.5 || Math.cos(Math.atan2(dy, dx) - a.heading) > -0.25)
       && this.clear(a.x, a.y, a.z + 1.5, P.x, P.y, P.z + 1.4);
@@ -167,6 +168,7 @@ export class Townsfolk {
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
+    a.post = null;
     a.active = false; a.node.visible = false; a.alarm = null;
     if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
     a.task = null;
@@ -253,6 +255,7 @@ export class Townsfolk {
 
   // Walk along a street (the nearest one if none is given), on the pavement.
   stroll(a, s = null, i = 0) {
+    if (a.post) { a.task = { ...a.post, t: 0 }; a.person.play('idle'); return; }   // back to his post
     if (!s) { const ns = this.L.nearestStreet(a.x, a.y, 40); if (!ns) { a.task = { kind: 'stand', until: 5, t: 0 }; return; } s = ns.s; i = ns.i; }
     // Keep to the side of the street it's on.
     const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
@@ -457,6 +460,23 @@ export class Townsfolk {
       return;
     }
     if (T.kind === 'group') { this.face(a, T.face, dt); return; }
+    // On guard: standing at a post, sweeping his gaze to and fro across an arc...
+    if (T.kind === 'post') {
+      if (Math.hypot(T.x - a.x, T.y - a.y) > 0.5) { a.person.play('walk'); this.steer(a, T.x, T.y, a.person.walkSpeed, dt); return; }
+      if (a.person.action === 'walk') a.person.play('idle');
+      const sw = Math.sin((T.t / T.period) * TAU + T.phase), dwell = Math.sign(sw) * Math.pow(Math.abs(sw), 0.6);   // (lingering at each end)
+      a.heading += wrap(T.face + T.arc * dwell - a.heading) * Math.min(1, dt * 5);
+      return;
+    }
+    // ...or walking a beat round and round a spot.
+    if (T.kind === 'beat') {
+      T.ang = T.ang ?? Math.atan2(a.y - T.cy, a.x - T.cx);
+      const aim = T.ang + T.dir * 0.35, d = this.steer(a, T.cx + Math.cos(aim) * T.r, T.cy + Math.sin(aim) * T.r, a.person.walkSpeed * 0.8, dt);
+      if (a.person.action !== 'walk') a.person.play('walk');
+      if (d < 2.5 || a.stuck > 0.5) T.ang += T.dir * dt * (a.person.walkSpeed * 0.8) / T.r;
+      if (a.stuck > 2) { T.dir *= -1; a.stuck = 0; }
+      return;
+    }
     if (T.kind === 'window') { this.face(a, Math.atan2(Math.sin(T.face ?? a.heading), Math.cos(T.face ?? a.heading)), dt); if (T.t > T.until) this.stroll(a); return; }
     if (T.kind === 'stand') { if (T.t > T.until) this.stroll(a); return; }
     if (T.kind === 'stroll') {
@@ -483,9 +503,9 @@ export class Townsfolk {
   // The nearest constable about (within 90 m), or one who comes round the corner ahead.
   findCop(a) {
     let best = null, bd = 90;
-    for (const c of this.agents) if (c.officer && c.active && c.alarm?.kind !== 'pursue') { const d = Math.hypot(c.x - a.x, c.y - a.y); if (d < bd) { bd = d; best = c; } }
+    for (const c of this.agents) if (c.officer && c.active && !c.post && c.alarm?.kind !== 'pursue') { const d = Math.hypot(c.x - a.x, c.y - a.y); if (d < bd) { bd = d; best = c; } }
     if (best) return best;
-    const cop = this.agents.find((c) => c.officer && !c.active);
+    const cop = this.agents.find((c) => c.officer && !c.active && !c.post);
     if (!cop) return null;
     // Ahead of the townsperson, away from Chuck, 20-40 m off.
     const P = this.player.pos, away = Math.atan2(a.y - P.y, a.x - P.x);
@@ -558,7 +578,7 @@ export class Townsfolk {
       const toward = Math.atan2(P.y - a.y, P.x - a.x);
       if (al.kind === 'whistle') { this.face(a, Math.atan2(al.last.y - a.y, al.last.x - a.x), dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.person.play('run'); } return; }
       if (al.kind === 'pursue') {
-        const bother = al.reason === 'bother';
+        const bother = al.reason && al.reason !== 'sacks';   // (snowball trouble, or a guard: it's Chuck himself he's after)
         if (bother ? !this.playing : (!carrying || this.catchCool > 0)) { al.kind = 'scold'; al.t = 0; a.person.replay('halt'); return; }   // the sacks are gone: that'll do
         if (al.t > 45 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
         // After him while he can see him; otherwise to where he last saw him, then a search.
@@ -572,7 +592,7 @@ export class Townsfolk {
         const left = this.steer(a, al.last.x, al.last.y, a.person.runSpeed, dt);
         if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.person.play('idle'); }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
-        if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2 && !this.player.tumble) {
+        if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2 && !this.player.tumble && !this.player.hidden) {
           // Nabbed! (Or, for the snowballs, knocked into the snow and told off.)
           this.player.stumble('caught');
           this.catchCool = 8;

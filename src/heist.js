@@ -67,11 +67,13 @@ export class Heist {
     // Sled.
     const [sx, sy] = sledPos;
     this.sled = { x: sx, y: sy, z: L.topSurface(sx, sy) };
+    this.sledHome = [sx, sy, sledFacing];
     this.sledGroup = sledModel();
     this.sledGroup.position.copy(V(sx, sy, this.sled.z));
     this.sledGroup.rotation.y = sledFacing;
     scene.add(this.sledGroup);
-    colliders.push({ x: sx, y: sy, r: 1.9, zMin: this.sled.z - 1, zMax: this.sled.z + 2 });
+    this.sledCols = [{ x: sx, y: sy, r: 1.9, zMin: this.sled.z - 1, zMax: this.sled.z + 2 }];
+    colliders.push(this.sledCols[0]);
     // The heap of presents in the sled (instanced, grows as sacks arrive).
     const GIFT = ['#e2504f', '#3fa7a0', '#f2c14e', '#8a5a9e', '#6f9a4a', '#3c6fa8', '#f07a55'];
     this.heap = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), new THREE.MeshStandardMaterial({ roughness: 0.7 }), 240);
@@ -103,6 +105,7 @@ export class Heist {
     this.beamMat = beamMat;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 4.2, 90, 24, 1, true), beamMat);
     beam.position.copy(V(sx, sy, this.sled.z + 45)); beam.renderOrder = 4; beam.frustumCulled = false;
+    this.beam = beam;
     scene.add(beam);
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 6), new THREE.MeshStandardMaterial({ color: '#5b3d27' }));
     pole.position.set(-1.9, 3, 1.1); this.sledGroup.add(pole);
@@ -111,17 +114,29 @@ export class Heist {
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9, 8, 1), new THREE.MeshStandardMaterial({ color: '#e2504f', side: THREE.DoubleSide }));
     flag.geometry.translate(0.8, 0, 0); flag.position.set(-1.9, 5.4, 1.1); this.sledGroup.add(flag);
     this.flag = flag;
-    colliders.push({ x: sx + 0, y: sy, r: 0.3, zMin: this.sled.z - 1, zMax: this.sled.z + 6 });
+    this.sledCols.push({ x: sx + 0, y: sy, r: 0.3, zMin: this.sled.z - 1, zMax: this.sled.z + 6 });
+    colliders.push(this.sledCols[1]);
 
     // Hook the player's tumbles.
     player.onStumble = (pos, load, heading, speed) => this.scatter(pos, load, heading, speed);
   }
 
+  // Park the sled somewhere else (a level's getaway spot), or back home (no arguments).
+  moveSled(x = this.sledHome[0], y = this.sledHome[1], facing = this.sledHome[2]) {
+    const z = this.L.topSurface(x, y);
+    Object.assign(this.sled, { x, y, z });
+    this.sledGroup.position.copy(V(x, y, z)); this.sledGroup.rotation.y = facing;
+    this.beam.position.copy(V(x, y, z + 45));
+    for (const c of this.sledCols) { c.x = x; c.y = y; c.zMax += z - c.zMin - 1; c.zMin = z - 1; }
+  }
+  // What he's carrying, if not sacks: { geo, mat } (a level's special loot, e.g. a pie).
+  cargoMesh() { return this.cargo ? new THREE.Mesh(this.cargo.geo, this.cargo.mat) : new THREE.Mesh(this.geo, SACK_MAT); }
+
   // A tumble flings every sack off his back.
   scatter(pos, n, heading, speed) {
     const base = V(pos.x, pos.y, pos.z);
     for (let i = 0; i < n; i++) {
-      const mesh = new THREE.Mesh(this.geo, SACK_MAT);
+      const mesh = this.cargoMesh();
       mesh.castShadow = true;
       const a = heading + Math.PI + (Math.random() - 0.5) * 2.6, s = 2 + Math.random() * 3 + speed * 0.35;
       const p = base.clone().add(new THREE.Vector3(0, 1.6 + (i % 4) * 0.45, 0));
@@ -232,7 +247,7 @@ export class Heist {
     if (!P.tumble && P.load > 0 && Math.hypot(P.pos.x - sl.x, P.pos.y - sl.y) < 4.5 && Math.abs(P.pos.z - sl.z) < 3) {
       const n = P.load;
       for (let i = 0; i < n; i++) {
-        const mesh = new THREE.Mesh(this.geo, SACK_MAT);
+        const mesh = this.cargoMesh();
         const from = pp.clone().add(new THREE.Vector3(0, 1.8 + i * 0.4, 0));
         this.scene.add(mesh);
         this.flying.push({ mesh, from, to: V(sl.x, sl.y, sl.z + 1.6), t: -i * 0.12 });

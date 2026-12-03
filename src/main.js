@@ -18,6 +18,7 @@ import { Game, LEVELS, bestLevel } from './game.js';
 import { Markers } from './markers.js';
 import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
+import { Missions } from './missions.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -126,7 +127,21 @@ const nearLamps = [], lampTmp = new THREE.Vector3();
 const bulbLights = [];
 let bulbTick = 0;
 if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLight('#ffffff', 0, 4.5, 2); scene.add(bl); bulbLights.push(bl); }
+let indoorLights = null;   // (inside a shop: its own lights, borrowed from the pool)
 function updateLampLights(time) {
+  if (indoorLights) {
+    const [top, ...rest] = indoorLights;
+    lampSpot.position.copy(top.pos); lampSpot.target.position.copy(top.pos).add(lampTmp.set(0, -6, 0)); lampSpot.target.updateMatrixWorld();
+    lampSpot.color.set(top.color); lampSpot.intensity = top.intensity; lampSpot.angle = 1.3; lampSpot.distance = top.distance;
+    lampLights.forEach((pl, i) => {
+      const l = rest[i];
+      if (!l) { pl.intensity = 0; return; }
+      pl.position.copy(l.pos); pl.color.set(l.color); pl.intensity = l.intensity; pl.distance = l.distance; pl.decay = l.decay;
+    });
+    return;
+  }
+  lampSpot.color.set('#ffb468'); lampSpot.angle = 0.8; lampSpot.distance = 40;
+  for (const pl of lampLights) { pl.color.set('#ffad5c'); pl.distance = 40; pl.decay = 1.3; }
   const night = mode === 'night';
   nearLamps.length = 0;
   if (night) {
@@ -198,15 +213,19 @@ player.onMove = (x, y, z, heading, dist) => {
   } else furrowFrom = null;
 };
 player.onLand = (x, y, z, impact) => {
+  if (player.indoors) return;
   const d = L.snowDepthAt(x, y);
   if (d <= 0) return;
   const s = Math.min(1, impact / 12);
   trail.stamp(x, -y, player.heading, 0.9 + s * 0.5, 0.8 + s * 0.4, 1, 0.9);
   puffs.burst(x, -y, z + d * 0.6, Math.round(20 + 40 * s), 0.6 + s);
 };
+let promptText = '';
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 let nearRoofs = [], nearTrees = [], nearWalls = [], roofTimer = 0;
 // Skidding: a spray of snow (or ice crystals) and skid marks behind his feet.
 player.onSlide = (x, y, z, dir, speed, ice) => {
+  if (player.indoors) return;
   if (!ice) {
     const d = L.snowDepthAt(x, y);
     // Belly-sliding leaves a body-wide groove (a furrow joined up behind him); skids a narrower one.
@@ -247,7 +266,7 @@ const SPOT_NAMES = { Digit1: 'Crumpit Overlook', Digit2: 'North Bridge', Digit3:
 let toastTimer = 0;
 function toast(text) {
   $('toast').textContent = text; $('toast').classList.add('on');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), Math.max(1600, text.length * 60));
 }
 let spotIndex = +(params.get('spot') ?? 1) - 1;
 function travel(code) {
@@ -258,6 +277,7 @@ function travel(code) {
 const actions = {
   jump: () => player.jump(),
   pilfer: () => {
+    if (!paused && game?.mission?.interact()) return;   // (a level's own action: enter, grab, hide…)
     if (!near || player.tumble) return;
     if (player.load >= player.maxLoad) { toast('Too many sacks! Get them to the sled'); return; }
     near.stolen = true; stolen++;
@@ -300,6 +320,7 @@ function nearestHouse() {
 
 function whereAmI() {
   const { x, y, z } = player.pos;
+  if (player.indoors) return 'Inside the Tiered Bakery';
   if (L.inLair?.(x, y)) return "Chuck's cave";
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
   if (L.onBalcony(x, y)) return 'Summit balcony';
@@ -507,14 +528,23 @@ function frameBody() {
     let lampD = 99;
     if (night) for (const g of lampGlobes) lampD = Math.min(lampD, Math.hypot(g.x - P.x, g.y - P.z - 3.5, -g.z - P.y));
     player.mood = {
-      sneak: eye ? Math.min(1, (16 - ed) / 6) : 0,
+      sneak: player.indoors ? 0.8 : eye ? Math.min(1, (16 - ed) / 6) : 0,
       gaze: eye ? { x: eye.door.x, y: eye.door.y, z: eye.z + 1.5 } : null,
       shiver: Math.max(0, Math.min(1, (wind.gust - 0.55) / 0.3)),
       squint: night ? Math.max(0, Math.min(1, (6 - lampD) / 3)) : 0.15,
     };
   }
-  $('prompt').style.display = near ? 'block' : 'none';
-  $('btnPilfer').style.display = near ? 'grid' : 'none';
+  // The action button: a level's own action (enter, grab, hide…) or pilfer.
+  const mp = game?.mission && !paused ? game.mission.prompt() : null, ptext = mp ? `Press <b>E</b> to ${mp.text}` : 'Press <b>E</b> to pilfer';
+  if (ptext !== promptText) { promptText = ptext; $('prompt').innerHTML = ptext; $('btnPilfer').textContent = mp ? mp.btn : 'Pilfer'; }
+  $('prompt').style.display = near || mp ? 'block' : 'none';
+  $('btnPilfer').style.display = near || mp ? 'grid' : 'none';
+  // A level's meter (the baker's sleep, the guards' suspicion).
+  {
+    const m = game?.mission?.meter?.() ?? null;
+    $('meter').classList.toggle('on', !!m);
+    if (m) { if ($('meterLabel').textContent !== m.label) $('meterLabel').textContent = m.label; $('meterFill').style.width = `${Math.round(clamp01(m.value) * 100)}%`; $('meter').classList.toggle('warn', !!m.warn); }
+  }
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
   $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
@@ -557,23 +587,40 @@ player.rig.onClumpFall = (p) => {
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
 folk.onAlarm = () => toast('A townsperson saw your sacks! They’re running for the constable…');
-folk.onCaught = (why) => toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
+folk.onCaught = (why) => game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
 folk.onBothered = (a, how) => { if (how === 'complain') toast('That one’s in a huff: off to fetch the constable…'); else if (how === 'cop') toast('You’ve hit a constable. He’s coming for you!'); };
 const balls = new Snowballs({ scene, L, heist, puffs, folk, player });
 player.onThrowStart = () => balls.aim();
 player.onThrow = () => balls.launch();
+player.onNoSnow = () => toast('No snow in here to make a snowball!');
+// Levels with their own goings-on (missions.js). Going indoors: no snowfall, a short view.
+let indoorSnow = 0, fadeBusy = false;
+function setIndoors(on) {
+  flakes.group.visible = !on;
+  if (on) { indoorSnow = wind.snowOverride; wind.snowOverride = 0; camera.far = 60; } else { wind.snowOverride = indoorSnow; camera.far = 9000; }
+  camera.updateProjectionMatrix();
+}
+function fade(fn) {
+  if (fadeBusy) return; fadeBusy = true;
+  $('fade').classList.add('on');
+  setTimeout(() => { try { fn(); } finally { $('fade').classList.remove('on'); fadeBusy = false; } }, 240);
+}
+const missions = new Missions({ L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, indoorLights: (l) => { indoorLights = l; } });
+window.__missions = missions;
 folk.onEscape = () => toast('You gave the constable the slip!');
 window.__folk = folk; window.__balls = balls;
 // ---------- menus, game mode, the top bar ----------
 houseTags = new Markers(scene, { color: '#ffd166', count: 26 });
 sackTags = new Markers(scene, { color: '#ff7a6b', size: 0.8, count: 20, xray: true });
 game = new Game({ L, scene, player, heist, houses, onReset: () => {
+  player.clearSacks();
   for (const [i, h] of L.houses.entries()) if (h.stolen) { h.stolen = false; houses.markFresh(i); }
   stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;
   folk.reset(); balls.reset();
   heist.reset(); player.clearSacks();
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
+game.missions = missions;
 const overlays = ['menu', 'levels', 'intro', 'result'];
 const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -614,7 +661,7 @@ function startLevel(id) {
 function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
   $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : 'Out of time!';
-  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way: Townsfolk on patrol, and snowballs.'}` : 'The townsfolk are stirring. Try again?';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : 'The townsfolk are stirring. Try again?';
   $('resNext').style.display = r === 'won' && next ? '' : 'none';
   show('result');
 }

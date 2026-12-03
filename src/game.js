@@ -7,7 +7,8 @@
 //   deliver  get this many sacks into the sled
 //   trip     deliver at least this many sacks in a single trip (a heavy, wobbly load)
 //
-// Later levels will add townsfolk and guards (with snowballs); `soon` levels show as locked.
+// A level with a `mission` (missions.js) has its own scene, goals and goings-on on top.
+// `soon` levels show as locked.
 import * as THREE from 'three';
 import { V } from './util3d.js';
 
@@ -16,7 +17,9 @@ export const LEVELS = [
   { id: 2, name: 'Special Delivery', street: 'oak', blurb: 'Pilfer every house on Oak Street, then get the sacks into your sled.', goals: { pilfer: 4, deliver: 4 }, time: 180 },
   { id: 3, name: 'Heavy Load', street: 'hem', blurb: 'Pilfer Hem Lane and deliver 8 sacks, at least 5 in one wobbly trip.', goals: { pilfer: 8, deliver: 8, trip: 5 }, time: 360 },
   { id: 4, name: 'Long Night', street: 's10', blurb: 'Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
-  { id: 5, name: 'Night Watch', soon: true, blurb: 'Townsfolk on night patrol, and snowballs to fend them off.' },
+  { id: 5, name: 'The Pie Heist', mission: 'bakery', blurb: 'Creep into the Tiered Bakery, swipe the Grand Holiday Pie from under the dozing baker’s nose, and get it to your getaway sled.', goals: { deliver: 1 }, time: 300 },
+  { id: 6, name: 'Snowman Shuffle', mission: 'snowman', blurb: 'Constables with lanterns guard the presents under the giant tree. Hide inside the snowman and shuffle in, but only move while no lantern is on you!', goals: { deliver: 3 }, time: 360 },
+  { id: 7, name: 'Night Watch', soon: true, blurb: 'Constables on patrol all over town, and snowballs to fend them off.' },
 ];
 
 const SAVE = 'hooville.levels';
@@ -34,18 +37,21 @@ export class Game {
   }
 
   // Houses that count for a level: its street (or anywhere, if none), not the hand-designed marquees.
-  targetsFor(lv) { return this.L.houses.filter((h) => !h.marquee && h.door && (!lv.street || h.street === lv.street)); }
+  targetsFor(lv) { if (lv.mission) return []; return this.L.houses.filter((h) => !h.marquee && h.door && (!lv.street || h.street === lv.street)); }
 
   start(lv) {
+    this.mission?.stop(); this.mission = null;
     this.onReset();
     this.level = lv; this.timeLeft = lv.time; this.bestTrip = 0; this.done = null;
     this.targets = this.targetsFor(lv);
     this.safe0 = this.heist.safe;
+    this.mission = lv.mission ? this.missions?.get(lv.mission) : null;
+    if (this.mission) { this.mission.start(lv); return; }
     // Start at the end of the street, facing along it.
     const st = this.L.streetById[lv.street], p = st.pts[0], q = st.pts[Math.min(4, st.pts.length - 1)];
     this.player.spawn(p[0], p[1], (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI);
   }
-  stop() { this.level = null; }
+  stop() { this.mission?.stop(); this.mission = null; this.level = null; }
 
   progress() {
     const lv = this.level, G = lv.goals, out = [];
@@ -53,6 +59,7 @@ export class Game {
     if (G.pilfer) out.push({ label: 'Pilfered', have: Math.min(pil, G.pilfer), need: G.pilfer });
     if (G.deliver) out.push({ label: 'In the sled', have: Math.min(del, G.deliver), need: G.deliver });
     if (G.trip) out.push({ label: 'Biggest trip', have: Math.min(this.bestTrip, G.trip), need: G.trip });
+    if (this.mission) out.unshift(...this.mission.progress());
     return out;
   }
 
@@ -60,6 +67,7 @@ export class Game {
   update(dt, t) {
     if (!this.level || this.done) return null;
     this.timeLeft = Math.max(0, this.timeLeft - dt);
+    this.mission?.update(dt);
     if (this.progress().every((p) => p.have >= p.need)) { this.done = 'won'; saveBest(this.level.id); return 'won'; }
     if (this.timeLeft <= 0) { this.done = 'lost'; return 'lost'; }
     return null;
