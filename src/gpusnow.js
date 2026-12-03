@@ -165,10 +165,17 @@ function mapSampler({ tex, fine: F, coarse: C }) {
 // lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for reflections.
 export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const N = lite ? 180 : 256, R = 95, A = 0.1;
-  // A grid warped so spacing is ~7-10 cm under the player and a few metres at the rim.
+  // A grid warped so spacing is ~7 cm round the player and a few metres at the rim. The middle
+  // (out to ~3 m) is an exactly even grid: the mesh moves with him in whole steps of it, so the
+  // vertices round him always land on the same spots in the world and the prints never swim.
+  const U0 = 0.3;
   const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
   const P = g.attributes.position;
-  for (let k = 0; k < P.count; k++) for (const c of [0, 2]) { const u = c === 0 ? P.getX(k) : P.getZ(k), w = R * (A * u + (1 - A) * u * u * u); c === 0 ? P.setX(k, w) : P.setZ(k, w); }
+  for (let k = 0; k < P.count; k++) for (const c of [0, 2]) {
+    const u = c === 0 ? P.getX(k) : P.getZ(k), o = Math.max(0, Math.abs(u) - U0) / (1 - U0);
+    const w = R * (A * u + Math.sign(u) * (1 - A) * o * o * o);
+    c === 0 ? P.setX(k, w) : P.setZ(k, w);
+  }
   g.computeBoundingSphere(); g.boundingSphere.radius = 1e5;
   const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
   const sample = mapSampler(map);
@@ -275,11 +282,13 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
 
   const mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false; mesh.receiveShadow = true;
-  const step0 = R * A * 2 / N * 4;   // snap to a few grid steps so the near snow never swims
+  const step0 = R * A * 2 / N;   // one step of the even middle of the grid
   return {
     mesh,
-    update(camX, camZ, px, pz) {
-      center.value.set(Math.round(camX / step0) * step0, Math.round(camZ / step0) * step0);
+    // Centred on the player (not the camera: swinging the camera round him would slide the mesh
+    // under his prints), in whole grid steps.
+    update(px, pz) {
+      center.value.set(Math.round(px / step0) * step0, Math.round(pz / step0) * step0);
       player.value.set(px, pz);
     },
   };

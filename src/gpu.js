@@ -184,7 +184,7 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
   const cover = S.makeSnowCover(map, trail, { lite, lamps: mainFlakes[0]?.material.uniforms ?? null });
   scene.add(cover.mesh);
   layer.group.visible = false;
-  layer.update = (px, pz) => cover.update(camera.position.x, camera.position.z, px, pz);   // no CPU tiles
+  layer.update = (px, pz) => cover.update(px, pz);   // no CPU tiles
   // Compute snowfall, replacing the main sprite flakes (soft near flakes and spindrift stay).
   let fall = null;
   if (mainFlakes[0] && !new URLSearchParams(location.search).has('nocompute')) {
