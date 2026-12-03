@@ -65,7 +65,10 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
     }
     info.set(k, { tile: pi * VIEWS, width: fw, height: fh, bottom, cx, cz });
     studio.remove(group);
-    body.geometry.dispose(); glow.geometry.dispose(); snow.geometry.dispose();
+    // Dispose the meshes too, not just their geometry: the renderer keeps a record for each mesh it has drawn,
+    // hooked onto the (long-lived) materials, and only lets it go when the mesh says so; otherwise every
+    // studio shot's vertex arrays stay in memory for good (100+ MB on a phone).
+    for (const m of [body, glow, snow]) { m.dispatchEvent({ type: 'dispose' }); m.geometry.dispose(); }
     if (pi % 8 === 7) await new Promise((r) => setTimeout(r, 0));   // let the page breathe
   }
   tC.dispose(); tM.dispose();

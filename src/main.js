@@ -19,6 +19,7 @@ import { Markers } from './markers.js';
 import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
 import { Missions } from './missions.js';
+import { warmUp, freeUploaded } from './gpumem.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -551,7 +552,10 @@ function frameBody() {
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
   post.render(dt);
+  // Things first drawn just now: let go of their JavaScript copies too (gpumem.js).
+  if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }
 }
+let sweepT = 0;
 $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
@@ -686,16 +690,25 @@ tap($('tbMap'), toggleMap);
 tap($('tbTravel'), () => actions.travel());
 tap($('tbNight'), () => actions.night());
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
+// WebGPU: send the town to the GPU a slice at a time behind the loading screen, letting go of
+// the JavaScript copies as we go (gpumem.js), instead of all at once on the first frame.
+houses.releaseBuild?.();   // (the house build pieces: drawn from the merged meshes now)
+const memSave = GPU && !params.has('keepgeo');
+let freedMB = 0;
+if (memSave) {
+  try { freedMB = Math.round(await warmUp(scene, renderer, () => post.render(0), (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
+  catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); }
+}
+await loadStep('Almost ready…', 1);
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)
-await loadStep('Almost ready…', 1);
 // The flight recorder (index.html): what the game is doing, for crash reports.
 window.__flightState = () => {
   const i = renderer.info, P = player.pos;
   return { mode: playMode, level: game?.level?.id ?? null, night: mode === 'night', paused, lite, gpu: renderer.backendName ?? (GPU ? 'webgpu?' : 'webgl'),
     pos: [Math.round(P.x), Math.round(P.y), Math.round(P.z)], indoors: !!player.indoors, load: player.load, folk: folk.agents.filter((a) => a.active).length,
     canvas: `${canvas.width}x${canvas.height}`,
-    mem: { geo: i.memory?.geometries, tex: i.memory?.textures, calls: i.render?.calls, tris: i.render?.triangles } };
+    mem: { geo: i.memory?.geometries, tex: i.memory?.textures, calls: i.render?.calls, tris: i.render?.triangles, freedMB } };
 };
 window.__flight?.phase('playing');
 canvas.addEventListener('webglcontextlost', () => window.__flight?.note('WebGL context lost'));
