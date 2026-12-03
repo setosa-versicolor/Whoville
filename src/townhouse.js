@@ -49,6 +49,9 @@ function shapeGeo(shape, depth, color) {
 }
 // Put a flat feature (built in xy, facing +z) on a wall that faces direction `face`.
 let WALL_TILT = 0;   // set while building a jauntily tilted window
+// A solid, in the building's own frame (x out from the front, z along it, y up from the floor):
+// moved into the world with the building (houses.js) and registered with L.addSolid.
+function solid(out, x, z, lx, lz, y0, y1, wall = false, kind = 'house') { (out.solids ??= []).push([x, z, lx, lz, y0, y1, wall, kind]); }
 function onWall(g, x, y, z, face, out = 0) {
   if (WALL_TILT) g.rotateZ(WALL_TILT);
   const o = new THREE.Object3D();
@@ -331,7 +334,7 @@ function doorInner(out, r, { x, z, y, kind, trim, color, wreathOn, lantern, garl
   out.body.push(onWall(setSurf(shapeGeo(frame, 0.14, trim), SURF.trim), x, y + 0.1, z, 0, 0));
   const knob = new THREE.SphereGeometry(0.07, 6, 5); knob.translate(0.38, 1.0, 0.14);
   out.body.push(onWall(clean(tint(knob, '#f4c542')), x, y + 0.15, z, 0, 0));
-  if (y === 0) { const step = new THREE.BoxGeometry(1.9, 0.22, 0.9); step.translate(0, 0.11, 0.45); out.body.push(onWall(setSurf(clean(tint(step, '#9a9ca5')), SURF.stone), x, 0, z, 0, 0)); }
+  if (y === 0) { const step = new THREE.BoxGeometry(1.9, 0.22, 0.9); step.translate(0, 0.11, 0.45); out.body.push(onWall(setSurf(clean(tint(step, '#9a9ca5')), SURF.stone), x, 0, z, 0, 0)); solid(out, x + 0.45, z, 0.9, 1.9, -1, 0.22); }
   if (wreathOn) wreath(out, x, y + 1.2, z, 0, 0.27);
   // A lantern beside the door: a glowing glass box under a little iron cap.
   if (lantern) {
@@ -438,19 +441,21 @@ export function frontStair(out, r, bd, { rise, dir, trim, maxX = 1e9 }) {
   for (let i = 0; i < n; i++) {
     const t = (i + 1) / (n + 1), y = t * rise, z = z0 + (zEnd - z0) * (i / Math.max(1, n - 1)), x = Math.min(maxX, Math.max(bd.frontX(y), bd.frontX(0)) + 0.55);
     const g = new THREE.BoxGeometry(1.0, 0.13, 0.36); g.translate(x, y + 0.08, z);
-    out.body.push(clean(tint(g, '#7a4b2a')));
+    out.body.push(setSurf(clean(tint(g, '#7a4b2a')), SURF.wood));
+    solid(out, x, z, 1.0, 0.38, -1, y + 0.145);
     const sn = new THREE.CapsuleGeometry(0.06, 0.8, 3, 5); sn.rotateZ(Math.PI / 2); sn.translate(x, y + 0.2, z);
     out.snow.push(clean(sn));
     rail.push(new THREE.Vector3(x + 0.48, y + 1.0, z));
     // Newel posts down to the ground at the foot, the middle and the top.
     if (i === 0 || i === Math.floor(n / 2) || i === n - 1) { const np = new THREE.CylinderGeometry(0.05, 0.06, y + 1.0, 5); np.translate(x + 0.48, (y + 1.0) / 2, z); out.body.push(clean(tint(np, '#2d2d2d'))); }
     // A stringer under each step, so the flight reads as built, not floating.
-    const st = new THREE.BoxGeometry(0.12, Math.max(0.2, y), 0.36); st.translate(x - 0.42, Math.max(0.1, y / 2), z); out.body.push(clean(tint(st, '#5e3c25')));
+    const st = new THREE.BoxGeometry(0.12, Math.max(0.2, y), 0.36); st.translate(x - 0.42, Math.max(0.1, y / 2), z); out.body.push(setSurf(clean(tint(st, '#5e3c25')), SURF.wood));
   }
   out.body.push(sweep(rail, 0.045, '#2d2d2d', { radial: 4, tubular: 24 }));
   const x = Math.min(maxX - 0.55, bd.frontX(rise));
   const landing = new THREE.BoxGeometry(1.1, 0.16, 1.3); landing.translate(x + 0.55, rise + 0.02, z1);
-  out.body.push(clean(tint(landing, '#7a4b2a')));
+  out.body.push(setSurf(clean(tint(landing, '#7a4b2a')), SURF.wood));
+  solid(out, x + 0.55, z1, 1.1, 1.3, -1, rise + 0.1);
   door(out, r, { x: x + 0.02, z: z1, y: rise + 0.1, kind: 'roundtop', trim, color: pick(r, DOORS), wreathOn: r() < 0.5 });
 }
 
@@ -502,6 +507,8 @@ export function dormer(out, r, rf, bd, { z, trim }) {
 // Things on the doorstep: a crooked mailbox, candy-cane posts, a little snowman, a bird feeder.
 export function doorstep(out, r, { x, z, kind, doorZ }) {
   const B = (g, c) => out.body.push(clean(tint(g, c)));
+  if (kind === 'canes') { for (const s2 of [-1, 1]) solid(out, x, doorZ + s2 * 0.95, 0.25, 0.25, -1, 1.2, true); }
+  else solid(out, x, z, kind === 'snowman' ? 0.62 : 0.3, kind === 'snowman' ? 0.62 : 0.3, -1, 1.4, true);
   if (kind === 'mailbox') {
     const lean = (r() - 0.5) * 0.25, post = new THREE.BoxGeometry(0.09, 1.05, 0.09); post.rotateX(lean); post.translate(x, 0.52, z); B(post, '#6e4528');
     const box = new THREE.CapsuleGeometry(0.16, 0.36, 3, 8); box.rotateX(Math.PI / 2); box.rotateY(Math.PI / 2); box.translate(x, 1.12, z + lean * 0.5); B(box, pick(r, ['#c8423a', '#2f5e8c', '#3d6b2f', '#e3b23c', '#8a5a9e']));
@@ -788,5 +795,9 @@ export function buildLot(seed, { w, d }, kind = 'home') {
     out.body.push(setSurf(clean(tint(course, c.getStyle())), SURF.stone));
   }
   const cap = { lx: mainRoof.tx, lz: mainRoof.tz, base: main.topY, top: mainRoof.top, r: mainRoof.across + 0.3 };
+  // What Chuck bumps into: the ground-floor walls (rounded boxes: centre, half-depth, half-width),
+  // standing on the stone plinth that fills the lot, its top at the floor (walkable round the front).
+  out.core = bodies.filter((bd) => bd.y0 === 0).map((bd) => [bd.off(0)[0], bd.off(0)[1], bd.b * bd.scale(0), bd.a * bd.scale(0)]);
+  solid(out, 0, 0, d, w, -14, 0.02, false, 'plinth');
   return { ...out, cap, smoke: new THREE.Vector3(chim.x, chim.yTop + 0.7, chim.z), height: Math.max(...bodies.map((bd) => bd.topY)) + 3 };
 }

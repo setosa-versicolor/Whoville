@@ -3,6 +3,13 @@ import { V } from './util3d.js';
 import { CharacterRig } from './character.js';
 import { inLot } from './layout.js';
 
+// Inside a building's ground-floor walls (rounded boxes in its lot's frame; see townhouse.js)?
+function inCore(h, x, y, pad) {
+  const c = Math.cos(h.facing), s = Math.sin(h.facing), dx = x - h.x, dy = y - h.y, u = dx * c + dy * s, v = -dx * s + dy * c;
+  for (const [cx, cz, B, A] of h.core) { const p = Math.abs(u - cx) / (B + pad), q = Math.abs(v + cz) / (A + pad); if (p < 1 && q < 1 && p ** 4.5 + q ** 4.5 < 1) return true; }
+  return false;
+}
+
 // Third-person controller: walking on the layout's surfaces, collisions, camera.
 export class Player {
   constructor(L, colliders, houses, camera, dom, { lite = false } = {}) {
@@ -105,11 +112,14 @@ export class Player {
     if (!ok.length) return null;          // a wall in the way
     const g = Math.max(...ok);
     for (const c of this.colliders) if (z + 1 > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r + 0.5) return null;
+    // (Standing on a building's own step or stair, which may tuck in against its wall.)
+    const onStep = !this.indoors && this.L.solidsAt(x, y)?.some((b) => b.kind === 'house' && !b.wall && Math.abs(b.top - g) < 0.01);
     for (const h of this.houses) {
       if (Math.abs(h.z - g) > 6 && Math.abs(h.z - z) > 6) continue;
       if (Math.abs(h.x - x) > 9 || Math.abs(h.y - y) > 9) continue;
       if (z >= h.z + (h.height ?? 12)) continue;
       // Row buildings collide as their lot's rectangle; detached houses as a circle.
+      if (h.core) { if (!onStep && inCore(h, x, y, 0.3)) return null; continue; }
       if (h.w ? inLot(h, x, y, 0.3) : Math.hypot(x - h.x, y - h.y) < h.size / 2 * 0.95 + 0.4) return null;
     }
     return g;
@@ -184,7 +194,8 @@ export class Player {
         if (gNext === null) continue;
         const stepLen = Math.hypot(mx - this.pos.x, my - this.pos.y) || 1e-6;
         // Too steep to climb (banks and walls), unless he's on stairs.
-        if (this.onGround && gNext - this.pos.z > 0.12 + stepLen * 1.25 && !this.L.onStair(mx, my)) continue;
+        // (Steps and stoops are climbed like stairs, whatever the frame rate.)
+        if (this.onGround && gNext - this.pos.z > 0.12 + stepLen * 1.25 && !this.L.onStair(mx, my) && !(gNext - this.pos.z < 0.5 && !this.indoors && this.L.solidsAt(mx, my))) continue;
         // Ledge guard: walking won't take you off a big drop (look a little ahead); jumping will.
         if (this.onGround) {
           const ux = (mx - this.pos.x) / stepLen, uy = (my - this.pos.y) / stepLen;

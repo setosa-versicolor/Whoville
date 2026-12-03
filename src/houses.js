@@ -152,9 +152,22 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
       L.extraDrifts.push({ x: c.x, y: -c.z, z: c.y, rx, ry, rot, h });
     }
   };
+  // Solids recorded by the builders (steps, stairs, doorstep things), moved into the world.
+  const pushSolids = (specs, mtx, h, sx = 1, sz = 1) => {
+    if (!specs) return;
+    const c = new THREE.Vector3();
+    for (const [x, z, lx, lz, y0, y1, wall, kind] of specs) {
+      c.set(x, 0, z).applyMatrix4(mtx);
+      L.addSolid({ x: c.x, y: -c.z, facing: h.facing, hu: (lx / 2) * sx, hv: (lz / 2) * sz, top: h.z + y1, low: h.z + y0, wall, kind: kind ?? 'house', sweep: kind === 'plinth' ? 0 : 0.6 });
+    }
+    // The walls he bumps into: the ground floor's real footprint, not the whole lot.
+    if (specs.core) h.core = specs.core.map(([cx, cz, B, A]) => [cx * sx, cz * sz, B * sx, A * sz]);
+  };
   const addDetached = (h, parts) => {
     const place = placeOf(h);
     pushDrifts(parts.drifts, place);
+    if (parts.solids) parts.solids.core = parts.core;
+    pushSolids(parts.solids, place, h);
     for (const g of parts.body) bodies.push(moveSwing(g.applyMatrix4(place)));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
     for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
@@ -175,6 +188,8 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     const r = rng('tint-' + b.id);
     p.list.push({ b, mtx, sx, sz, tint: new THREE.Color().setHSL(r(), 0.35, 0.86 + r() * 0.1), near: false });
     pushDrifts(p.parts.drifts, mtx);
+    if (p.parts.solids) p.parts.solids.core = p.parts.core;
+    pushSolids(p.parts.solids, mtx, b, sx, sz);
     b.height = p.parts.height;
     setCap(b, p.parts.cap, mtx, Math.max(sx, sz));
     if (p.parts.smoke) smokeTops.push(p.parts.smoke.clone().applyMatrix4(mtx));

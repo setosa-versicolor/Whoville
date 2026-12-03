@@ -27,7 +27,7 @@ const OUTER = { x0: -760, x1: 400, y0: -460, y1: 1720, s: 2 };
 function bake(L, x0, y0, s, nx, ny, streets, data, row0, W) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, y = y0 + j * s, k = ((row0 + j) * W + i) * 4;
-    data[k] = L.topSurface(x, y);
+    data[k] = L.groundSurface(x, y);
     data[k + 1] = L.snowDepthAt(x, y);
     const ns = streets ? L.nearestStreet(x, y, 14) : null;
     data[k + 2] = ns ? Math.min(3, ns.d / ns.s.halfW) : 3;
@@ -137,6 +137,16 @@ export function bakeSnowMap(L) {
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
   addDrifts(L, data, W, G);
   addShapedSnow(L, data, W, G);
+  // Swept clear round the solids (stoops, steps): no drifts heaped over them.
+  for (const b of L.solids ?? []) {
+    if (b.wall) continue;
+    const R = b.r + 1;
+    for (let y = b.y - R; y <= b.y + R; y += G.s) for (let x = b.x - R; x <= b.x + R; x += G.s) {
+      const i = Math.round((x - G.x0) / G.s), j = Math.round((y - G.y0) / G.s);
+      if (i < 0 || j < 0 || i >= G.nx || j >= G.ny || !L.solidsAt(x, y, 0.6)?.some((q) => !q.wall)) continue;
+      const k = (j * W + i) * 4; data[k + 1] = Math.min(data[k + 1], 0.07);
+    }
+  }
   markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);

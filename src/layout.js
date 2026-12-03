@@ -677,6 +677,33 @@ export function buildLayout(town) {
   L.onBalcony = (x, y) => { const [u, v] = balcLocal(x, y); return u > balc.r0 && u < balc.r1 && Math.abs(v) < balc.half; };
   L.underBalcony = (x, y, pad) => { const [u, v] = balcLocal(x, y); return u > balc.r0 - pad && u < balc.r1 + pad && Math.abs(v) < balc.half + pad; };
 
+  // ---------- solids: boxes you stand on and can't walk through (stoops, door steps, props) ----------
+  // Each is an oriented box: centre (x, y), `facing` (its local u axis), half-sizes hu (along
+  // facing) and hv (across), top and low (its bottom, usually below the ground). Standing in one's
+  // footprint you're on its top (or, below its bottom, under it); nothing in between.
+  const SCELL = 4, sHash = new Map();
+  L.solids = [];
+  L.addSolid = (b) => {
+    b.c = Math.cos(b.facing ?? 0); b.s = Math.sin(b.facing ?? 0); b.low ??= -1e9; b.r = Math.hypot(b.hu, b.hv);
+    L.solids.push(b);
+    for (let i = Math.floor((b.x - b.r) / SCELL); i <= Math.floor((b.x + b.r) / SCELL); i++)
+      for (let j = Math.floor((b.y - b.r) / SCELL); j <= Math.floor((b.y + b.r) / SCELL); j++) {
+        const k = i + ',' + j; if (!sHash.has(k)) sHash.set(k, []); sHash.get(k).push(b);
+      }
+    return b;
+  };
+  L.solidsAt = (x, y, pad = 0) => {
+    const list = sHash.get(Math.floor(x / SCELL) + ',' + Math.floor(y / SCELL));
+    if (!list) return null;
+    let out = null;
+    for (const b of list) {
+      const dx = x - b.x, dy = y - b.y;
+      const p = Math.min(pad, b.sweep ?? pad);
+      if (Math.abs(dx * b.c + dy * b.s) < b.hu + p && Math.abs(-dx * b.s + dy * b.c) < b.hv + p) (out ??= []).push(b);
+    }
+    return out;
+  };
+
   // ---------- walkable surfaces ----------
   const bridgeZ = (y) => 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0));
   L.surfaces = (x, y) => {
@@ -685,7 +712,19 @@ export function buildLayout(town) {
     if (L.onBalcony(x, y)) out.push(balc.z);
     if (L.onIce(x, y)) out.push(L.ICE_Z);
     if (L.onBridge(x, y)) out.push(bridgeZ(y));
+    const sb = L.solidsAt(x, y);
+    // (A wall, a fence, a post: nothing to stand on, from its foot to well over its top.)
+    if (sb) { let o = out; for (const b of sb) { if (b.wall) o = o.filter((h) => h >= b.top + 0.6); else { o = o.filter((h) => h >= b.top - 0.01 || h < b.low); o.push(b.top); } } return o; }
     return out;
+  };
+  // The ground and the fixed walkways only (no solids): what the snow blanket lies on.
+  L.groundSurface = (x, y) => {
+    let best = L.terrainHeight(x, y);
+    towerHeights(x, y, (z) => { if (z > best) best = z; });
+    if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
+    if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
+    else if (L.onIce(x, y)) best = Math.max(best, L.ICE_Z);
+    return best;
   };
   L.topSurface = (x, y) => {
     let best = L.terrainHeight(x, y);
@@ -693,6 +732,8 @@ export function buildLayout(town) {
     if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
     if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
     else if (L.onIce(x, y)) best = Math.max(best, L.ICE_Z);
+    const sb = L.solidsAt(x, y);
+    if (sb) for (const b of sb) if (!b.wall) best = Math.max(best, b.top);
     return best;
   };
   // How deep the snow lies (m): packed on streets, plazas and stairs, thin on decks and walls,
@@ -701,6 +742,7 @@ export function buildLayout(town) {
     if (Math.hypot(x - lair.x, y - lair.y) < lair.R + 0.4) return 0;   // indoors (and under the lair's walls)
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
+    if (L.solidsAt(x, y, 0.6)?.some((b) => !b.wall)) return 0.07;   // swept steps and a cleared path round them
     const t = cellType(x, y);
     if (t === 1) return 0.2;    // streets: trampled snow you sink into a little
     if (t === 2) return 0.2;

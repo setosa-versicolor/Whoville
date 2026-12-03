@@ -394,7 +394,7 @@ export class Townsperson {
     // ---- the head and face, the same for every townsperson, sized to the head ----
     const R = m.headR, H = this.head, es = R / 0.21;
     const skull = mesh(new THREE.SphereGeometry(R, 32, 24), skin, H); skull.scale.set(1, 0.94, 0.95); skull.position.y = R * 0.81;
-    const cheekMat = basic('cheek' + (spec.cheek ?? '#ef7f8a'), { color: spec.cheek ?? '#ef7f8a', transparent: true, opacity: 0.55, depthWrite: false });
+    const cheekMat = mat({ color: spec.cheek ?? '#ef7f8a', roughness: 0.7, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });   // (lit like the skin: a blush, not a glow)
     this.cheeks = [-1, 1].map((s) => { const c = mesh(new THREE.CircleGeometry(R * 0.21, 20), cheekMat, H, false); c.position.set(s * R * 0.57, R * 0.57, R * 0.82); c.rotation.y = s * 0.55; return c; });
     mesh(new THREE.SphereGeometry(R * 0.18, 16, 12), mat({ color: shade(skinC, 0.9), roughness: 0.4 }), H).position.set(0, R * 0.71, R * 0.98);
     const white = mat({ color: '#fbfbf6', roughness: 0.25 }), iris = mat({ color: spec.eyes ?? '#4a8a3a', roughness: 0.3 }), black = basic('black', { color: '#111' }), glint = basic('glint', { color: '#fff' }), browMat = mat({ color: spec.brow ?? '#7a4a1c', roughness: 0.8 });
@@ -414,7 +414,7 @@ export class Townsperson {
     const dark = mat({ color: '#3a1f1a', roughness: 0.6 });
     this.smile = mesh(taperTube([new THREE.Vector3(-R * 0.33, R * 0.52, R * 0.81), new THREE.Vector3(-R * 0.17, R * 0.4, R * 0.9), new THREE.Vector3(R * 0.17, R * 0.4, R * 0.9), new THREE.Vector3(R * 0.33, R * 0.52, R * 0.81)], 0.007, 0.007, 6), dark, H, false);
     this.mouth = new THREE.Group(); this.mouth.position.set(0, R * 0.39, R * 0.9); H.add(this.mouth);
-    mesh(new THREE.SphereGeometry(R * 0.19, 16, 12), basic('mouth', { color: '#5a1a22' }), this.mouth, false).scale.set(1.1, 1, 0.35);
+    mesh(new THREE.SphereGeometry(R * 0.19, 16, 12), mat({ color: '#5a1a22', roughness: 0.6 }), this.mouth, false).scale.set(1.1, 1, 0.35);
     mesh(new THREE.SphereGeometry(R * 0.12, 12, 8), mat({ color: '#e05a6a', roughness: 0.5 }), this.mouth, false).position.set(0, -R * 0.1, 0.006);
     for (const s of [-1, 1]) { const ear = mesh(new THREE.SphereGeometry(R * 0.19, 12, 10), skin, H); ear.position.set(s * R * 0.98, R * 0.81, 0); ear.scale.set(0.5, 1, 0.8); }
 

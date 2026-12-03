@@ -282,14 +282,43 @@ function strip(pairs, double = false) {
 function clockTower(L, colliders) {
   const z = L.summit.z;
   const g = new THREE.Group();
+  // Built from the town's patterned building surfaces (brick drum, stucco shaft, shingled dome,
+  // stone trim), merged into one mesh, with arched doors, lit windows and a gold finial.
+  const body = [], glow = [];
+  const B = (geom, color, surf, y, x = 0, zz = 0) => { geom.translate(x, z + y, zz); body.push(setSurf(clean(tint(geom, color)), surf)); return geom; };
+  const G = (geom, color, y, x = 0, zz = 0) => { geom.translate(x, z + y, zz); glow.push(clean(tint(geom, color))); };
+  B(new THREE.CylinderGeometry(15, 17, 12, 48, 4), '#c9575c', SURF.brick, 6);
+  B(new THREE.CylinderGeometry(17.3, 17.6, 1.2, 48), '#b9b2aa', SURF.stone, 0.6);                 // plinth
+  B(new THREE.TorusGeometry(15.2, 0.6, 8, 64).rotateX(Math.PI / 2), '#fff3e6', SURF.stone, 12);    // cornice
+  B(new THREE.CylinderGeometry(6.5, 9, 26, 32, 8), '#f2a596', SURF.stucco, 25);
+  for (const yy of [16, 24, 32]) B(new THREE.TorusGeometry(9 - ((yy - 12) / 26) * 2.5 + 0.1, 0.22, 6, 48).rotateX(Math.PI / 2), '#fff3e6', SURF.stone, yy);
+  B(new THREE.CylinderGeometry(8.5, 6.5, 6, 32, 2), '#c9575c', SURF.brick, 41);
+  B(new THREE.TorusGeometry(8.6, 0.35, 6, 48).rotateX(Math.PI / 2), '#fff3e6', SURF.stone, 44);
+  B(new THREE.SphereGeometry(7.5, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.4, 1), '#b8434f', SURF.shingles, 44);
+  B(new THREE.CylinderGeometry(0.9, 1.3, 1.6, 12), '#e8c25a', SURF.trim, 54.6);
+  B(new THREE.ConeGeometry(1.2, 9, 12), '#f4c542', SURF.trim, 58);
+  // Arched doors round the drum (dark, recessed), with stone surrounds, leaning with its wall.
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6, R = 17 - (2 * 1.2) / 12 + 0.03;
+    const dm = new THREE.Object3D(); dm.position.set(Math.cos(a) * R, 0, Math.sin(a) * R); dm.rotation.order = 'YXZ'; dm.rotation.y = -a + Math.PI / 2; dm.rotation.x = -Math.atan(2 / 12); dm.updateMatrix();
+    const low = new THREE.BoxGeometry(2.6, 2.6, 0.1); low.translate(0, 1.3, 0);
+    const top = new THREE.CircleGeometry(1.3, 20, 0, Math.PI); top.translate(0, 2.6, 0.05);
+    for (const gg of [low, top]) B(gg.applyMatrix4(dm.matrix), '#4a2a22', SURF.door, 1.2);
+    const arch = new THREE.TorusGeometry(1.45, 0.2, 6, 20, Math.PI); arch.translate(0, 2.6, 0.08); B(arch.applyMatrix4(dm.matrix), '#e7dfd6', SURF.stone, 1.2);
+    for (const sd of [-1, 1]) { const jamb = new THREE.BoxGeometry(0.38, 2.6, 0.3); jamb.translate(sd * 1.45, 1.3, 0.08); B(jamb.applyMatrix4(dm.matrix), '#e7dfd6', SURF.stone, 1.2); }
+  }
+  // Lit windows up the shaft, in three rings.
+  for (const [yy, n] of [[20, 8], [28, 8], [36, 6]]) for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + yy, R = 9 - ((yy - 12) / 26) * 2.5 - 0.05;
+    const w = new THREE.BoxGeometry(0.9, 1.6, 0.2), dm = new THREE.Object3D(); dm.position.set(Math.cos(a) * R, 0, Math.sin(a) * R); dm.rotation.y = -a + Math.PI / 2; dm.updateMatrix();
+    G(w.applyMatrix4(dm.matrix), '#ffcf7a', yy);
+    const sill = new THREE.BoxGeometry(1.2, 0.16, 0.4); sill.translate(0, -0.9, 0.1); B(sill.applyMatrix4(dm.matrix), '#fff3e6', SURF.stone, yy);
+  }
+  prepParts({ body, glow: [] });
+  const tm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); tm.userData.building = 'body';
+  const tower = new THREE.Mesh(mergeGeometries(body), tm); tower.castShadow = tower.receiveShadow = true; g.add(tower);
+  g.add(new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
-  const add = (geom, color, y, x = 0) => { const m = new THREE.Mesh(geom, mat(color)); m.position.set(x, z + y, 0); m.castShadow = true; g.add(m); return m; };
-  add(new THREE.CylinderGeometry(15, 17, 12, 24), '#e56b6f', 6);
-  add(new THREE.TorusGeometry(15.2, 0.6, 6, 32).rotateX(Math.PI / 2), '#fff3e6', 12);
-  add(new THREE.CylinderGeometry(6.5, 9, 26, 16), '#f08a7e', 25);
-  add(new THREE.CylinderGeometry(8.5, 6.5, 6, 16), '#e56b6f', 41);
-  add(new THREE.SphereGeometry(7.5, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.4, 1), '#d94f5c', 44);
-  add(new THREE.ConeGeometry(1.2, 9, 8), '#f4c542', 58);
   // Clock faces on four sides.
   const face = canvasTexture(256, 256, (c, w) => {
     c.fillStyle = '#fffaf0'; c.beginPath(); c.arc(w / 2, w / 2, w / 2 - 4, 0, Math.PI * 2); c.fill();
@@ -308,15 +337,20 @@ function clockTower(L, colliders) {
     g.add(m);
   }
   // Colonnade of tall arches on the west side.
+  const colBody = [];
   for (let i = 0; i < 7; i++) {
     const a = Math.PI * 0.72 + (i / 6) * Math.PI * 0.56;
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 22, 10), mat('#f5d9c8'));
-    col.position.copy(V(Math.cos(a) * 30, Math.sin(a) * 30, z + 11)); col.castShadow = true; g.add(col);
+    const p = V(Math.cos(a) * 30, Math.sin(a) * 30, z);
+    for (const [geo, y, c] of [[new THREE.CylinderGeometry(0.9, 1.1, 21, 20, 4), 11, '#f5d9c8'], [new THREE.BoxGeometry(2.6, 0.8, 2.6), 0.4, '#e7dfd6'], [new THREE.CylinderGeometry(1.35, 0.95, 0.9, 20), 21.6, '#e7dfd6']]) {
+      geo.translate(p.x, p.y + y, p.z); colBody.push(setSurf(clean(tint(geo, c)), SURF.stone));
+    }
     colliders.push({ x: Math.cos(a) * 30, y: Math.sin(a) * 30, r: 1.4, zMin: z - 1, zMax: z + 22 });
   }
-  const beam = new THREE.Mesh(new THREE.TorusGeometry(30, 1.0, 6, 40, Math.PI * 0.56), mat('#f5d9c8'));
-  beam.rotation.set(-Math.PI / 2, 0, Math.PI * 0.72);
-  beam.position.y = z + 22; g.add(beam);
+  const beam = new THREE.TorusGeometry(30, 1.0, 10, 80, Math.PI * 0.56); beam.rotateZ(Math.PI * 0.72); beam.rotateX(-Math.PI / 2); beam.translate(0, z + 22, 0);
+  colBody.push(setSurf(clean(tint(beam, '#f5d9c8')), SURF.stone));
+  prepParts({ body: colBody, glow: [] });
+  const cm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); cm.userData.building = 'body';
+  const colonnade = new THREE.Mesh(mergeGeometries(colBody), cm); colonnade.castShadow = colonnade.receiveShadow = true; g.add(colonnade);
   colliders.push({ x: 0, y: 0, r: 17.5, zMin: z - 1, zMax: z + 60 });
   return g;
 }
@@ -648,7 +682,7 @@ function buildStairs(L, colliders) {
       // A tread: deep stone slab, with a little snow on top.
       const tread = new THREE.BoxGeometry(len + 0.06, 0.32, st.w);
       tread.rotateY(heading); tread.translate(mx, zTread - 0.14, -my);
-      body.push(clean(tint(tread, STONE[j % 3])));
+      body.push(setSurf(clean(tint(tread, STONE[j % 3])), SURF.stone));
       // Where a stair leaps over another, its steps ride on a stone arch: thin over the stair
       // below, deepening into solid masonry down to the ground either side.
       if (st.fly?.[j] || st.fly?.[j - 1]) {
@@ -668,7 +702,7 @@ function buildStairs(L, colliders) {
           depth = Math.max(0.4, depth);
           const under = new THREE.BoxGeometry(len + 0.06, depth, st.w + 0.3);
           under.rotateY(heading); under.translate(mx, zTread - 0.28 - depth / 2, -my);
-          body.push(clean(tint(under, '#9c938c')));
+          body.push(setSurf(clean(tint(under, '#9c938c')), SURF.stone));
         }
       }
       if (Math.abs(zTread - lastZ) > 0.05) {
@@ -687,7 +721,7 @@ function buildStairs(L, colliders) {
       if (st.kind !== 'spiral' && j % 16 === 8 && !(st.fly?.[j] || st.fly?.[j - 1])) {
         const ground = L.terrainHeight(mx, my);
         const h = zTread - ground;
-        if (h > 0.8) { const pier = new THREE.CylinderGeometry(0.28, 0.4, h, 8); pier.translate(mx, ground + h / 2 - 0.2, -my); body.push(clean(tint(pier, '#8d8f98'))); }
+        if (h > 0.8) { const pier = new THREE.CylinderGeometry(0.28, 0.4, h, 8); pier.translate(mx, ground + h / 2 - 0.2, -my); body.push(setSurf(clean(tint(pier, '#8d8f98')), SURF.stone)); }
       }
     }
     for (const rail of rails) {
@@ -703,9 +737,9 @@ function buildStairs(L, colliders) {
       // The column: stone drum, a pointed snowy cap and a lantern.
       const [cx, cy] = st.col, h = st.zTop - st.zBot + 2.4;
       const col = new THREE.CylinderGeometry(0.5, 0.65, h, 10); col.translate(cx, st.zBot + h / 2, -cy);
-      body.push(clean(tint(col, '#9a8f86')));
+      body.push(setSurf(clean(tint(col, '#9a8f86')), SURF.stone));
       const cone = new THREE.ConeGeometry(1.0, 2.2, 10); cone.translate(cx, st.zBot + h + 1.0, -cy);
-      body.push(clean(tint(cone, pick(r, ['#c8423a', '#3f7f8c', '#8a5a9e', '#d9a441']))));
+      body.push(setSurf(clean(tint(cone, pick(r, ['#c8423a', '#3f7f8c', '#8a5a9e', '#d9a441']))), SURF.shingles));
       const capSnow = new THREE.SphereGeometry(0.85, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.5); capSnow.scale(1, 0.6, 1); capSnow.translate(cx, st.zBot + h + 0.15, -cy);
       snow.push(clean(capSnow));
       const lantern = new THREE.SphereGeometry(0.32, 10, 8); lantern.scale(1, 1.3, 1); lantern.translate(cx, st.zBot + h - 0.3, -cy);
@@ -729,7 +763,9 @@ function buildStairs(L, colliders) {
     }
   }
   const g = new THREE.Group();
-  const bodyMesh = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+  prepParts({ body, glow: [] });
+  const smat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); smat.userData.building = 'body';   // (patterned stone on WebGPU)
+  const bodyMesh = new THREE.Mesh(mergeGeometries(body), smat);
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   g.add(bodyMesh, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })), new THREE.Mesh(mergeGeometries(snow), SNOW));
   return g;
@@ -772,6 +808,8 @@ function wallFences(L) {
         body.push(clean(tint(post, IRON)));
         FENCE_TOPS.push([x, y, z]);
         if (prev) {
+          // Solid: no walking through the railing (and off the drop behind it).
+          L.addSolid({ x: (prev[0] + x) / 2, y: (prev[1] + y) / 2, facing: Math.atan2(y - prev[1], x - prev[0]), hu: Math.hypot(x - prev[0], y - prev[1]) / 2 + 0.08, hv: 0.12, low: Math.min(z, prev[2]) - 1.5, top: Math.max(z, prev[2]) + 1.05, wall: true, kind: 'fence' });
           body.push(sweep([V(prev[0], prev[1], prev[2] + 1.02), V(x, y, z + 1.02)], 0.07, '#ffffff', { radial: 5, tubular: 1 }));
           for (const h of [0.45, 0.95]) body.push(sweep([V(prev[0], prev[1], prev[2] + h), V(x, y, z + h)], 0.035, IRON, { radial: 4, tubular: 1 }));
           // Coloured fairy lights along the top rail, so the hill twinkles from afar at night.
@@ -899,20 +937,37 @@ function snowman(r) {
   return out;
 }
 function bench() {
-  const out = [];
-  const seat = new THREE.BoxGeometry(0.55, 0.1, 2.0); seat.translate(0, 0.5, 0); out.push(clean(tint(seat, '#7a4b2a')));
-  const back = new THREE.BoxGeometry(0.1, 0.55, 2.0); back.translate(-0.28, 0.85, 0); out.push(clean(tint(back, '#7a4b2a')));
-  for (const z of [-0.85, 0.85]) { const leg = new THREE.BoxGeometry(0.5, 0.5, 0.08); leg.translate(0, 0.25, z); out.push(clean(tint(leg, '#2d2d2d'))); }
-  const sn = new THREE.BoxGeometry(0.5, 0.08, 1.9); sn.translate(0, 0.59, 0); out.push(clean(tint(sn, '#ffffff')));
+  // Three wooden slats on curly iron ends, a back rail, and a cushion of snow.
+  const out = [], W = (g, c) => out.push(setSurf(clean(tint(g, c)), SURF.wood));
+  for (const k of [-1, 0, 1]) { const sl = new THREE.BoxGeometry(0.16, 0.07, 2.0); sl.translate(k * 0.18, 0.5, 0); W(sl, k ? '#7a4b2a' : '#86532f'); }
+  for (const y of [0.72, 0.95]) { const bk = new THREE.BoxGeometry(0.06, 0.16, 2.0); bk.rotateZ(-0.12); bk.translate(-0.27 - (y - 0.72) * 0.12, y, 0); W(bk, '#7a4b2a'); }
+  for (const z of [-0.85, 0.85]) {
+    const P = (pts) => pts.map(([x, y]) => new THREE.Vector3(x, y, z));
+    out.push(sweep(P([[0.24, 0], [0.17, 0.2], [0.2, 0.36], [0.12, 0.47], [-0.1, 0.47]]), 0.035, '#2d2d2d', { radial: 5, tubular: 12 }));   // front leg curling under the seat
+    out.push(sweep(P([[-0.26, 0], [-0.2, 0.25], [-0.24, 0.5], [-0.3, 0.8], [-0.34, 1.06]]), 0.035, '#2d2d2d', { radial: 5, tubular: 12 }));   // back leg up into the back rest
+  }
+  const sn = new THREE.CapsuleGeometry(0.2, 1.6, 3, 8); sn.rotateX(Math.PI / 2); sn.scale(1.1, 0.35, 1); sn.translate(0, 0.57, 0); out.push(clean(tint(sn, '#ffffff')));
   return out;
 }
 function stall(r) {
+  // A wooden market stall: a planked counter heaped with wares, posts, a striped awning with snow on it.
   const out = [], c = ['#c8423a', '#2f5e8c', '#3fa7a0', '#d9a441'][Math.floor(r() * 4)];
-  const base = new THREE.BoxGeometry(2.2, 1.0, 3.0); base.translate(0, 0.5, 0); out.push(clean(tint(base, '#9a6b47')));
-  const goods = new THREE.BoxGeometry(1.8, 0.25, 2.6); goods.translate(0.1, 1.12, 0); out.push(clean(tint(goods, ['#f4c542', '#e2504f', '#8cc152'][Math.floor(r() * 3)])));
-  for (const [x, z] of [[-1, -1.4], [-1, 1.4], [1, -1.4], [1, 1.4]]) { const p = new THREE.CylinderGeometry(0.06, 0.06, 2.6, 5); p.translate(x, 1.3, z); out.push(clean(tint(p, '#5b3d27'))); }
-  for (let k = 0; k < 6; k++) { const st = new THREE.BoxGeometry(2.6, 0.08, 0.55); st.rotateZ(0.3); st.translate(0.1, 2.75, -1.4 + 0.28 + k * 0.5); out.push(clean(tint(st, k % 2 ? '#fff6ea' : c))); }
-  const sn = new THREE.BoxGeometry(2.4, 0.12, 3.0); sn.rotateZ(0.3); sn.translate(0.1, 2.88, 0); out.push(clean(tint(sn, '#ffffff')));
+  const W = (g, col) => out.push(setSurf(clean(tint(g, col)), SURF.wood));
+  const base = new THREE.BoxGeometry(2.2, 0.95, 3.0); base.translate(0, 0.475, 0); W(base, '#9a6b47');
+  const top = new THREE.BoxGeometry(2.4, 0.08, 3.2); top.translate(0, 0.99, 0); W(top, '#7a4b2a');
+  const plinth = new THREE.BoxGeometry(2.3, 0.12, 3.1); plinth.translate(0, 0.06, 0); W(plinth, '#6e4528');
+  // Wares: rows of round, square and tall things in bright colours.
+  const ware = ['#f4c542', '#e2504f', '#8cc152', '#f08a24', '#fff6ea', '#9b59b6', '#3fa7a0'];
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 7; j++) {
+    const k = Math.floor(r() * 3), x = -0.75 + i * 0.45 + (r() - 0.5) * 0.08, z = -1.3 + j * 0.43 + (r() - 0.5) * 0.08, col = ware[Math.floor(r() * ware.length)];
+    const g = k === 0 ? new THREE.SphereGeometry(0.13, 8, 6) : k === 1 ? new THREE.BoxGeometry(0.24, 0.18, 0.24) : new THREE.CylinderGeometry(0.07, 0.09, 0.34, 8);
+    g.translate(x, 1.03 + (k === 0 ? 0.13 : k === 1 ? 0.09 : 0.17), z); out.push(clean(tint(g, col)));
+  }
+  for (const [x, z] of [[-1, -1.4], [-1, 1.4], [1, -1.4], [1, 1.4]]) { const p = new THREE.CylinderGeometry(0.07, 0.08, 2.6, 8); p.translate(x, 1.3, z); W(p, '#5b3d27'); }
+  for (let k = 0; k < 6; k++) { const st = new THREE.BoxGeometry(2.6, 0.06, 0.53); st.rotateZ(0.3); st.translate(0.1, 2.75, -1.4 + 0.28 + k * 0.5); out.push(clean(tint(st, k % 2 ? '#fff6ea' : c))); }
+  // A scalloped valance along the awning's front edge.
+  for (let k = 0; k < 6; k++) { const v = new THREE.CircleGeometry(0.25, 12, Math.PI, Math.PI); v.rotateY(Math.PI / 2); v.translate(1.36, 2.4, -1.15 + k * 0.5); const v2 = new THREE.CircleGeometry(0.25, 12, Math.PI, Math.PI); v2.rotateY(-Math.PI / 2); v2.translate(1.35, 2.4, -1.15 + k * 0.5); out.push(clean(tint(v2, k % 2 ? '#fff6ea' : c))); out.push(clean(tint(v, k % 2 ? '#fff6ea' : c))); }
+  const sn = new THREE.BoxGeometry(2.4, 0.12, 3.0); sn.rotateZ(0.3); sn.translate(0.1, 2.85, 0); out.push(clean(tint(sn, '#ffffff')));
   return out;
 }
 function townProps(L, colliders, animated) {
@@ -930,13 +985,16 @@ function townProps(L, colliders, animated) {
   const at = (u, v) => [u * ca - v * sa, u * sa + v * ca];
   const len = B.r1 - B.r0, [mx, my] = at((B.r0 + B.r1) / 2, 0);
   const deck = new THREE.BoxGeometry(len, 0.5, B.half * 2); deck.translate(0, -0.25, 0);
-  put([clean(tint(deck, '#cfc6bd'))], mx, my, B.z, B.a);
+  put([setSurf(clean(tint(deck, '#cfc6bd')), SURF.stone)], mx, my, B.z, B.a);
   const snowDeck = new THREE.BoxGeometry(len - 0.2, 0.06, B.half * 2 - 0.2); put([clean(tint(snowDeck, '#ffffff'))], mx, my, B.z + 0.03, B.a);
   for (const v of [-B.half + 0.2, B.half - 0.2]) {
     const pts = [at(B.r0 + 1, v), at(B.r1 - 0.2, v)];
     body.push(sweep(pts.map(([x, y]) => V(x, y, B.z + 1.05)), 0.07, '#2d2d2d', { radial: 5, tubular: 2 }));
     for (let u = B.r0 + 1; u <= B.r1 - 0.1; u += 1.2) { const [x, y] = at(u, v); const p = new THREE.CylinderGeometry(0.05, 0.05, 1.05, 5); p.translate(x, B.z + 0.52, -y); body.push(clean(tint(p, '#2d2d2d'))); }
   }
+  // The railing is solid: no walking off the sides or the end of the balcony.
+  for (const v of [-B.half + 0.2, B.half - 0.2]) { const [x, y] = at((B.r0 + 1 + B.r1 - 0.2) / 2, v); L.addSolid({ x, y, facing: B.a, hu: (B.r1 - B.r0 - 1.2) / 2, hv: 0.12, low: B.z - 1, top: B.z + 1.05, wall: true, kind: 'rail' }); }
+  { const [x, y] = at(B.r1 - 0.2, 0); L.addSolid({ x, y, facing: B.a, hu: 0.12, hv: B.half, low: B.z - 1, top: B.z + 1.05, wall: true, kind: 'rail' }); }
   { const pts = [at(B.r1 - 0.2, -B.half + 0.2), at(B.r1 - 0.2, B.half - 0.2)]; body.push(sweep(pts.map(([x, y]) => V(x, y, B.z + 1.05)), 0.07, '#2d2d2d', { radial: 5, tubular: 2 })); }
   for (const t of [0.25, 0.6, 0.9]) { // curly brackets under the deck
     const u = B.r0 + len * t;
@@ -1085,7 +1143,9 @@ function townProps(L, colliders, animated) {
   }
   const g = new THREE.Group();
   if (firs.length) { const fm = new THREE.Mesh(mergeGeometries(firs), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } })); fm.castShadow = true; g.add(fm); }
-  const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
+  prepParts({ body, glow: [] });
+  const bmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); bmat.userData.building = 'body';   // (patterned wood and stone on WebGPU)
+  const bm = new THREE.Mesh(mergeGeometries(body), bmat);
   bm.castShadow = true; bm.receiveShadow = true;
   g.add(bm, new THREE.Mesh(mergeGeometries(glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
   if (L.squareSnowman) g.add(L.squareSnowman.mesh);
@@ -1189,29 +1249,44 @@ function driftsAndBanks(L) {
 }
 
 function stoops(L) {
+  // Masonry steps up to doors that stand above the ground: stone blocks with a paler, slightly
+  // overhanging tread, swept of snow but for a dusting. Each block is a solid (L.addSolid): Chuck
+  // climbs them and can't walk through them.
   const body = [], snow = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  const STONE = ['#a19a95', '#978f8a', '#aca39b'];
+  const STONE = ['#a19a95', '#978f8a', '#aca39b'], TREAD = ['#cfc8c0', '#c6bfb7', '#d4cdc5'];
   for (const l of L.lots) {
     if (!(l.stoop > 0.4) || l.marquee || l.unique) continue;
     const n = Math.ceil(l.stoop / 0.24), rise = l.stoop / n, c = Math.cos(l.facing), sn = Math.sin(l.facing);
+    // (u along the front's outward normal, v along the front, as the mesh is placed below)
+    const W = (u, v) => [l.x + c * u + sn * v, l.y + sn * u - c * v];
+    const groundAt = (u, v) => L.terrainHeight(...W(u, v));
     // Run the steps toward whichever end of the front the ground is lower.
-    const groundAt = (u, v) => L.terrainHeight(l.x + c * u - sn * v, l.y + sn * u + c * v);
     const side = groundAt(l.d / 2 + 0.7, l.w / 2) < groundAt(l.d / 2 + 0.7, -l.w / 2) ? 1 : -1;
     m.compose(V(l.x, l.y, l.z), q.setFromAxisAngle(up, l.facing), new THREE.Vector3(1, 1, 1));
-    const piece = (u, v, top, lx, lz, k) => {
-      const low = Math.min(top - 0.25, groundAt(u, v) - l.z - 0.3), h = top - low;
-      const b = new THREE.BoxGeometry(lx, h, lz); b.translate(u, low + h / 2, v);
-      body.push(clean(tint(b, STONE[k % 3])).applyMatrix4(m));
-      const sw = new THREE.BoxGeometry(lx * 0.92, 0.07, lz * 0.9); sw.translate(u, top + 0.035, v); snow.push(clean(sw).applyMatrix4(m));
+    const piece = (u, v, top, lu, lv, k) => {
+      const low = Math.min(top - 0.25, Math.min(groundAt(u - lu / 2, v), groundAt(u + lu / 2, v), groundAt(u, v - lv / 2), groundAt(u, v + lv / 2)) - l.z - 0.3), h = top - 0.06 - low;
+      const b = new THREE.BoxGeometry(lu, h, lv); b.translate(u, low + h / 2, v);
+      body.push(setSurf(clean(tint(b, STONE[k % 3])), SURF.stone).applyMatrix4(m));
+      const t = new THREE.BoxGeometry(lu + 0.06, 0.06, lv + 0.06); t.translate(u, top - 0.03, v);
+      body.push(setSurf(clean(tint(t, TREAD[k % 3])), SURF.stone).applyMatrix4(m));
+      const sw = new THREE.BoxGeometry(lu * 0.55, 0.025, lv * 0.7); sw.translate(u - lu * 0.12, top + 0.012, v); snow.push(clean(sw).applyMatrix4(m));
+      const [x, y] = W(u, v);
+      L.addSolid({ x, y, facing: l.facing, hu: lu / 2 + 0.03, hv: lv / 2 + 0.03, top: l.z + top, low: l.z + low, kind: 'stoop', lot: l });
     };
     piece(l.d / 2 + 0.65, 0, -0.02, 1.3, 1.5, 0);   // the landing at the door
-    for (let k = 1; k <= n; k++) piece(l.d / 2 + 0.65, side * (0.75 + (k - 0.5) * 0.34), -0.02 - k * rise, 1.2, 0.34, k);
+    // Steps down along the front until they reach the ground (it may fall away further along).
+    for (let k = 1; k <= 24; k++) {
+      const v = side * (0.75 + (k - 0.5) * 0.34), top = -0.02 - k * rise;
+      if (top - (groundAt(l.d / 2 + 0.65, v) - l.z) < 0.04 && k > n) break;
+      piece(l.d / 2 + 0.65, v, top, 1.2, 0.34, k);
+    }
   }
   const g = new THREE.Group();
   if (body.length) {
-    const bm = new THREE.Mesh(mergeGeometries(body), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
+    prepParts({ body, glow: [] });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); mat.userData.building = 'body';
+    const bm = new THREE.Mesh(mergeGeometries(body), mat);
     bm.castShadow = bm.receiveShadow = true;
-    for (const sg of snow) sg.deleteAttribute?.('color');
     g.add(bm, new THREE.Mesh(mergeGeometries(snow), SNOW));
   }
   return g;

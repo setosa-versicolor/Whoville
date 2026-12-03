@@ -90,7 +90,7 @@ float snowH(vec2 xz, float depth, float fade) {
       for (let col = 0; col <= segs; col++, k++) {
         const x = x0 + col * step, z = z0 + row * step;     // three.js coords
         const wy = -z;                                        // world north
-        let base = L.topSurface(x, wy), d = L.snowDepthAt(x, wy);
+        let base = L.groundSurface(x, wy), d = L.snowDepthAt(x, wy);
         if (d === 0) base = -3;                               // under the river: hide
         // Stair towers and flying stair decks: the snow lies on the ground beneath them.
         const ground = L.terrainHeight(x, wy);
