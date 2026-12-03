@@ -16,11 +16,12 @@ export const LEVELS = [
   { id: 2, name: 'Special Delivery', street: 'oak', blurb: 'Pilfer every house on Oak Street, then get the sacks into your sled.', goals: { pilfer: 4, deliver: 4 }, time: 180 },
   { id: 3, name: 'Heavy Load', street: 'hem', blurb: 'Pilfer Hem Lane and deliver 8 sacks, at least 5 in one wobbly trip.', goals: { pilfer: 8, deliver: 8, trip: 5 }, time: 360 },
   { id: 4, name: 'Long Night', street: 's10', blurb: 'Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
-  { id: 5, name: 'Night Watch', soon: true, blurb: 'Whos on night patrol, and snowballs to fend them off.' },
+  { id: 5, name: 'Night Watch', soon: true, blurb: 'Townsfolk on night patrol, and snowballs to fend them off.' },
 ];
 
-const SAVE = 'whoville.levels';
-export const bestLevel = () => { try { return +(localStorage.getItem(SAVE) ?? 0); } catch { return 0; } };
+const SAVE = 'hooville.levels';
+// (Progress saved before the town was renamed is kept.)
+export const bestLevel = () => { try { return +(localStorage.getItem(SAVE) ?? localStorage.getItem('whoville.levels') ?? 0); } catch { return 0; } };
 const saveBest = (n) => { try { if (n > bestLevel()) localStorage.setItem(SAVE, String(n)); } catch { /* private mode */ } };
 
 export class Game {

@@ -125,16 +125,16 @@ export function glassNodeMaterial(src) {
     const thread = clamp(rings.mul(0.75).add(rosette).add(hem), 0, 1);
     const laceCol = vec3(0.92, 0.88, 0.8).mul(mix(float(0.4), float(1.6), lit));
     room = mix(room, warm.mul(vec3(0.85, 0.36, 0.26)).mul(0.7).mul(folds), curtain.mul(0.85).mul(lacy.oneMinus()));
-    // Now and then, at night, a Who strolls across the room: a shadow on the curtains or lace.
+    // Now and then, at night, a townsperson strolls across the room: a shadow on the curtains or lace.
     const visit = step(0.55, hash2(vec2(W.seed.mul(31), floor(uT.div(24)))));
     const cx = sin(uT.mul(0.27).add(W.seed.mul(20))).mul(0.55).add(0.5);
     const sil = uvW.sub(par.mul(1.0));
     const head = length(sil.sub(vec2(cx, 0.66)).mul(vec2(1, 0.8)));
     const tuft = length(sil.sub(vec2(cx.add(0.03), 0.8)).mul(vec2(1.6, 0.9)));
     const bodyD = length(sil.sub(vec2(cx, 0.3)).div(vec2(0.18, 0.3)));
-    const who = max(max(smoothstep(0.1, 0.075, head), smoothstep(0.06, 0.04, tuft)), smoothstep(1.0, 0.85, bodyD)).mul(visit);
+    const person = max(max(smoothstep(0.1, 0.075, head), smoothstep(0.06, 0.04, tuft)), smoothstep(1.0, 0.85, bodyD)).mul(visit);
     const drape = max(curtain.mul(lacy.oneMinus()), lacy.mul(0.85));
-    room = room.mul(float(1).sub(who.mul(mix(float(0.35), float(0.7), drape))));
+    room = room.mul(float(1).sub(person.mul(mix(float(0.35), float(0.7), drape))));
     room = mix(room.mul(mix(1.0, 0.75, lacy)), laceCol, thread.mul(lacy).mul(0.8));
     // Shop windows: a display on two shelves half a metre in, shifting with the view: baubles,
     // wrapped presents, layered cakes with a cherry, toy soldiers.

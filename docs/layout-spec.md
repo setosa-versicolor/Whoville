@@ -1,13 +1,13 @@
-# Whoville Layout Spec (v0.7)
+# Hooville Layout Spec (v0.7)
 
-This spec describes a walkable Whoville for a browser game where you play the Grinch.
+This spec describes a walkable Hooville for a browser game where you play the Grinch.
 It is based on the 2018 animated film *The Grinch*. The machine-readable version is
 [`layout/town.json`](../layout/town.json), and the game reads it directly.
 `node tools/render_plan.mjs` draws [`plan.svg`](plan.svg) from the generated plan.
 
 ![Plan](plan.png)
 
-**Changes in v0.7:** the town plan was redesigned so Whoville reads as a hill town that
+**Changes in v0.7:** the town plan was redesigned so Hooville reads as a hill town that
 grew up its hill, not a stack of terraces.
 
 - **Corkscrew Way** spirals from the Hill Gate to the summit, and the Zig-Zag crosses it at
@@ -24,7 +24,7 @@ kept for reference.
 
 **Changes in v0.5:** we built the 3D prototype and rescaled the hill to match the aerial still. It's now about as tall as it is wide, at about 125 m from the river to the top of the clock tower. Each terrace step is 16 m. Oak Street moved to the river's north bank, and the zig-zag ramps now climb along the face of each retaining wall.
 
-**Changes in v0.3:** two film stills show that Whoville is a **hill town**, with terraced
+**Changes in v0.3:** two film stills show that Hooville is a **hill town**, with terraced
 streets climbing a steep, cone-shaped hill to a clock tower. That replaces v0.1's flat
 ring-and-spoke plan.
 
@@ -35,17 +35,17 @@ design.
 
 | # | Fact | Source | Confidence |
 |---|------|--------|------------|
-| F1 | Whoville has **223 houses**. | Grinch's planning scene, per a fan transcript (seen only in a search snippet) | Medium. Check against the film. |
+| F1 | Hooville has **223 houses**. | Grinch's planning scene, per a fan transcript (seen only in a search snippet) | Medium. Check against the film. |
 | F2 | The heist has **about 7 hours of darkness**. | Same line | Medium |
 | F3 | Max's first scouting tally is **6 houses on Oak Street**. | Same scene | Medium |
-| F4 | Mount Crumpit is **just north** of Whoville. | Opening narration, plot summaries | High |
+| F4 | Mount Crumpit is **just north** of Hooville. | Opening narration, plot summaries | High |
 | F5 | The giant tree is in the **town square**. | Plot summaries | High |
 | F6 | **Cindy Lou's house is the last house** the Grinch hits. | Plot summaries | High |
 | F7 | **Bricklebaum** lives **at the bottom of the mountain**. The sleigh comes from his roof. | CGW [C1], plot summary | High |
-| F8 | The grocery store is the **Who Foods Market**. | CGW [C1] | High |
+| F8 | The grocery store is the **Hoo Foods Market**. | CGW [C1] | High |
 | F9 | Reindeer live in a **field** outside town. | Plot summary | Medium (location not given) |
 | F10 | There is an **entrance to the city**. The layout "followed real-world logic". | CGW [C1] | High |
-| F11 | Whoville is a "bustling city" with shops, restaurants and a town square. | CGW [C1] | High |
+| F11 | Hooville is a "bustling city" with shops, restaurants and a town square. | CGW [C1] | High |
 | F12 | The buildings are "teetering, swerving" and "never straight". The palette is warm, saturated and bright. | CGW [C1] | High |
 | F13 | Heist shots don't follow the real geography. | CGW [C1] | High |
 | F14 | The town is built on a **steep, roughly conical hill**, packed with houses from the base to the top. | Aerial still [S1] | High |
@@ -133,9 +133,9 @@ design.
 
 | District | Area | Character |
 |----------|------|-----------|
-| Lower Town | West of the hill, flat | Town Square, tree, Main Street shops, Who Foods |
+| Lower Town | West of the hill, flat | Town Square, tree, Main Street shops, Hoo Foods |
 | Base Ring | z=0 | Riverside on the north and east. Bricklebaum and Oak Street are by the bridge. |
-| Terraces 1–4 | z=16 to 64 | The dense, stacked Who homes |
+| Terraces 1–4 | z=16 to 64 | The dense, stacked townsperson homes |
 | Summit | z=80 | Clock tower, colonnade, small plaza |
 
 ## 5. Streets and house counts
@@ -164,7 +164,7 @@ The street names are ours, except Oak Street.
 |----|----------|--------------------|-------|
 | `clock_tower` | Clock tower (Town Hall?) | (0, 0, 80) | F16. Calling it Town Hall is a guess. |
 | `square`, `tree` | Town Square and giant tree | (-360, 0, 0) | F5. The location is a guess. |
-| `who_foods` | Who Foods Market | (-262, -15) on Main Street | F8. The location is a guess. |
+| `hoo_foods` | Hoo Foods Market | (-262, -15) on Main Street | F8. The location is a guess. |
 | `cindy_lou` | Cindy Lou's house | (0, -125, 16) | F6. The location is a guess. |
 | `bridge` | North Bridge, the city entrance | (0, 190, 0) | F17 and F10 |
 | `bricklebaum` | Bricklebaum's house | (-32, 228, 0), north bank | F7 |

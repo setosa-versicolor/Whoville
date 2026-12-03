@@ -551,9 +551,9 @@ player.rig.onClumpFall = (p) => {
   puffs.burst(p.x, p.z, p.y, 6, 0.25);
 };
 // ---------- the townsfolk ----------
-await loadStep('Waking the Whos…', 0.95);
+await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
-folk.onAlarm = () => toast('A Who saw your sacks! They’re running for the constable…');
+folk.onAlarm = () => toast('A townsperson saw your sacks! They’re running for the constable…');
 folk.onCaught = () => toast('Nabbed by the constable! Your sacks go flying.');
 folk.onEscape = () => toast('You gave the constable the slip!');
 window.__folk = folk;
@@ -607,7 +607,7 @@ function startLevel(id) {
 function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
   $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : 'Out of time!';
-  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way: Whos on patrol, and snowballs.'}` : 'The Whos are stirring. Try again?';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way: Townsfolk on patrol, and snowballs.'}` : 'The townsfolk are stirring. Try again?';
   $('resNext').style.display = r === 'won' && next ? '' : 'none';
   show('result');
 }
@@ -616,7 +616,7 @@ function tap(el, fn) { el.addEventListener('pointerdown', (e) => { e.preventDefa
 tap($('pickFree'), startFree);
 tap($('pickGame'), openLevels);
 tap($('levelsBack'), openMenu);
-tap($('introOk'), () => { try { localStorage.setItem('whoville.intro', '1'); } catch { /* private mode */ } playMode ? show(null) : openMenu(); });
+tap($('introOk'), () => { try { localStorage.setItem('hooville.intro', '1'); } catch { /* private mode */ } playMode ? show(null) : openMenu(); });
 tap($('resRetry'), () => startLevel(game.level.id));
 tap($('resNext'), () => startLevel(game.level.id + 1));
 tap($('resMenu'), () => { game.stop(); playMode = null; syncTopbar(); openLevels(); });
@@ -630,11 +630,11 @@ tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu();
 // (?play=free or ?level=N skips straight in, for testing and links.)
 await loadStep('Ready!', 1);
 $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
-let seenIntro = false; try { seenIntro = !!localStorage.getItem('whoville.intro'); } catch { /* private mode */ }
+let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (params.get('play') === 'free') startFree();
 else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro) openIntro();
 else openMenu();
 syncTopbar();
-window.__whoville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel };
+window.__hooville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel };
 requestAnimationFrame(frame);

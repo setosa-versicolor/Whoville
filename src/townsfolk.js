@@ -1,19 +1,19 @@
-// The townsfolk: Whos going about their day around the Grinch.
+// The townsfolk, going about their day around the Grinch.
 //
 // A fixed cast (villagers made from seeds, plus constables) is built once while the town loads.
-// Whos are placed in a ring around the Grinch, out of sight where possible, and stood down once
+// Townsfolk are placed in a ring around the Grinch, out of sight where possible, and stood down once
 // they're far behind, so wherever he goes the town around him is alive, at no cost elsewhere.
 //
 // What they do (day): stroll the pavements, stop and chat in twos and threes (taking turns to
 // talk, gesturing), window-shop at shop fronts, dance in the squares, carol. At night only a
 // few are about, milling and chatting, and a constable walks the beat.
 //
-// The Grinch: nobody minds him, unless he's carrying sacks. A Who who sees him with a sack
+// The Grinch: nobody minds him, unless he's carrying sacks. A townsperson who sees him with a sack
 // panics and runs for the nearest constable (if none is about, one turns up ahead of them); the
 // constable blows his whistle and gives chase at a furious scurry. If he catches the Grinch,
 // the sacks go flying. Outrun him, or get rid of the sacks, and he gives up.
 //
-// Sight: a Who only notices what it can see: in front of it (or right beside it), with a clear
+// Sight: a townsperson only notices what it can see: in front of it (or right beside it), with a clear
 // line from its eyes to the Grinch past buildings, the hillside and terrace walls, and for a
 // moment (a glimpse isn't enough). Trees (hillside firs, the squares' trees) block the view;
 // lamp posts and such don't. A chasing constable heads for where he last saw the Grinch,
@@ -23,14 +23,14 @@
 // one side and blue the other, sweeping real light round him (two spotlights and a glow, given
 // to the nearest such constable). It goes dark when he gives up.
 //
-// Drawing: the nearest few Whos are full rigs (merged to ~45 meshes each); the rest are a
+// Drawing: the nearest few townsfolk are full rigs (merged to ~45 meshes each); the rest are a
 // single vertex-coloured mesh each.
 import * as THREE from 'three';
-import { Who, CHARACTERS, randomVillager, buildFar } from './who.js';
+import { Townsperson, CHARACTERS, randomVillager, buildFar } from './townsperson.js';
 import { inLot } from './layout.js';
 
 const TAU = Math.PI * 2;
-// Whos in town are drawn a third bigger than in the studio (beside the Grinch and the doors).
+// Townsfolk in town are drawn a third bigger than in the studio (beside the Grinch and the doors).
 const SCALE = 1.35;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -55,7 +55,7 @@ export class Townsfolk {
     this.nFull = lite ? 5 : 10;
     this.spawnT = 0; this.first = true; this.alarmCool = 0; this.catchCool = 0;
     this.frustum = new THREE.Frustum(); this.m4 = new THREE.Matrix4(); this.v = new THREE.Vector3();
-    // Callbacks: onAlarm (a Who saw his sacks), onCaught, onEscape.
+    // Callbacks: onAlarm (a townsperson saw his sacks), onCaught, onEscape.
     this.onAlarm = this.onCaught = this.onEscape = null;
     this.spots();
   }
@@ -64,24 +64,24 @@ export class Townsfolk {
     const nV = this.lite ? 12 : 20, nO = 2;
     for (let i = 0; i < nV + nO; i++) {
       const officer = i >= nV, spec = officer ? CHARACTERS.officer : randomVillager(i * 7 + 3);
-      const who = new Who(spec).compact(), far = buildFar(spec), node = new THREE.Group();
-      node.add(who.root, far); node.scale.setScalar(SCALE); node.visible = false;
-      who.walkSpeed *= SCALE; who.runSpeed *= SCALE; this.scene.add(node);
-      who.setShadows(false);
+      const person = new Townsperson(spec).compact(), far = buildFar(spec), node = new THREE.Group();
+      node.add(person.root, far); node.scale.setScalar(SCALE); node.visible = false;
+      person.walkSpeed *= SCALE; person.runSpeed *= SCALE; this.scene.add(node);
+      person.setShadows(false);
       // A constable's beacon, seen from afar: a little glowing bead on his far-off figure.
       let farBeacon = null;
-      if (who.beacon) {
-        who.beacon.external = true;
-        const m = who.m, top = m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45;
+      if (person.beacon) {
+        person.beacon.external = true;
+        const m = person.m, top = m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45;
         farBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff3030', fog: false }));
         farBeacon.position.y = top; farBeacon.visible = false; far.add(farBeacon);
       }
-      this.agents.push({ id: i, spec, who, far, farBeacon, beamA: Math.random() * TAU, beamOn: 0, node, officer, active: false, x: 0, y: 0, z: 0, heading: 0, speed: 0, dist: 1e9, task: null, alarm: null, waveCool: rnd(0, 20), phase: Math.random() });
+      this.agents.push({ id: i, spec, person, far, farBeacon, beamA: Math.random() * TAU, beamOn: 0, node, officer, active: false, x: 0, y: 0, z: 0, heading: 0, speed: 0, dist: 1e9, task: null, alarm: null, waveCool: rnd(0, 20), phase: Math.random() });
       if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
     }
   }
 
-  // What blocks a Who's view besides buildings and ground: trees, as cones (radius r at the
+  // What blocks a townsperson's view besides buildings and ground: trees, as cones (radius r at the
   // ground, narrowing to nothing at the top), in a 16 m grid.
   sightBlockers(trees, colliders) {
     const G = this.blockGrid = new Map(), add = (b) => {
@@ -100,7 +100,7 @@ export class Townsfolk {
     return [...out];
   }
 
-  // Places Whos can be: pavements, shop fronts, squares.
+  // Places townsfolk can be: pavements, shop fronts, squares.
   spots() {
     const L = this.L;
     this.street = [];
@@ -118,7 +118,7 @@ export class Townsfolk {
   }
 
   ground(x, y) { return this.L.topSurface(x, y) + this.L.snowDepthAt(x, y) * 0.1; }
-  // Can a Who stand at (x, y), stepping there from (fx, fy)? Not in a building, tree or lamp, not
+  // Can a townsperson stand at (x, y), stepping there from (fx, fy)? Not in a building, tree or lamp, not
   // up a wall or off a drop, not on the river.
   free(x, y, fx, fy) {
     const L = this.L, z0 = L.topSurface(fx, fy), z1 = L.topSurface(x, y);
@@ -141,7 +141,7 @@ export class Townsfolk {
     }
     return true;
   }
-  // Can Who `a` see the Grinch? Within `range`, in front of it (or close enough to hear him, or
+  // Can townsperson `a` see the Grinch? Within `range`, in front of it (or close enough to hear him, or
   // looking for him), with a clear line of sight. Checked a few times a second.
   sees(a, range, dt, looking = false) {
     a.lookT = (a.lookT ?? Math.random() * 0.15) - dt;
@@ -164,7 +164,7 @@ export class Townsfolk {
 
   activate(a, x, y, heading) {
     Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0 });
-    a.node.visible = true; a.who.replay('idle');
+    a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
     a.active = false; a.node.visible = false; a.alarm = null;
@@ -209,7 +209,7 @@ export class Townsfolk {
     if (kind === 'window') {
       const s = this.findSpot(this.shops, r0, r1, hidden); if (!s || !this.free(s.x, s.y, s.x, s.y)) return;
       const [a] = take(1); this.activate(a, s.x, s.y, s.face);
-      a.task = { kind: 'window', until: rnd(12, 30), t: 0 }; a.who.play('browse');
+      a.task = { kind: 'window', until: rnd(12, 30), t: 0 }; a.person.play('browse');
       return;
     }
     if (kind === 'stroll') {
@@ -246,7 +246,7 @@ export class Townsfolk {
     members.forEach((a, k) => {
       this.activate(a, spots[k][0], spots[k][1], spots[k][2]);
       a.task = { kind: 'group', group: g, face: spots[k][2] };
-      a.who.play(kind === 'chat' ? 'talk' : kind);
+      a.person.play(kind === 'chat' ? 'talk' : kind);
     });
     this.groups.push(g);
   }
@@ -258,7 +258,7 @@ export class Townsfolk {
     const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
     const side = Math.sign((a.x - p[0]) * (q[1] - o[1]) - (a.y - p[1]) * (q[0] - o[0])) || 1;
     a.task = { kind: 'stroll', s, i, dir: Math.random() < 0.5 ? -1 : 1, side, until: rnd(25, 70), t: 0, pause: rnd(6, 16) };
-    a.who.play('walk');
+    a.person.play('walk');
   }
 
   // ---------- moving ----------
@@ -308,7 +308,7 @@ export class Townsfolk {
       a.dist = Math.hypot(a.x - P.x, a.y - P.y);
       if (a.dist > 85 && a.alarm?.kind !== 'pursue') this.deactivate(a);
     }
-    // Nightfall: the extra Whos go home (quietly, out of sight).
+    // Nightfall: the extra townsfolk go home (quietly, out of sight).
     let excess = this.agents.filter((a) => a.active && !a.officer).length - this.target();
     for (const a of active) if (excess > 0 && a.active && !a.officer && !a.alarm && a.dist > 20 && !this.inView(a.x, a.y, a.z)) { this.deactivate(a); excess--; }
     for (const g of this.groups) { g.members = g.members.filter((m) => m.active && m.task?.group === g); g.t += dt; }
@@ -323,7 +323,7 @@ export class Townsfolk {
       a.dist = Math.hypot(a.x - P.x, a.y - P.y);
       if (a.officer) this.officer(a, dt, carrying);
       else this.villager(a, dt, carrying);
-      if (a.who.action === 'walk' || a.who.action === 'run' || a.who.action === 'panic') this.separate(a, live);
+      if (a.person.action === 'walk' || a.person.action === 'run' || a.person.action === 'panic') this.separate(a, live);
       a.z += (this.ground(a.x, a.y) - a.z) * Math.min(1, dt * 12);
     }
 
@@ -333,16 +333,16 @@ export class Townsfolk {
       const full = k < this.nFull && a.dist < 34, show = a.dist < 130;
       a.node.visible = show;
       a.node.position.set(a.x, a.z, -a.y); a.node.rotation.y = a.heading + Math.PI / 2;
-      a.who.root.visible = full; a.far.visible = show && !full;
+      a.person.root.visible = full; a.far.visible = show && !full;
       const shadow = full && a.dist < 22 && !this.lite;
-      if (shadow !== a.shadow) { a.shadow = shadow; a.who.setShadows(shadow); }
-      const moving = ['walk', 'run', 'panic'].includes(a.who.action);
+      if (shadow !== a.shadow) { a.shadow = shadow; a.person.setShadows(shadow); }
+      const moving = ['walk', 'run', 'panic'].includes(a.person.action);
       if (full) {
-        if (a.task?.group?.kind === 'chat') a.who.speaking = a.task.group.members[a.task.group.speaker] === a;
-        a.who.update(dt);
+        if (a.task?.group?.kind === 'chat') a.person.speaking = a.task.group.members[a.task.group.speaker] === a;
+        a.person.update(dt);
       } else {
-        a.phase += dt * (a.who.action === 'walk' ? 1 / a.who.walkCycle : moving ? 1 / a.who.runCycle : a.who.action === 'dance' ? 1.8 : 0);
-        a.far.position.y = moving ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.05 : a.who.action === 'dance' ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.08 : 0;
+        a.phase += dt * (a.person.action === 'walk' ? 1 / a.person.walkCycle : moving ? 1 / a.person.runCycle : a.person.action === 'dance' ? 1.8 : 0);
+        a.far.position.y = moving ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.05 : a.person.action === 'dance' ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.08 : 0;
       }
     });
     this.beacons(dt, live);
@@ -356,14 +356,14 @@ export class Townsfolk {
       const want = a.active && !!a.alarm && a.alarm.kind !== 'scold';
       a.beamOn += ((want ? 1 : 0) - a.beamOn) * Math.min(1, dt * 6);
       a.beamA += dt * 9 * a.beamOn;
-      a.who.setBeacon(want);
+      a.person.setBeacon(want);
       // The lamp's world angle is beamA: turn the spinner to match, whatever way he faces.
-      a.who.beacon.spin.rotation.y = a.beamA - a.node.rotation.y;
+      a.person.beacon.spin.rotation.y = a.beamA - a.node.rotation.y;
       if (a.farBeacon) { a.farBeacon.visible = a.beamOn > 0.05; a.farBeacon.material.color.set(Math.sin(a.beamA) > 0 ? '#ff3030' : '#3a6bff'); }
       if (a.active && a.beamOn > 0.02 && (!lit || a.dist < lit.dist)) lit = a;
     }
     if (!lit) { for (const b of this.beams) b.intensity = 0; if (this.glow) this.glow.intensity = 0; return; }
-    const m = lit.who.m, S = lit.node.scale.x, top = lit.z + (m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45) * S;
+    const m = lit.person.m, S = lit.node.scale.x, top = lit.z + (m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45) * S;
     const x = lit.x, y = lit.y, k = lit.beamOn;
     this.beams.forEach((b, i) => {
       const A = lit.beamA + i * Math.PI;   // red one way, blue the other
@@ -386,7 +386,7 @@ export class Townsfolk {
       a.alarm = { kind: 'startle', t: 0 };
       if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
       a.task = null;
-      a.who.replay('startle');
+      a.person.replay('startle');
       if (this.alarmCool <= 0) { this.alarmCool = 12; this.onAlarm?.(); }
       return;
     }
@@ -394,17 +394,17 @@ export class Townsfolk {
       al.t += dt;
       if (al.kind === 'startle') {
         this.face(a, Math.atan2(P.y - a.y, P.x - a.x), dt);
-        if (al.t > 0.8) { al.kind = 'flee'; al.t = 0; al.cop = this.findCop(a); a.who.play('panic'); }
+        if (al.t > 0.8) { al.kind = 'flee'; al.t = 0; al.cop = this.findCop(a); a.person.play('panic'); }
         return;
       }
       if (al.kind === 'flee') {
         const cop = al.cop?.active ? al.cop : (al.cop = this.findCop(a));
         if (cop) {
-          const d = this.steer(a, cop.x, cop.y, a.who.runSpeed, dt);
-          if (d < 2.4 || al.t > 14) { this.alert(cop); al.kind = 'tell'; al.t = 0; a.who.play('talk'); a.who.speaking = true; }
+          const d = this.steer(a, cop.x, cop.y, a.person.runSpeed, dt);
+          if (d < 2.4 || al.t > 14) { this.alert(cop); al.kind = 'tell'; al.t = 0; a.person.play('talk'); a.person.speaking = true; }
         } else {
           // Away from the Grinch.
-          this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.who.runSpeed, dt);
+          this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.person.runSpeed, dt);
         }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
         return;
@@ -412,7 +412,7 @@ export class Townsfolk {
       if (al.kind === 'tell') {
         // Telling the constable all about it, pointing the way.
         if (al.cop) this.face(a, Math.atan2(al.cop.y - a.y, al.cop.x - a.x), dt);
-        if (al.t > 2.5) { al.kind = 'shaken'; al.t = 0; a.who.play('idle'); }
+        if (al.t > 2.5) { al.kind = 'shaken'; al.t = 0; a.person.play('idle'); }
         return;
       }
       if (al.kind === 'shaken') {
@@ -424,7 +424,7 @@ export class Townsfolk {
     a.waveCool -= dt;
     if (!carrying && a.dist < 6 && a.waveCool <= 0 && T?.kind !== 'wave') {
       a.waveCool = rnd(25, 50);
-      if (Math.random() < 0.6) { a.resume = T; a.task = { kind: 'wave', t: 0 }; a.who.replay('wave'); return; }
+      if (Math.random() < 0.6) { a.resume = T; a.task = { kind: 'wave', t: 0 }; a.person.replay('wave'); return; }
     }
     this.routine(a, dt);
   }
@@ -438,7 +438,7 @@ export class Townsfolk {
       if (T.t > 2.8) {
         a.task = a.resume; a.resume = null;
         const k = a.task?.kind;
-        a.who.play(!a.task ? 'idle' : k === 'stroll' ? 'walk' : k === 'window' ? 'browse' : k === 'group' ? (a.task.group.kind === 'chat' ? 'talk' : a.task.group.kind) : 'idle');
+        a.person.play(!a.task ? 'idle' : k === 'stroll' ? 'walk' : k === 'window' ? 'browse' : k === 'group' ? (a.task.group.kind === 'chat' ? 'talk' : a.task.group.kind) : 'idle');
         if (!a.task) this.stroll(a);
       }
       return;
@@ -448,12 +448,12 @@ export class Townsfolk {
     if (T.kind === 'stand') { if (T.t > T.until) this.stroll(a); return; }
     if (T.kind === 'stroll') {
       // Now and then a stop to look about.
-      if (T.stop > 0) { T.stop -= dt; if (T.stop <= 0) a.who.play('walk'); return; }
+      if (T.stop > 0) { T.stop -= dt; if (T.stop <= 0) a.person.play('walk'); return; }
       T.pause -= dt;
-      if (T.pause <= 0) { T.pause = rnd(8, 20); T.stop = rnd(1.5, 4); a.who.play('idle'); return; }
+      if (T.pause <= 0) { T.pause = rnd(8, 20); T.stop = rnd(1.5, 4); a.person.play('idle'); return; }
       const s = T.s;
       const [tx, ty] = this.pavePoint(s, T.i, T.side);
-      const d = this.steer(a, tx, ty, a.who.walkSpeed * (a.officer ? 1 : rnd(0.95, 1.05)), dt);
+      const d = this.steer(a, tx, ty, a.person.walkSpeed * (a.officer ? 1 : rnd(0.95, 1.05)), dt);
       if (d < 1.0) {
         T.i += T.dir * 3;
         if (T.i < 1 || T.i > s.pts.length - 2) { T.dir *= -1; T.i = Math.max(1, Math.min(s.pts.length - 2, T.i)); T.side *= -1; }
@@ -474,7 +474,7 @@ export class Townsfolk {
     if (best) return best;
     const cop = this.agents.find((c) => c.officer && !c.active);
     if (!cop) return null;
-    // Ahead of the Who, away from the Grinch, 20-40 m off.
+    // Ahead of the townsperson, away from the Grinch, 20-40 m off.
     const P = this.player.pos, away = Math.atan2(a.y - P.y, a.x - P.x);
     let bestS = null, bs = -1e9;
     for (const s of this.street) {
@@ -491,7 +491,7 @@ export class Townsfolk {
   // A constable raised: he whistles, then makes for where the Grinch was last seen.
   alert(cop) {
     const P = this.player.pos;
-    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.who.replay('whistle'); }
+    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle'); }
   }
 
   officer(a, dt, carrying) {
@@ -501,31 +501,31 @@ export class Townsfolk {
     if (al) {
       al.t += dt;
       const toward = Math.atan2(P.y - a.y, P.x - a.x);
-      if (al.kind === 'whistle') { this.face(a, Math.atan2(al.last.y - a.y, al.last.x - a.x), dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.who.play('run'); } return; }
+      if (al.kind === 'whistle') { this.face(a, Math.atan2(al.last.y - a.y, al.last.x - a.x), dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.person.play('run'); } return; }
       if (al.kind === 'pursue') {
-        if (!carrying || this.catchCool > 0) { al.kind = 'scold'; al.t = 0; a.who.replay('halt'); return; }   // the sacks are gone: that'll do
+        if (!carrying || this.catchCool > 0) { al.kind = 'scold'; al.t = 0; a.person.replay('halt'); return; }   // the sacks are gone: that'll do
         if (al.t > 45 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
         // After him while he can see him; otherwise to where he last saw him, then a search.
-        if (this.sees(a, 60, dt, true)) { al.last = { x: P.x, y: P.y }; al.lost = 0; if (al.searching) { al.searching = false; a.who.play('run'); } }
+        if (this.sees(a, 60, dt, true)) { al.last = { x: P.x, y: P.y }; al.lost = 0; if (al.searching) { al.searching = false; a.person.play('run'); } }
         else al.lost += dt;
         if (al.searching) {
           a.heading += dt * 1.6 * Math.sin(al.t * 1.3);   // looking this way and that
-          if (al.lost > 7) { a.alarm = null; this.onEscape?.(); a.who.replay('idle'); this.stroll(a); }
+          if (al.lost > 7) { a.alarm = null; this.onEscape?.(); a.person.replay('idle'); this.stroll(a); }
           return;
         }
-        const left = this.steer(a, al.last.x, al.last.y, a.who.runSpeed, dt);
-        if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.who.play('idle'); }
+        const left = this.steer(a, al.last.x, al.last.y, a.person.runSpeed, dt);
+        if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.person.play('idle'); }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
         if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2) {
           // Nabbed!
           this.player.stumble('caught');
           this.catchCool = 8;
           this.onCaught?.();
-          al.kind = 'scold'; al.t = 0; a.who.replay('halt');
+          al.kind = 'scold'; al.t = 0; a.person.replay('halt');
         }
         return;
       }
-      if (al.kind === 'scold') { this.face(a, toward, dt); if (al.t > 3) { a.alarm = null; a.who.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 }; } return; }
+      if (al.kind === 'scold') { this.face(a, toward, dt); if (al.t > 3) { a.alarm = null; a.person.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 }; } return; }
     }
     if (a.task?.kind === 'stand') { a.task.t += dt; if (a.task.t > a.task.until) this.stroll(a); return; }
     this.routine(a, dt);

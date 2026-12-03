@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 
 // Shared procedural helpers (lathe, sweep, curls) and street dressing: curly lamp posts
-// and spiral topiaries. The houses themselves are built in whohouse.js.
+// and spiral topiaries. The houses themselves are built in townhouse.js.
 const pick = (r, a) => a[Math.floor(r() * a.length)];
 
 // ---------- geometry helpers ----------

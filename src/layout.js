@@ -4,7 +4,7 @@
 // World convention: x = east, y = north, z = up, metres. The renderer maps to three.js (x, z, -y).
 //
 // THE PLAN
-// Whoville grows up a steep, irregular hill. Its streets don't ring the hill like layers of a
+// Hooville grows up a steep, irregular hill. Its streets don't ring the hill like layers of a
 // cake; they wind up it:
 //   - Corkscrew Way spirals twice round the hill from the Hill Gate to the summit plaza
 //   - the Zig-Zag switchbacks up the north face from the bridge, crossing Corkscrew Way at squares
@@ -789,14 +789,14 @@ function placeLots(L) {
   };
   const place = (lot, street, kind) => { lot.street = street.id; lot.kind = kind; lot.size = Math.max(lot.w, lot.d); all.push(lot); addLotHash(lot); return lot; };
 
-  // Landmark lots first: Who Foods on Main Street, Bricklebaum's by the bridge.
+  // Landmark lots first: Hoo Foods on Main Street, Bricklebaum's by the bridge.
   const main = L.streetById.main;
   if (main) {
     const i = Math.floor(main.pts.length * 0.62), [x, y] = main.pts[i], [px, py] = main.pts[i - 1];
     const tx = x - px, ty = y - py, tl = Math.hypot(tx, ty), nx = ty / tl, ny = -tx / tl;
-    const lot = { id: 'who-foods', x: x + nx * (main.halfW + 1.2 + 4.5), y: y + ny * (main.halfW + 1.2 + 4.5), z: 0, facing: Math.atan2(-ny, -nx), w: 14, d: 9, unique: true, sign: 'WHO FOODS' };
-    place(lot, main, 'shop'); L.whoFoods = lot;
-    L.landmarks.who_foods.pos = [lot.x, lot.y, 0];
+    const lot = { id: 'hoo-foods', x: x + nx * (main.halfW + 1.2 + 4.5), y: y + ny * (main.halfW + 1.2 + 4.5), z: 0, facing: Math.atan2(-ny, -nx), w: 14, d: 9, unique: true, sign: 'HOO FOODS' };
+    place(lot, main, 'shop'); L.hooFoods = lot;
+    L.landmarks.hoo_foods.pos = [lot.x, lot.y, 0];
   }
   const bk = L.landmarks.bricklebaum;
   if (bk) place({ id: 'bricklebaum', x: bk.pos[0], y: bk.pos[1], z: 0, facing: 0, w: 11, d: 9, unique: true, landmark: true }, L.streetById.oak ?? main, 'home');

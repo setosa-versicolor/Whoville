@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
-import { buildLot } from './whohouse.js';
+import { buildLot } from './townhouse.js';
 import { buildMarquee } from './marquee.js';
 import { makeBuildingMaterials, prepParts, setSurf, SURF, moveSwing } from './buildmat.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 import { chimneySmoke } from './smoke.js';
 
-// Row streets (lots packed along both sides) use the storybook building blocks in whohouse.js.
+// Row streets (lots packed along both sides) use the storybook building blocks in townhouse.js.
 
 const ROOF_SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#fbfdff', roughness: 0.85 }), { lights: false });
 ROOF_SNOW.userData.snowLook.roof = true;   // (WebGPU: bare patches of shingles on pitched roofs)

@@ -55,7 +55,7 @@
  "landmarks": [
   {
    "id": "hill",
-   "name": "Who Hill (town hill)",
+   "name": "Hoo Hill (town hill)",
    "pos": [
     0,
     0,
@@ -101,8 +101,8 @@
    "canon": true
   },
   {
-   "id": "who_foods",
-   "name": "Who Foods Market",
+   "id": "hoo_foods",
+   "name": "Hoo Foods Market",
    "pos": [
     -262,
     -10.5,

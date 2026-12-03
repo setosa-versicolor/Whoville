@@ -40,7 +40,7 @@ for (const st of L.stairPaths) line(st.pts.map((p) => [p[0], p[1]]), st.kind ===
 for (const s of L.streets) { const p = s.pts[Math.floor(s.pts.length * 0.5)]; const [x, y] = P(p[0], p[1]); el.push(`<text x="${x}" y="${y}" font-size="10" fill="#222" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="3">${s.name}</text>`); }
 for (const p of L.plazas) { const [x, y] = P(p.x, p.y); el.push(`<text x="${x}" y="${+y + 3}" font-size="9" font-weight="bold" fill="#7a3b2e" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="3">${p.name}</text>`); }
 const homes = L.houses.length;
-el.push(`<text x="12" y="22" font-size="16" font-weight="bold">Whoville town plan · ${L.streets.length} streets · ${L.plazas.length} squares and courts · ${L.stairPaths.length} stairs · ${L.lots.length} buildings (${homes} homes, orange)</text>`);
+el.push(`<text x="12" y="22" font-size="16" font-weight="bold">Hooville town plan · ${L.streets.length} streets · ${L.plazas.length} squares and courts · ${L.stairPaths.length} stairs · ${L.lots.length} buildings (${homes} homes, orange)</text>`);
 el.push('</svg>');
 writeFileSync(out, el.join('\n'));
 console.log(`plan: ${out} (layout built in ${ms} ms; ${L.lots.length} lots, ${homes} homes, ${L.stairPaths.length} stairs)`);

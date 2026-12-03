@@ -229,7 +229,7 @@ export function buildWorld(L, { lite = false } = {}) {
   // ---------- landmarks ----------
   world.add(clockTower(L, colliders));
   world.add(giantTree(L, colliders, animated));
-  world.add(whoFoods(L, colliders));
+  world.add(hooFoods(L, colliders));
   world.add(mainStreetDressing(L, colliders));
   world.add(whimsyDressing(L, colliders));
   const lairGroup = caveMouth(L, colliders, animated); world.add(lairGroup); L.lairGroup = lairGroup;
@@ -484,13 +484,13 @@ export function giantTree(L, colliders = [], animated = []) {
   return g;
 }
 
-function whoFoods(L, colliders) {
-  const lot = L.whoFoods, g = new THREE.Group();
+function hooFoods(L, colliders) {
+  const lot = L.hooFoods, g = new THREE.Group();
   if (!lot) return g;
   const sign = canvasTexture(512, 128, (c, w, h) => {
     c.fillStyle = '#7a2d2a'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff3c4'; c.font = 'bold 76px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText('WHO FOODS', w / 2, h / 2 + 4);
+    c.fillText('HOO FOODS', w / 2, h / 2 + 4);
   });
   // A big painted board on two posts in front of the shop, facing the street.
   const fx = Math.cos(lot.facing), fy = Math.sin(lot.facing), out = lot.d / 2 + 1.0;
@@ -1295,7 +1295,7 @@ function caveMouth(L, colliders = [], animated = []) {
     for (let k = 12; k > 0; k--) { c.fillStyle = cols[k % 4]; c.beginPath(); c.arc(w / 2, w / 2, (k / 12) * (w / 2), 0, Math.PI * 2); c.fill(); }
   }));
   rug.rotation.x = -Math.PI / 2; rug.position.set(0.3, 0.08, 0.6); g.add(rug);
-  // His lumpy armchair, patched, facing the doorway (the view down to Whoville).
+  // His lumpy armchair, patched, facing the doorway (the view down to Hooville).
   const chair = new THREE.Group(); chair.position.set(-1.6, 0, -2.4); chair.rotation.y = 0.5; g.add(chair);
   const plum = mat('#5a2a5e', { roughness: 0.95 }), mustard = mat('#c9952e', { roughness: 0.95 });
   const seat = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.1), plum); seat.position.y = 0.45; chair.add(seat);
@@ -1304,7 +1304,7 @@ function caveMouth(L, colliders = [], animated = []) {
   const patch = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.02), mustard); patch.position.set(0.25, 1.25, -0.36); patch.rotation.set(-0.12, 0, 0.3); chair.add(patch);
   const spring = []; for (let k = 0; k <= 20; k++) { const t = k / 20; spring.push(new THREE.Vector3(-0.35 + Math.cos(t * 30) * 0.06, 0.72 + t * 0.22, 0.1 + Math.sin(t * 30) * 0.06)); }
   chair.add(new THREE.Mesh(sweep(spring, 0.012, '#c0c0c8', { radial: 4, tubular: 40 }), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.3 })));   // a spring poking out
-  // A rickety table with a mug of something murky and a pair of binoculars (for spying on Whos).
+  // A rickety table with a mug of something murky and a pair of binoculars (for spying on townsfolk).
   const table = new THREE.Group(); table.position.set(0.9, 0, -2.0); g.add(table);
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.07, 14), mat('#7a5230')); top.position.y = 0.8; top.rotation.z = 0.04; table.add(top);
   for (let k = 0; k < 3; k++) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.8, 5), mat('#5b3d27')); const a = (k / 3) * Math.PI * 2; leg.position.set(Math.cos(a) * 0.4, 0.4, Math.sin(a) * 0.4); leg.rotation.z = (k === 1 ? 0.12 : -0.05); table.add(leg); }

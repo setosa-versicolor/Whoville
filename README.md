@@ -1,6 +1,6 @@
-# Whoville
+# Hooville
 
-A walkable, Seuss-inspired Whoville that you explore as the Grinch, in third-person 3D in the
+A walkable, Seuss-inspired Hooville that you explore as the Grinch, in third-person 3D in the
 browser. It's based on the town layout in the 2018 animated film: 223 houses on a hill town,
 with Mount Crumpit to the north. All art is original and procedural.
 
@@ -148,7 +148,7 @@ two in, and **G** summons one on demand.
 
 ## The town plan
 
-Whoville is laid out like a real hill town that grew up a steep hill, not as rings of terraces.
+Hooville is laid out like a real hill town that grew up a steep hill, not as rings of terraces.
 The plan is generated in `src/layout.js`:
 
 - **Corkscrew Way** winds twice round the hill from the **Hill Gate** to **Summit Plaza**. It
@@ -211,7 +211,7 @@ overlap, and the Grinch collides with each lot's rectangle, so he can't cut thro
 between buildings.
 
 Every building is assembled from **reusable, randomised building blocks** in
-`src/whohouse.js`. It's an original design in a whimsical, Seussian architectural style:
+`src/townhouse.js`. It's an original design in a whimsical, Seussian architectural style:
 
 - **`body`:** a lofted, soft-cornered volume that flares at a stone base, pinches, leans and
   twists. It comes in board, shingle or log siding and can be stacked on top of another body.

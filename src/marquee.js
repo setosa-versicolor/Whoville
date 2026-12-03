@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { rng, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
-import { roof, window as win, door, porchHood, wreath, chimney, bay } from './whohouse.js';
+import { roof, window as win, door, porchHood, wreath, chimney, bay } from './townhouse.js';
 import { SURF, setSurf, BUILD } from './buildmat.js';
 
 // Marquee buildings: a dozen hand-designed showpieces (homes and shops) for the town's key
 // spots. Original storybook designs: crooked, tall, striped, domed and curled, built from the
-// same parts and style as the generic kit in whohouse.js (soft lofted walls, glowing windows,
+// same parts and style as the generic kit in townhouse.js (soft lofted walls, glowing windows,
 // heavy snow), plus a few new pieces: lathed towers and domes, curly spires, gears, clock
 // faces, snow pillows, and chunky glowing block-letter signs (geometry only, no textures).
 //
