@@ -24,11 +24,12 @@ export const LEVELS = [
   { id: 5, name: 'Long Night', street: 's10', blurb: 'Townsfolk and the constable both. Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
   { id: 6, name: 'The Pie Heist', mission: 'bakery', blurb: 'Creep into the Tiered Bakery, swipe the Grand Holiday Pie from under the dozing baker’s nose, and get it to your getaway sled.', goals: { deliver: 1 }, time: 300 },
   { id: 7, name: 'Snowman Shuffle', mission: 'snowman', blurb: 'Constables with lanterns guard the presents under the giant tree. Hide inside the snowman and shuffle in, but only move while no lantern is on you!', goals: { deliver: 3 }, time: 360 },
+  { id: 8, name: 'The Music Hall', mission: 'musichall', maxSeen: 3, seenText: 'Thrown out of the Music Hall one time too many, and now the whole audience is watching the door. Try again, and only move while the band plays loud?', blurb: 'The Holiday Concert is on, and everyone’s brought a present for the gift swap. Swipe all 6 and get them to your sled. Move while the band plays loud, freeze in the quiet bits, and keep out of the spotlight!', goals: { deliver: 6 }, time: 420 },
+  { id: 9, name: 'The Clockworks', mission: 'clockworks', maxSeen: 3, seenText: 'The cuckoo caught you out in the open one time too many, and the clockmaker’s awake. Try again, and get into a nook before it chimes?', blurb: 'Climb the clockmaker’s tower and pinch its 5 treasures, right up to the Golden Timepiece at the top. When the works start to whirr, hide in a nook before the cuckoo pops out!', goals: { deliver: 5 }, time: 420 },
+  { id: 10, name: 'Toboggan Getaway', mission: 'toboggan', near: { x: 40, y: 40, r: 48, zMin: 50 }, blurb: 'Pilfer the 6 grand houses at the top of the hill and pile the sacks on your toboggan. Then ride it down the Zig-Zag to the sled at the bottom. Mind the hairpins, and the constables at the bends!', goals: { pilfer: 6, deliver: 6 }, time: 420 },
   // Still to build:
-  { id: 8, name: 'Night Watch', soon: true, blurb: 'Constables on patrol all over town, and snowballs to fend them off.' },
-  { id: 9, name: 'The Music Hall', soon: true, blurb: 'Cross the stage behind the band, but only in step with the music.' },
-  { id: 10, name: 'The Clockworks', soon: true, blurb: 'Rob the clock tower between the cuckoo’s chimes.' },
-  { id: 11, name: 'Toboggan Getaway', soon: true, blurb: 'Grab the loot and make your getaway down the hill by toboggan.' },
+  { id: 11, name: 'Night Watch', soon: true, blurb: 'Constables on patrol all over town, and snowballs to fend them off.' },
+
 ];
 
 const SAVE = 'hooville.levels';
@@ -46,7 +47,9 @@ export class Game {
   }
 
   // Houses that count for a level: its street (or anywhere, if none), not the hand-designed marquees.
-  targetsFor(lv) { if (lv.mission) return []; return this.L.houses.filter((h) => !h.marquee && h.door && (!lv.street || h.street === lv.street)); }
+  targetsFor(lv) {
+    if (lv.near) { const n = lv.near; return this.L.houses.filter((h) => !h.marquee && h.door && h.z >= (n.zMin ?? -1e9) && Math.hypot(h.x - n.x, h.y - n.y) < n.r); }
+    if (lv.mission) return []; return this.L.houses.filter((h) => !h.marquee && h.door && (!lv.street || h.street === lv.street)); }
 
   start(lv) {
     this.mission?.stop(); this.mission = null;

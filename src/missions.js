@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, tint, clean, canvasTexture } from './util3d.js';
 import { Townsperson, CHARACTERS } from './townsperson.js';
+import { MusicHall } from './musichall.js';
+import { Clockworks } from './clockworks.js';
+import { Toboggan } from './toboggan.js';
 
 // Missions: levels with their own goings-on, beyond pilfering houses. Each one sets the scene
 // when its level starts (start), runs alongside it (update), answers the action button (interact)
@@ -13,99 +16,7 @@ import { Townsperson, CHARACTERS } from './townsperson.js';
 //            constables. Hide inside the square's snowman and shuffle in, moving only while no
 //            lantern is on you.
 
-const TAU = Math.PI * 2;
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const smooth = (t) => t * t * (3 - 2 * t);
-const geo = (parts) => mergeGeometries(parts.map((g) => clean(g)));
-
-// ---------- loot ----------
-// The Grand Holiday Pie: a deep plum pie in a tin, a lattice crust, a crimped rim, and holly.
-function pieGeometry(s = 1) {
-  const p = [];
-  const tin = new THREE.CylinderGeometry(0.46, 0.38, 0.14, 28); tin.translate(0, 0.07, 0); p.push(tint(tin, '#c9ccd4'));
-  const fill = new THREE.SphereGeometry(0.43, 28, 8, 0, TAU, 0, Math.PI / 2); fill.scale(1, 0.34, 1); fill.translate(0, 0.14, 0); p.push(tint(fill, '#8e2148'));
-  for (const [rot, k] of [[0, 0], [Math.PI / 2, 1]]) for (const o of [-0.22, 0, 0.22]) {
-    const h = 0.14 + 0.146 * Math.sqrt(Math.max(0, 1 - (o / 0.43) ** 2));
-    const strip = new THREE.BoxGeometry(2 * Math.sqrt(Math.max(0.01, 0.43 ** 2 - o * o)), 0.035, 0.075); strip.translate(0, h - 0.005 + k * 0.012, o); strip.rotateY(rot); p.push(tint(strip, '#e5ae62'));
-  }
-  const rim = new THREE.TorusGeometry(0.44, 0.05, 6, 28); rim.rotateX(Math.PI / 2); rim.translate(0, 0.15, 0); p.push(tint(rim, '#e3a75a'));
-  for (const s2 of [-1, 1]) { const leaf = new THREE.SphereGeometry(0.09, 8, 6); leaf.scale(1.6, 0.3, 0.7); leaf.rotateY(s2 * 0.5); leaf.translate(s2 * 0.08, 0.31, 0); p.push(tint(leaf, '#2f7d46')); }
-  for (const [x, z] of [[0, 0.03], [0.05, -0.04], [-0.05, -0.04]]) { const b = new THREE.SphereGeometry(0.035, 8, 6); b.translate(x, 0.34, z); p.push(tint(b, '#d62828')); }
-  const g = geo(p); g.scale(s, s, s); return g;
-}
-// A wrapped present: a box, a ribbon both ways, a bow on top.
-function presentGeometry(w, h, d, paper, ribbon) {
-  const p = [];
-  const b = new THREE.BoxGeometry(w, h, d); b.translate(0, h / 2, 0); p.push(tint(b, paper));
-  const r1 = new THREE.BoxGeometry(w + 0.02, h + 0.02, d * 0.16); r1.translate(0, h / 2, 0); p.push(tint(r1, ribbon));
-  const r2 = new THREE.BoxGeometry(w * 0.16, h + 0.02, d + 0.02); r2.translate(0, h / 2, 0); p.push(tint(r2, ribbon));
-  for (const s of [-1, 1]) { const loop = new THREE.TorusGeometry(Math.min(w, d) * 0.16, Math.min(w, d) * 0.05, 6, 12); loop.rotateY(Math.PI / 2); loop.rotateX(s * 0.6); loop.translate(0, h + Math.min(w, d) * 0.12, s * Math.min(w, d) * 0.12); p.push(tint(loop, ribbon)); }
-  return geo(p);
-}
-const LOOT_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
-
-// ---------- textures ----------
-const floorTex = (W, D, creaks) => canvasTexture(1024, Math.round((1024 * D) / W), (c, w, h) => {
-  const px = w / W, plank = 0.24 * px;
-  for (let y = 0, row = 0; y < h; y += plank, row++) {
-    let x = -((row * 137) % 300);
-    while (x < w) {
-      const len = (1.6 + ((row * 31 + x) % 7) * 0.25) * px, t = ((row * 17 + Math.floor(x)) % 5) / 5;
-      c.fillStyle = `rgb(${150 + t * 30}, ${96 + t * 18}, ${58 + t * 10})`; c.fillRect(x, y, len, plank);
-      for (let k = 0; k < 4; k++) { c.strokeStyle = `rgba(60,30,12,${0.08 + 0.06 * Math.random()})`; c.lineWidth = 1; c.beginPath(); const yy = y + Math.random() * plank; c.moveTo(x, yy); c.lineTo(x + len, yy + (Math.random() - 0.5) * 3); c.stroke(); }
-      c.fillStyle = 'rgba(40,20,8,0.6)'; c.fillRect(x, y, 2, plank);
-      x += len;
-    }
-    c.fillStyle = 'rgba(40,20,8,0.5)'; c.fillRect(0, y, w, 1.5);
-  }
-  // The loose boards: grey, warped, gappy, with bent nails.
-  for (const r of creaks) {
-    const x0 = (r.x0 + W / 2) * px, x1 = (r.x1 + W / 2) * px, y0 = (D / 2 - r.y1) * px, y1 = (D / 2 - r.y0) * px;
-    for (let y = y0; y < y1; y += plank) {
-      c.fillStyle = '#8f7a66'; c.fillRect(x0, y + 1, x1 - x0, plank - 2);
-      c.fillStyle = 'rgba(30,15,5,0.75)'; c.fillRect(x0, y, x1 - x0, 2.5);
-      c.fillStyle = 'rgba(255,240,220,0.18)'; c.fillRect(x0, y + 3, x1 - x0, 2);
-      for (const nx of [x0 + 6, x1 - 8]) { c.fillStyle = '#3a3a3a'; c.beginPath(); c.arc(nx, y + plank / 2, 2.5, 0, TAU); c.fill(); }
-    }
-  }
-});
-const wallTex = () => canvasTexture(512, 512, (c, w, h) => {
-  c.fillStyle = '#fbe3ea'; c.fillRect(0, 0, w, h);
-  for (let x = 0; x < w; x += 64) { c.fillStyle = '#f4bfd0'; c.fillRect(x, 0, 26, h); c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(x + 30, 0, 3, h); }
-  for (let y = 24; y < h; y += 64) for (let x = 45; x < w; x += 64) { // little hearts between the stripes
-    c.fillStyle = '#e2507a'; c.beginPath(); c.arc(x - 4, y, 5, 0, TAU); c.arc(x + 4, y, 5, 0, TAU); c.fill();
-    c.beginPath(); c.moveTo(x - 9, y + 2); c.lineTo(x + 9, y + 2); c.lineTo(x, y + 12); c.fill();
-  }
-});
-const windowTex = () => canvasTexture(256, 256, (c, w, h) => {
-  const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#0b1636'); g.addColorStop(1, '#2a3f73');
-  c.fillStyle = g; c.fillRect(0, 0, w, h);
-  for (let i = 0; i < 90; i++) { c.fillStyle = `rgba(255,255,255,${0.4 + Math.random() * 0.6})`; c.beginPath(); c.arc(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.2, 0, TAU); c.fill(); }
-  c.fillStyle = 'rgba(255,214,140,0.9)'; for (const [x, y] of [[40, 200], [70, 190], [190, 205], [220, 195]]) c.fillRect(x, y, 10, 14);   // lit windows across the square
-  const fr = c.createRadialGradient(w / 2, h / 2, w * 0.3, w / 2, h / 2, w * 0.75); fr.addColorStop(0, 'rgba(230,240,255,0)'); fr.addColorStop(1, 'rgba(230,240,255,0.85)');
-  c.fillStyle = fr; c.fillRect(0, 0, w, h);   // frost round the edges
-  c.fillStyle = '#5b3d27'; c.fillRect(w / 2 - 5, 0, 10, h); c.fillRect(0, h / 2 - 5, w, 10);
-});
-const signTex = (text, bg = '#5b2c1d', fg = '#ffe7b0') => canvasTexture(512, 128, (c, w, h) => {
-  c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
-  c.font = 'bold 56px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = fg; c.fillText(text, w / 2, h / 2 + 4);
-});
-const glyphTex = (ch, col) => canvasTexture(128, 128, (c, w, h) => {
-  c.font = 'bold 110px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.lineWidth = 12; c.strokeStyle = '#1b1b2a'; c.strokeText(ch, w / 2, h / 2 + 6); c.fillStyle = col; c.fillText(ch, w / 2, h / 2 + 6);
-});
-const fanTex = () => canvasTexture(256, 256, (c, w, h) => {
-  const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-  g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.6, 'rgba(255,255,255,0.45)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-  c.fillStyle = g; c.fillRect(0, 0, w, h);
-});
-
-// A floating billboard glyph (a ? or a !, Zzz, creak), turned to face the camera each frame.
-function billboard(tex, size) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
-  m.renderOrder = 6; m.visible = false; return m;
-}
+import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, fanTex, billboard } from './missionkit.js';
 
 // =====================================================================================
 // The Pie Heist: the Tiered Bakery, inside.
@@ -781,7 +692,7 @@ class Snowman {
 export class Missions {
   constructor(ctx) {
     this.ctx = ctx;
-    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx) };
+    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx) };
   }
   get(id) { return this.list[id] ?? null; }
 }

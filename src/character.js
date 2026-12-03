@@ -420,9 +420,11 @@ export class CharacterRig {
     this.headQ = new THREE.Quaternion(); this.headW = new THREE.Vector3(); this.headA = new THREE.Vector3(); this.headQReady = false;
   }
 
+  // What the pile on his back looks like: sacks, or a level's own loot ({ geo, mat }; null for sacks).
+  setStackLook(look) { const n = this.sackMeshes.length; this.setSacks(0); this.stackLook = look; this.setSacks(n); }
   setSacks(n) {
     while (this.sackMeshes.length < n) {
-      const i = this.sackMeshes.length, m = new THREE.Mesh(this.sackGeo, SACK_MAT);
+      const i = this.sackMeshes.length, m = new THREE.Mesh(this.stackLook?.geo ?? this.sackGeo, this.stackLook?.mat ?? SACK_MAT);
       // Stack in a lopsided pile: pairs side by side, each layer a bit higher and wobblier.
       const layer = Math.floor(i / 2), side = i % 2 ? 1 : -1;
       m.position.set(side * 0.2 + (Math.random() - 0.5) * 0.1, layer * 0.42, -0.1 - (layer % 2) * 0.08);

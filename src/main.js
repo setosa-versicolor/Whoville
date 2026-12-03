@@ -131,8 +131,8 @@ let indoorLights = null;   // (inside a shop: its own lights, borrowed from the 
 function updateLampLights(time) {
   if (indoorLights) {
     const [top, ...rest] = indoorLights;
-    lampSpot.position.copy(top.pos); lampSpot.target.position.copy(top.pos).add(lampTmp.set(0, -6, 0)); lampSpot.target.updateMatrixWorld();
-    lampSpot.color.set(top.color); lampSpot.intensity = top.intensity; lampSpot.angle = 1.3; lampSpot.distance = top.distance;
+    lampSpot.position.copy(top.pos); if (top.target) lampSpot.target.position.copy(top.target); else lampSpot.target.position.copy(top.pos).add(lampTmp.set(0, -6, 0)); lampSpot.target.updateMatrixWorld();
+    lampSpot.color.set(top.color); lampSpot.intensity = top.intensity; lampSpot.angle = top.angle ?? 1.3; lampSpot.penumbra = top.penumbra ?? 0.8; lampSpot.distance = top.distance;
     lampLights.forEach((pl, i) => {
       const l = rest[i];
       if (!l) { pl.intensity = 0; return; }
@@ -140,7 +140,7 @@ function updateLampLights(time) {
     });
     return;
   }
-  lampSpot.color.set('#ffb468'); lampSpot.angle = 0.8; lampSpot.distance = 40;
+  lampSpot.color.set('#ffb468'); lampSpot.angle = 0.8; lampSpot.penumbra = 0.8; lampSpot.distance = 40;
   for (const pl of lampLights) { pl.color.set('#ffad5c'); pl.distance = 40; pl.decay = 1.3; }
   const night = mode === 'night';
   nearLamps.length = 0;
@@ -624,7 +624,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
   heist.reset(); player.clearSacks();
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
-game.missions = missions; game.folk = folk;
+game.missions = missions; game.folk = folk; missions.ctx.game = game;
 const overlays = ['menu', 'levels', 'intro', 'result'];
 const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -667,7 +667,7 @@ function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
   const seen = r !== 'won' && game.why === 'seen';
   $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : seen ? 'Spotted!' : 'Out of time!';
-  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : seen ? 'Too many neighbours saw your sacks, and now the whole street is awake. Try again, and keep to the shadows?' : 'The townsfolk are stirring. Try again?';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : seen ? (lv.seenText ?? 'Too many neighbours saw your sacks, and now the whole street is awake. Try again, and keep to the shadows?') : 'The townsfolk are stirring. Try again?';
   $('resNext').style.display = r === 'won' && next ? '' : 'none';
   show('result');
 }

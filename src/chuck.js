@@ -129,6 +129,8 @@ export class Player {
 
   update(dt) {
     if (this.tumble) { this.updateTumble(dt); return; }
+    // Riding something (a level's toboggan): it moves him, poses him and drives the camera.
+    if (this.ride) { this.ride.step(dt); return; }
     if (this.model.quaternion.x || this.model.quaternion.z) this.model.quaternion.set(0, 0, 0, 1);
     const k = this.keys;
     let fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
@@ -315,6 +317,7 @@ export class Player {
 
   stumble(reason) {
     if (this.tumble) return;
+    if (this.ride) { const r = this.ride; this.ride = null; r.thrown?.(reason); }
     this.throwing = null;   // (a snowball in the making is dropped)
     const sp = Math.hypot(this.hv.x, this.hv.y);
     const v = Math.max(4.5, sp * 0.95), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
