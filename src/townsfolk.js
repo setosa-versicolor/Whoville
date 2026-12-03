@@ -13,10 +13,16 @@
 // constable blows his whistle and gives chase at a furious scurry. If he catches the Grinch,
 // the sacks go flying. Outrun him, or get rid of the sacks, and he gives up.
 //
+// Sight: a Who only notices what it can see: in front of it (or right beside it), with a clear
+// line from its eyes to the Grinch past buildings, the hillside and terrace walls, and for a
+// moment (a glimpse isn't enough). A chasing constable heads for where he last saw the Grinch,
+// searches about, and gives up if he's lost him: duck round a corner and creep away.
+//
 // Drawing: the nearest few Whos are full rigs (merged to ~45 meshes each); the rest are a
 // single vertex-coloured mesh each.
 import * as THREE from 'three';
 import { Who, CHARACTERS, randomVillager, buildFar } from './who.js';
+import { inLot } from './layout.js';
 
 const TAU = Math.PI * 2;
 // Whos in town are drawn a third bigger than in the studio (beside the Grinch and the doors).
@@ -81,6 +87,35 @@ export class Townsfolk {
     if (z1 - z0 > 0.6 || z0 - z1 > 0.9) return false;
     if (L.inRiver(x, y) && !L.onBridge(x, y)) return false;
     return !this.heist.blocked(x, y, z1 + 0.6, fx, fy);
+  }
+
+  // Is the line from (ax, ay, az) to (bx, by, bz) clear of the ground and of buildings?
+  clear(ax, ay, az, bx, by, bz) {
+    const L = this.L, d = Math.hypot(bx - ax, by - ay), mx = (ax + bx) / 2, my = (ay + by) / 2, reach = d / 2 + 12;
+    const near = this.heist.buildings.filter((h) => Math.abs(h.x - mx) < reach && Math.abs(h.y - my) < reach);
+    const n = Math.ceil(d / 0.6);
+    for (let i = 1; i < n; i++) {
+      const t = i / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
+      if (L.topSurface(x, y) > z) return false;
+      for (const h of near) if (z > h.z - 1 && z < h.z + (h.height ?? 12) && (h.w ? inLot(h, x, y, 0) : Math.hypot(x - h.x, y - h.y) < (h.size ?? 8) / 2)) return false;
+    }
+    return true;
+  }
+  // Can Who `a` see the Grinch? Within `range`, in front of it (or close enough to hear him, or
+  // looking for him), with a clear line of sight. Checked a few times a second.
+  sees(a, range, dt, looking = false) {
+    a.lookT = (a.lookT ?? Math.random() * 0.15) - dt;
+    if (a.lookT > 0) return a.seen;
+    a.lookT = 0.15;
+    const P = this.player.pos, dx = P.x - a.x, dy = P.y - a.y, d = Math.hypot(dx, dy);
+    a.seen = d < range && Math.abs(P.z - a.z) < 8 && (looking || d < 3.5 || Math.cos(Math.atan2(dy, dx) - a.heading) > -0.25)
+      && this.clear(a.x, a.y, a.z + 1.5, P.x, P.y, P.z + 1.4);
+    return a.seen;
+  }
+  // Seen for long enough to be sure (a glimpse isn't enough).
+  noticed(a, range, dt) {
+    a.seeT = this.sees(a, range, dt) ? (a.seeT ?? 0) + dt : 0;
+    return a.seeT > 0.35;
   }
 
   setNight(n) { this.night = n; }
@@ -275,7 +310,7 @@ export class Townsfolk {
   villager(a, dt, carrying) {
     const P = this.player.pos, T = a.task, al = a.alarm;
     // Seeing the Grinch with a sack on his back: panic, then run for a constable.
-    if (!al && carrying && a.dist < 13 && Math.abs(P.z - a.z) < 3.5) {
+    if (!al && carrying && a.dist < 14 && this.noticed(a, 14, dt)) {
       a.alarm = { kind: 'startle', t: 0 };
       if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
       a.task = null;
@@ -381,22 +416,33 @@ export class Townsfolk {
     this.activate(cop, x, y, Math.atan2(a.y - y, a.x - x)); this.stroll(cop, bestS.s, bestS.i);
     return cop;
   }
+  // A constable raised: he whistles, then makes for where the Grinch was last seen.
   alert(cop) {
-    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0 }; cop.task = null; cop.who.replay('whistle'); }
+    const P = this.player.pos;
+    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.who.replay('whistle'); }
   }
 
   officer(a, dt, carrying) {
     const P = this.player.pos, al = a.alarm;
     // He sees the sacks himself.
-    if (!al && carrying && a.dist < 16 && Math.abs(P.z - a.z) < 3.5 && this.catchCool <= 0) this.alert(a);
+    if (!al && carrying && a.dist < 18 && this.catchCool <= 0 && this.noticed(a, 18, dt)) this.alert(a);
     if (al) {
       al.t += dt;
       const toward = Math.atan2(P.y - a.y, P.x - a.x);
-      if (al.kind === 'whistle') { this.face(a, toward, dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.who.play('run'); } return; }
+      if (al.kind === 'whistle') { this.face(a, Math.atan2(al.last.y - a.y, al.last.x - a.x), dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.who.play('run'); } return; }
       if (al.kind === 'pursue') {
         if (!carrying || this.catchCool > 0) { al.kind = 'scold'; al.t = 0; a.who.replay('halt'); return; }   // the sacks are gone: that'll do
-        if (al.t > 40 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
-        this.steer(a, P.x, P.y, a.who.runSpeed, dt);
+        if (al.t > 45 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
+        // After him while he can see him; otherwise to where he last saw him, then a search.
+        if (this.sees(a, 60, dt, true)) { al.last = { x: P.x, y: P.y }; al.lost = 0; if (al.searching) { al.searching = false; a.who.play('run'); } }
+        else al.lost += dt;
+        if (al.searching) {
+          a.heading += dt * 1.6 * Math.sin(al.t * 1.3);   // looking this way and that
+          if (al.lost > 7) { a.alarm = null; this.onEscape?.(); a.who.replay('idle'); this.stroll(a); }
+          return;
+        }
+        const left = this.steer(a, al.last.x, al.last.y, a.who.runSpeed, dt);
+        if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.who.play('idle'); }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
         if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2) {
           // Nabbed!
