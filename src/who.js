@@ -249,8 +249,22 @@ export const WARDROBE = {
       c.mesh(new THREE.LatheGeometry(prof, 32), c.mat({ color, roughness: 0.35 }), g);
       const rim = c.mesh(new THREE.TorusGeometry(R * 0.92, 0.02, 8, 36), c.mat({ color: shade(color, 0.7), roughness: 0.3 }), g); rim.rotation.x = Math.PI / 2; rim.position.y = -R * 0.19; rim.scale.set(1, 1.12, 1);
       const knob = new THREE.Group(); knob.position.y = R * 1.66; g.add(knob);
-      c.mesh(new THREE.SphereGeometry(R * 0.13, 12, 10), c.mat({ color: badge, metalness: 0.8, roughness: 0.25 }), knob).position.y = R * 0.08;
       c.who.knob = { g: knob, x: new Spring(0, 80, 0.25), z: new Spring(0, 80, 0.25) };
+      // On top, the beacon: a brass collar, a glass dome, and inside it a two-faced lamp (red one
+      // side, blue the other) that spins and blazes when he's after someone (setBeacon).
+      const brass = c.mat({ color: badge, metalness: 0.8, roughness: 0.25 });
+      const bk = new THREE.Group(); bk.scale.setScalar(1.9); knob.add(bk);
+      c.mesh(new THREE.CylinderGeometry(R * 0.2, R * 0.24, R * 0.1, 16), brass, bk).position.y = R * 0.03;
+      const glass = new THREE.MeshStandardMaterial({ color: '#dfe8f2', roughness: 0.1, metalness: 0, transparent: true, opacity: 0.3, emissive: '#000000', depthWrite: false });
+      const dome = c.mesh(new THREE.SphereGeometry(R * 0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass, bk, false); dome.position.y = R * 0.08; dome.scale.y = 1.5;
+      c.mesh(new THREE.SphereGeometry(R * 0.06, 8, 6), brass, bk).position.y = R * 0.08 + R * 0.29;
+      const spin = new THREE.Group(); spin.position.y = R * 0.16; bk.add(spin);
+      const lens = ['#ff2b2b', '#2b6bff'].map((col, k) => {
+        const m = new THREE.MeshStandardMaterial({ color: col, emissive: k ? '#0a3cff' : '#ff0a0a', emissiveIntensity: 0.15, roughness: 0.3, toneMapped: false });
+        const half = c.mesh(new THREE.SphereGeometry(R * 0.15, 12, 8, k * Math.PI, Math.PI), m, spin, false); half.scale.set(1, 1.3, 0.75);
+        return m;
+      });
+      c.who.beacon = { spin, glass, lens, on: 0, want: false, dome };
       const star = new THREE.Shape(); for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI * 2 + Math.PI / 2, r = k % 2 ? R * 0.1 : R * 0.24; k ? star.lineTo(Math.cos(a) * r, Math.sin(a) * r) : star.moveTo(Math.cos(a) * r, Math.sin(a) * r); }
       const b = c.mesh(new THREE.ExtrudeGeometry(star, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1 }), c.mat({ color: badge, metalness: 0.85, roughness: 0.2 }), g);
       b.position.set(0, R * 0.42, R * 0.86); b.rotation.x = -0.35;
@@ -503,6 +517,10 @@ export class Who {
     }
     return this;
   }
+  // The helmet beacon: spinning and blazing (on) or dark and still.
+  setBeacon(on) { if (this.beacon) this.beacon.want = on; }
+  // Which way the beacon's red face points, as a world heading (y-up rotation about the vertical).
+  beaconYaw() { const q = new THREE.Quaternion(), e = new THREE.Euler(); this.beacon.spin.getWorldQuaternion(q); e.setFromQuaternion(q, 'YXZ'); return e.y; }
   setShadows(on) { this.root.traverse((o) => { if (o.isMesh) o.castShadow = on && o.userData.cast !== false; }); }
 
   update(dt) {
@@ -717,6 +735,14 @@ export class Who {
       e.brow.position.y = e.browY + b * 0.03; e.brow.rotation.z = Math.PI / 2 + e.s * (-0.15 + b * 0.25);
     }
     this.secondary(dt, st('hairUp', P.hairUp));
+    if (this.beacon) {
+      const b = this.beacon; b.on += ((b.want ? 1 : 0) - b.on) * Math.min(1, dt * 6);
+      if (!b.external) b.spin.rotation.y += dt * 9 * b.on;
+      for (const l of b.lens) l.emissiveIntensity = 0.15 + b.on * 4;
+      // The glass glows with whichever face is toward you (roughly: red, then blue, as it turns).
+      const red = 0.5 + 0.5 * Math.sin(b.spin.rotation.y * 2);
+      b.glass.emissive.setRGB(b.on * 0.5 * red, 0, b.on * 0.5 * (1 - red));
+    }
   }
 
   // Secondary motion: hair, scarf tails, pompoms, the helmet's knob and the coat's skirt lag

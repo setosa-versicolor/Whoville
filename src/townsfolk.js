@@ -15,8 +15,13 @@
 //
 // Sight: a Who only notices what it can see: in front of it (or right beside it), with a clear
 // line from its eyes to the Grinch past buildings, the hillside and terrace walls, and for a
-// moment (a glimpse isn't enough). A chasing constable heads for where he last saw the Grinch,
+// moment (a glimpse isn't enough). Trees (hillside firs, the squares' trees) block the view;
+// lamp posts and such don't. A chasing constable heads for where he last saw the Grinch,
 // searches about, and gives up if he's lost him: duck round a corner and creep away.
+//
+// The beacon: a constable who's after someone has the lamp on his helmet lit and spinning, red
+// one side and blue the other, sweeping real light round him (two spotlights and a glow, given
+// to the nearest such constable). It goes dark when he gives up.
 //
 // Drawing: the nearest few Whos are full rigs (merged to ~45 meshes each); the rest are a
 // single vertex-coloured mesh each.
@@ -37,8 +42,14 @@ export class Townsfolk {
     await f.build();
     return f;
   }
-  constructor({ L, scene, player, heist, lite = false }) {
+  constructor({ L, scene, player, heist, lite = false, trees = [], colliders = [] }) {
     Object.assign(this, { L, scene, player, heist, lite });
+    this.sightBlockers(trees, colliders);
+    // The beacon's light: two beams (red and blue, back to back) and a glow. Always in the scene
+    // (switched by intensity, so no shaders are rebuilt when a chase starts).
+    this.beams = ['#ff3030', '#3a6bff'].map((col) => { const l = new THREE.SpotLight(col, 0, 32, 0.42, 0.55, 1.2); scene.add(l, l.target); return l; });
+    this.glow = lite ? null : new THREE.PointLight('#ff6a8a', 0, 12, 1.5);
+    if (this.glow) scene.add(this.glow);
     this.agents = []; this.groups = [];
     this.night = true; this.enabled = false;
     this.nFull = lite ? 5 : 10;
@@ -57,9 +68,36 @@ export class Townsfolk {
       node.add(who.root, far); node.scale.setScalar(SCALE); node.visible = false;
       who.walkSpeed *= SCALE; who.runSpeed *= SCALE; this.scene.add(node);
       who.setShadows(false);
-      this.agents.push({ id: i, spec, who, far, node, officer, active: false, x: 0, y: 0, z: 0, heading: 0, speed: 0, dist: 1e9, task: null, alarm: null, waveCool: rnd(0, 20), phase: Math.random() });
+      // A constable's beacon, seen from afar: a little glowing bead on his far-off figure.
+      let farBeacon = null;
+      if (who.beacon) {
+        who.beacon.external = true;
+        const m = who.m, top = m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45;
+        farBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: '#ff3030', fog: false }));
+        farBeacon.position.y = top; farBeacon.visible = false; far.add(farBeacon);
+      }
+      this.agents.push({ id: i, spec, who, far, farBeacon, beamA: Math.random() * TAU, beamOn: 0, node, officer, active: false, x: 0, y: 0, z: 0, heading: 0, speed: 0, dist: 1e9, task: null, alarm: null, waveCool: rnd(0, 20), phase: Math.random() });
       if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
     }
+  }
+
+  // What blocks a Who's view besides buildings and ground: trees, as cones (radius r at the
+  // ground, narrowing to nothing at the top), in a 16 m grid.
+  sightBlockers(trees, colliders) {
+    const G = this.blockGrid = new Map(), add = (b) => {
+      for (let i = Math.floor((b.x - b.r) / 16); i <= Math.floor((b.x + b.r) / 16); i++) for (let j = Math.floor((b.y - b.r) / 16); j <= Math.floor((b.y + b.r) / 16); j++) {
+        const k = i + ',' + j; if (!G.has(k)) G.set(k, []); G.get(k).push(b);
+      }
+    };
+    // Firs on the hillside and in the woods: [three x, three z, ground, scale].
+    for (const [x3, z3, g, sc] of trees) add({ x: x3, y: -z3, z0: g, z1: g + 10 * sc, r: 3 * sc });
+    // Trees among the colliders: the big ones (lamps, posts, benches and snowmen are small).
+    for (const c of colliders) if (c.r >= 1.15 && c.zMax - c.zMin > 3.5) add({ x: c.x, y: c.y, z0: c.zMin + 1, z1: c.zMax, r: c.r * 1.15 });
+  }
+  blockersNear(x0, y0, x1, y1) {
+    const out = new Set();
+    for (let i = Math.floor(Math.min(x0, x1) / 16); i <= Math.floor(Math.max(x0, x1) / 16); i++) for (let j = Math.floor(Math.min(y0, y1) / 16); j <= Math.floor(Math.max(y0, y1) / 16); j++) for (const b of this.blockGrid.get(i + ',' + j) ?? []) out.add(b);
+    return [...out];
   }
 
   // Places Whos can be: pavements, shop fronts, squares.
@@ -93,10 +131,12 @@ export class Townsfolk {
   clear(ax, ay, az, bx, by, bz) {
     const L = this.L, d = Math.hypot(bx - ax, by - ay), mx = (ax + bx) / 2, my = (ay + by) / 2, reach = d / 2 + 12;
     const near = this.heist.buildings.filter((h) => Math.abs(h.x - mx) < reach && Math.abs(h.y - my) < reach);
+    const trees = this.blockersNear(ax, ay, bx, by);
     const n = Math.ceil(d / 0.6);
     for (let i = 1; i < n; i++) {
       const t = i / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
       if (L.topSurface(x, y) > z) return false;
+      for (const b of trees) if (z > b.z0 && z < b.z1 && Math.hypot(x - b.x, y - b.y) < b.r * (1 - (z - b.z0) / (b.z1 - b.z0))) return false;
       for (const h of near) if (z > h.z - 1 && z < h.z + (h.height ?? 12) && (h.w ? inLot(h, x, y, 0) : Math.hypot(x - h.x, y - h.y) < (h.size ?? 8) / 2)) return false;
     }
     return true;
@@ -305,6 +345,38 @@ export class Townsfolk {
         a.far.position.y = moving ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.05 : a.who.action === 'dance' ? Math.abs(Math.sin(a.phase * Math.PI)) * 0.08 : 0;
       }
     });
+    this.beacons(dt, live);
+  }
+
+  // Beacons: lit while a constable is after the Grinch (whistling, chasing or searching).
+  beacons(dt, live) {
+    let lit = null;
+    for (const a of this.agents) {
+      if (!a.officer) continue;
+      const want = a.active && !!a.alarm && a.alarm.kind !== 'scold';
+      a.beamOn += ((want ? 1 : 0) - a.beamOn) * Math.min(1, dt * 6);
+      a.beamA += dt * 9 * a.beamOn;
+      a.who.setBeacon(want);
+      // The lamp's world angle is beamA: turn the spinner to match, whatever way he faces.
+      a.who.beacon.spin.rotation.y = a.beamA - a.node.rotation.y;
+      if (a.farBeacon) { a.farBeacon.visible = a.beamOn > 0.05; a.farBeacon.material.color.set(Math.sin(a.beamA) > 0 ? '#ff3030' : '#3a6bff'); }
+      if (a.active && a.beamOn > 0.02 && (!lit || a.dist < lit.dist)) lit = a;
+    }
+    if (!lit) { for (const b of this.beams) b.intensity = 0; if (this.glow) this.glow.intensity = 0; return; }
+    const m = lit.who.m, S = lit.node.scale.x, top = lit.z + (m.hipsY + m.T * 0.93 + m.neck + m.headR * 3.45) * S;
+    const x = lit.x, y = lit.y, k = lit.beamOn;
+    this.beams.forEach((b, i) => {
+      const A = lit.beamA + i * Math.PI;   // red one way, blue the other
+      b.position.set(x, top, -y);
+      b.target.position.set(x + Math.sin(A) * 10, top - 3.2, -y + Math.cos(A) * 10);
+      b.intensity = 70 * k;
+    });
+    if (this.glow) {
+      this.glow.position.set(x, top + 0.2, -y);
+      const red = 0.5 + 0.5 * Math.sin(lit.beamA);
+      this.glow.color.setRGB(0.4 + red * 0.6, 0.25, 1 - red * 0.6);
+      this.glow.intensity = 9 * k;
+    }
   }
 
   villager(a, dt, carrying) {

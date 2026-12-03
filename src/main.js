@@ -552,7 +552,7 @@ player.rig.onClumpFall = (p) => {
 };
 // ---------- the townsfolk ----------
 await loadStep('Waking the Whos…', 0.95);
-const folk = await Townsfolk.create({ L, scene, player, heist, lite });
+const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
 folk.onAlarm = () => toast('A Who saw your sacks! They’re running for the constable…');
 folk.onCaught = () => toast('Nabbed by the constable! Your sacks go flying.');
 folk.onEscape = () => toast('You gave the constable the slip!');
