@@ -66,6 +66,21 @@
   @keyframes fall { to { transform: translate3d(40px, 110vh, 0) rotate(240deg); } }
 
   /* ---------- menus and cards ---------- */
+  /* The opening (story.js): letterbox bars and the poem, a couplet at a time. */
+  #story { position: fixed; inset: 0; z-index: 40; display: none; pointer-events: auto; }
+  #story.on { display: block; }
+  body.story > :not(#game):not(#story):not(#loading):not(script) { display: none !important; }
+  #story .bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; transition: transform 1.2s ease; }
+  #story .bar.top { top: 0; transform: translateY(-100%); }
+  #story .bar.bot { bottom: 0; transform: translateY(100%); }
+  #story.on .bar { transform: none; }
+  #story .shade { position: absolute; left: 0; right: 0; bottom: 9vh; height: 30vh; background: linear-gradient(to top, rgba(4, 8, 22, 0.6), rgba(4, 8, 22, 0)); opacity: 0; transition: opacity 1.2s ease; }
+  #story.on .shade { opacity: 1; }
+  #story .poem { position: absolute; left: 16px; right: 16px; bottom: calc(9vh + 4vh); text-align: center; }
+  #story .poem p { margin: 0.25em auto; max-width: 30em; font: italic 400 clamp(16px, 4.2vw, 30px)/1.3 Georgia, 'Times New Roman', serif; color: #fff3c4; text-wrap: balance;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9); opacity: 0; transform: translateY(6px); transition: opacity 1s ease, transform 1.4s ease; }
+  #story .poem p.on { opacity: 1; transform: none; }
+  #story .skip { position: absolute; top: calc(9vh + 10px); right: 14px; background: rgba(0, 0, 0, 0.35); color: #eef2ff; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 6px 14px; font: 13px system-ui, sans-serif; opacity: 0.75; }
   .overlay { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: rgba(8, 14, 34, 0.55); backdrop-filter: blur(3px); padding: 16px; }
   .overlay.on { display: grid; }
   .card { background: rgba(20, 28, 52, 0.92); color: #eef2ff; border-radius: 16px; padding: 20px 22px; max-width: 420px; width: 100%; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4); max-height: calc(100dvh - 32px); overflow: auto; }
@@ -133,50 +148,51 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/buildmat.js": "./src/buildmat.js?v=620dbcec45",
-    "./src/character.js": "./src/character.js?v=620dbcec45",
-    "./src/chuck.js": "./src/chuck.js?v=620dbcec45",
-    "./src/clockworks.js": "./src/clockworks.js?v=620dbcec45",
-    "./src/game.js": "./src/game.js?v=620dbcec45",
-    "./src/gpu.js": "./src/gpu.js?v=620dbcec45",
-    "./src/gpufx.js": "./src/gpufx.js?v=620dbcec45",
-    "./src/gpuglass.js": "./src/gpuglass.js?v=620dbcec45",
-    "./src/gpulights.js": "./src/gpulights.js?v=620dbcec45",
-    "./src/gpumats.js": "./src/gpumats.js?v=620dbcec45",
-    "./src/gpumem.js": "./src/gpumem.js?v=620dbcec45",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=620dbcec45",
-    "./src/gputrees.js": "./src/gputrees.js?v=620dbcec45",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=620dbcec45",
-    "./src/heist.js": "./src/heist.js?v=620dbcec45",
-    "./src/houses.js": "./src/houses.js?v=620dbcec45",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=620dbcec45",
-    "./src/impostors.js": "./src/impostors.js?v=620dbcec45",
-    "./src/layout.js": "./src/layout.js?v=620dbcec45",
-    "./src/locomotion.js": "./src/locomotion.js?v=620dbcec45",
-    "./src/main.js": "./src/main.js?v=620dbcec45",
-    "./src/markers.js": "./src/markers.js?v=620dbcec45",
-    "./src/marquee.js": "./src/marquee.js?v=620dbcec45",
-    "./src/missionkit.js": "./src/missionkit.js?v=620dbcec45",
-    "./src/missions.js": "./src/missions.js?v=620dbcec45",
-    "./src/musichall.js": "./src/musichall.js?v=620dbcec45",
-    "./src/post.js": "./src/post.js?v=620dbcec45",
-    "./src/smoke.js": "./src/smoke.js?v=620dbcec45",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=620dbcec45",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=620dbcec45",
-    "./src/snow/look.js": "./src/snow/look.js?v=620dbcec45",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=620dbcec45",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=620dbcec45",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=620dbcec45",
-    "./src/snowballs.js": "./src/snowballs.js?v=620dbcec45",
-    "./src/toboggan.js": "./src/toboggan.js?v=620dbcec45",
-    "./src/touch.js": "./src/touch.js?v=620dbcec45",
-    "./src/townhouse.js": "./src/townhouse.js?v=620dbcec45",
-    "./src/townsfolk.js": "./src/townsfolk.js?v=620dbcec45",
-    "./src/townsperson.js": "./src/townsperson.js?v=620dbcec45",
-    "./src/util3d.js": "./src/util3d.js?v=620dbcec45",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=620dbcec45",
-    "./src/whimsy.js": "./src/whimsy.js?v=620dbcec45",
-    "./src/world.js": "./src/world.js?v=620dbcec45"
+    "./src/buildmat.js": "./src/buildmat.js?v=90bc19fb3c",
+    "./src/character.js": "./src/character.js?v=90bc19fb3c",
+    "./src/chuck.js": "./src/chuck.js?v=90bc19fb3c",
+    "./src/clockworks.js": "./src/clockworks.js?v=90bc19fb3c",
+    "./src/game.js": "./src/game.js?v=90bc19fb3c",
+    "./src/gpu.js": "./src/gpu.js?v=90bc19fb3c",
+    "./src/gpufx.js": "./src/gpufx.js?v=90bc19fb3c",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=90bc19fb3c",
+    "./src/gpulights.js": "./src/gpulights.js?v=90bc19fb3c",
+    "./src/gpumats.js": "./src/gpumats.js?v=90bc19fb3c",
+    "./src/gpumem.js": "./src/gpumem.js?v=90bc19fb3c",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=90bc19fb3c",
+    "./src/gputrees.js": "./src/gputrees.js?v=90bc19fb3c",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=90bc19fb3c",
+    "./src/heist.js": "./src/heist.js?v=90bc19fb3c",
+    "./src/houses.js": "./src/houses.js?v=90bc19fb3c",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=90bc19fb3c",
+    "./src/impostors.js": "./src/impostors.js?v=90bc19fb3c",
+    "./src/layout.js": "./src/layout.js?v=90bc19fb3c",
+    "./src/locomotion.js": "./src/locomotion.js?v=90bc19fb3c",
+    "./src/main.js": "./src/main.js?v=90bc19fb3c",
+    "./src/markers.js": "./src/markers.js?v=90bc19fb3c",
+    "./src/marquee.js": "./src/marquee.js?v=90bc19fb3c",
+    "./src/missionkit.js": "./src/missionkit.js?v=90bc19fb3c",
+    "./src/missions.js": "./src/missions.js?v=90bc19fb3c",
+    "./src/musichall.js": "./src/musichall.js?v=90bc19fb3c",
+    "./src/post.js": "./src/post.js?v=90bc19fb3c",
+    "./src/smoke.js": "./src/smoke.js?v=90bc19fb3c",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=90bc19fb3c",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=90bc19fb3c",
+    "./src/snow/look.js": "./src/snow/look.js?v=90bc19fb3c",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=90bc19fb3c",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=90bc19fb3c",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=90bc19fb3c",
+    "./src/snowballs.js": "./src/snowballs.js?v=90bc19fb3c",
+    "./src/story.js": "./src/story.js?v=90bc19fb3c",
+    "./src/toboggan.js": "./src/toboggan.js?v=90bc19fb3c",
+    "./src/touch.js": "./src/touch.js?v=90bc19fb3c",
+    "./src/townhouse.js": "./src/townhouse.js?v=90bc19fb3c",
+    "./src/townsfolk.js": "./src/townsfolk.js?v=90bc19fb3c",
+    "./src/townsperson.js": "./src/townsperson.js?v=90bc19fb3c",
+    "./src/util3d.js": "./src/util3d.js?v=90bc19fb3c",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=90bc19fb3c",
+    "./src/whimsy.js": "./src/whimsy.js?v=90bc19fb3c",
+    "./src/world.js": "./src/world.js?v=90bc19fb3c"
   }
 }
 </script>
@@ -200,6 +216,7 @@
   <p>You play the role of Chuck - a curmudgeonly green creature that lives in a cave and detests holiday cheer.</p>
   <button class="big primary" id="pickGame"><b>Game mode</b><span>Levels to beat: pilfer, deliver, beat the clock.</span></button>
   <button class="big" id="pickFree"><b>Free roam</b><span>Wander the town by day or night, no clock.</span></button>
+  <button id="pickStory" style="margin-top:8px;font-size:13px">▶ The story</button>
   <button id="crashBtn" style="display:none;margin-top:8px;font-size:12px;opacity:.8">Crash reports</button>
 </div></div>
 <div id="levels" class="overlay"><div class="card">
@@ -372,6 +389,6 @@
   console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
 })();
 </script>
-<script type="module" src="./src/main.js?v=620dbcec45"></script>
+<script type="module" src="./src/main.js?v=90bc19fb3c"></script>
 </body>
 </html>

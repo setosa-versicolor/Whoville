@@ -20,6 +20,7 @@ import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
 import { Missions } from './missions.js';
 import { warmUp, freeUploaded } from './gpumem.js';
+import { makeStory } from './story.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -146,7 +147,7 @@ function updateLampLights(time) {
   const night = mode === 'night';
   nearLamps.length = 0;
   if (night) {
-    const p = V(player.pos.x, player.pos.y, player.pos.z);
+    const P0 = story?.focus ?? player.pos, p = V(P0.x, P0.y, P0.z);   // (the opening: the lamps where the camera is)
     for (const g of lampGlobes) { const d = g.distanceToSquared(p); if (d < 45 * 45) nearLamps.push([d, g]); }
     nearLamps.sort((a, b) => a[0] - b[0]);
   }
@@ -441,7 +442,7 @@ function frameBody() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
-  if (!paused) player.update(dt);
+  if (!paused || story.active) player.update(dt);   // (in the opening he stands and breathes)
   // The lair: the lantern lights up as he nears it, no snow falls indoors, and the first visit gets a cheer.
   if (L.lairGroup) {
     const inside = L.inLair(player.pos.x, player.pos.y), near = Math.hypot(player.pos.x - L.lair.x, player.pos.y - L.lair.y) < 16;
@@ -468,9 +469,13 @@ function frameBody() {
     if (r) showResult(r);
   }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
+  story.update(dt);
   if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); __balls.update(dt); }
   houses.updateLOD(camera, t);
   updateLampLights(t);
+  // The opening's close-up: the spotlight lends Chuck a warm key light, as if from a lantern.
+  const key = story.key;
+  if (key) { lampSpot.position.copy(key.pos); lampSpot.target.position.copy(key.target); lampSpot.target.updateMatrixWorld(); lampSpot.color.set('#ffc27a'); lampSpot.angle = 0.55; lampSpot.penumbra = 1; lampSpot.distance = 14; lampSpot.intensity = Math.max(lampSpot.intensity, key.k * 16); }
   heist.update(dt);
   $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
   $('balance').classList.toggle('on', player.load > 0);
@@ -491,26 +496,28 @@ function frameBody() {
   roofTimer -= dt;
   if (roofTimer <= 0) {
     roofTimer = 0.5;
-    nearRoofs = [...L.houses, ...L.fillers].filter((h) => Math.hypot(h.x - player.pos.x, h.y - player.pos.y) < (lite ? 40 : 60) && Math.abs(h.z - player.pos.z) < 40);
-    const px = player.pos.x, pz = -player.pos.y;
+    const F = story.focus ?? player.pos;   // (the opening's flight: wherever the camera is looking)
+    nearRoofs = [...L.houses, ...L.fillers].filter((h) => Math.hypot(h.x - F.x, h.y - F.y) < (lite ? 40 : 60) && Math.abs(h.z - F.z) < 40);
+    const px = F.x, pz = -F.y;
     nearTrees = trees.filter((t) => Math.hypot(t[0] - px, t[1] - pz) < (lite ? 45 : 70));
     nearWalls = wallTops.filter((w) => Math.hypot(w[0] - px, w[1] - pz) < (lite ? 40 : 60));
   }
   puffs.roofs(nearRoofs, dt);
   puffs.trees(nearTrees, dt);
   puffs.walls(nearWalls, dt);
-  puffs.whirls(dt, { x: player.pos.x, z: -player.pos.y });
+  const F = story.focus ?? player.pos;
+  puffs.whirls(dt, { x: F.x, z: -F.y });
   puffs.update(dt);
   trail.update(renderer, dt);
   gpuSnowFx?.tick(dt);
   gpuBreath?.update(dt, player, wind);
   if (GPU && (frameNo = (frameNo + 1) % 90) === 0) gpuMod.hideUnported(scene);
-  snowLayer.update(player.pos.x, -player.pos.y);
-  flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');
+  snowLayer.update(F.x, -F.y);
+  flakes.update(dt, camera, renderer, F.z, mode === 'night');
   puffs.setScale(camera, renderer, mode === 'night');
   for (const f of animated) f(t);
   // Shadows follow Chuck.
-  const d = MODES[mode].dir, p = player.model.position;
+  const d = MODES[mode].dir, p = story.active ? V(F.x, F.y, F.z) : player.model.position;
   sun.position.set(p.x + d[0] * 400, p.y + d[1] * 400, p.z + d[2] * 400);
   sun.target.position.copy(p);
   moon.visible = stars.visible = mode === 'night';
@@ -650,7 +657,7 @@ function updateHud() {
 }
 function openMenu() { show('menu'); }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
-function startFree() { game.stop(); playMode = 'free'; syncTopbar(); show(null); }
+function startFree() { story.stop(); game.stop(); playMode = 'free'; syncTopbar(); show(null); }
 function openLevels() {
   const best = bestLevel();
   $('levelList').innerHTML = LEVELS.map((lv) => {
@@ -662,6 +669,7 @@ function openLevels() {
   show('levels');
 }
 function startLevel(id) {
+  story.stop();
   const lv = LEVELS.find((l) => l.id === id); if (!lv || lv.soon) return;
   playMode = 'game'; minimap.classList.remove('on'); syncTopbar();
   game.start(lv); updateHud(); show(null);
@@ -690,6 +698,9 @@ tap($('tbMap'), toggleMap);
 tap($('tbTravel'), () => actions.travel());
 tap($('tbNight'), () => actions.night());
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
+// The opening: the poem, flying over the town to Chuck (story.js). First visit, or Menu → The story.
+const story = makeStory({ L, camera, player });
+tap($('pickStory'), () => { show(null); paused = true; story.start(openMenu); });
 // WebGPU: send the town to the GPU a slice at a time behind the loading screen, letting go of
 // the JavaScript copies as we go (gpumem.js), instead of all at once on the first frame.
 houses.releaseBuild?.();   // (the house build pieces: drawn from the merged meshes now)
@@ -721,8 +732,8 @@ $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700)
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (params.get('play') === 'free') startFree();
 else if (params.has('level')) startLevel(+params.get('level'));
-else if (!seenIntro) openIntro();
+else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-window.__hooville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel };
+window.__hooville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story };
 requestAnimationFrame(frame);
