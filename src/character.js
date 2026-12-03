@@ -339,14 +339,19 @@ export class CharacterRig {
       grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.65 });
       const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
+      // Each finger has a knuckle, so the hand can hang loose, ball into a fist or splay out.
+      const fingers = [];
       for (let f = -1; f <= 1; f++) {
-        const finger = capsule(0.022, 0.15, dark);
-        finger.position.set(f * 0.035, -0.06, 0.01); finger.rotation.set(-0.35 + Math.abs(f) * 0.1, 0, f * 0.18); hand.add(finger);
+        const root = new THREE.Group(); root.position.set(f * 0.035, -0.06, 0.01); root.rotation.set(-0.35 + Math.abs(f) * 0.1, 0, f * 0.18); hand.add(root);
+        root.add(capsule(0.022, 0.07, dark));
+        const knuckle = new THREE.Group(); knuckle.position.y = -0.082; root.add(knuckle);
+        knuckle.add(capsule(0.02, 0.065, dark));
+        fingers.push({ root, knuckle, base: root.rotation.x });
       }
       shoulder.rotation.z = s * 0.12;
       // The snowball he packs (in his right hand, while throwing).
       if (s > 0) { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), mat('#f6f9ff', { roughness: 0.8 })); ball.position.set(0, -0.09, 0.05); ball.visible = false; hand.add(ball); this.ball = ball; }
-      return { shoulder, elbow, hand, side: s };
+      return { shoulder, elbow, hand, fingers, side: s, curl: 0.4 };
     });
 
     // Bowed legs with knees and long flat feet.
@@ -693,6 +698,12 @@ export class CharacterRig {
       arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
       arm.shoulder.rotation.z = S['shZ' + s].step(z, dt);
       arm.elbow.rotation.x = S['el' + s].step(el, dt);
+      // Hands: balled into fists running, loose at his sides walking or standing, fingers
+      // splayed out sneaking (and opened a little in the air, for balance). Cupped round a snowball.
+      let curl = (run ? 1 : c.moving ? 0.38 : 0.34) * (1 - A.sneak) * (1 - air * 0.6) * (1 - slide * 0.7);
+      if (this.ball?.visible && sd > 0) curl = 0.55;
+      arm.curl += (curl - arm.curl) * Math.min(1, dt * 10);
+      for (const f of arm.fingers) { f.root.rotation.x = f.base - arm.curl * (1.05 + 0.4 * arm.curl); f.knuckle.rotation.x = -arm.curl * 1.75; }
     }
 
     // Legs: IK to the gait's feet on the ground; tucked up in the air.
@@ -733,7 +744,7 @@ export class CharacterRig {
     const sneak = S.sneak.step(run ? (mood.sneak ?? 0) * 0.35 : mood.sneak ?? 0, dt);
     const moving = c.moving, idleNow = !moving && c.onGround && !(c.slide > 0.05);
     this.idleT = idleNow ? (this.idleT ?? 0) + dt : 0;
-    const out = { drop: sneak * 0.13, hunch: sneak * 0.32, headX: 0, headY: 0, headZ: 0, torsoYaw: 0, shiver: 0, squint: 0, gazeW: 0 };
+    const out = { sneak, drop: sneak * 0.13, hunch: sneak * 0.32, headX: 0, headY: 0, headZ: 0, torsoYaw: 0, shiver: 0, squint: 0, gazeW: 0 };
     const arm = { x: { [-1]: 0, [1]: 0 }, z: { [-1]: 0, [1]: 0 }, el: { [-1]: 0, [1]: 0 } };
     const addArm = (sd, x, z, el, w) => { arm.x[sd] += x * w; arm.z[sd] += z * w; arm.el[sd] += el * w; };
     // Sneaking: hands up in front, fingers trembling with greed; tiptoe.
