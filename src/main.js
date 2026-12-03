@@ -688,7 +688,22 @@ tap($('tbNight'), () => actions.night());
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)
-await loadStep('Almost ready…', 1);   // (the first frames still take a moment to draw)
+await loadStep('Almost ready…', 1);
+// The flight recorder (index.html): what the game is doing, for crash reports.
+window.__flightState = () => {
+  const i = renderer.info, P = player.pos;
+  return { mode: playMode, level: game?.level?.id ?? null, night: mode === 'night', paused, lite, gpu: renderer.backendName ?? (GPU ? 'webgpu?' : 'webgl'),
+    pos: [Math.round(P.x), Math.round(P.y), Math.round(P.z)], indoors: !!player.indoors, load: player.load, folk: folk.agents.filter((a) => a.active).length,
+    canvas: `${canvas.width}x${canvas.height}`,
+    mem: { geo: i.memory?.geometries, tex: i.memory?.textures, calls: i.render?.calls, tris: i.render?.triangles } };
+};
+window.__flight?.phase('playing');
+canvas.addEventListener('webglcontextlost', () => window.__flight?.note('WebGL context lost'));
+// Menu link to the crash reports (only once there are some), and a heads-up after a crash.
+window.__flightMenu = () => { const n = window.__crashes?.count() ?? 0; $('crashBtn').style.display = n ? '' : 'none'; $('crashBtn').textContent = `Crash reports (${n})`; };
+window.__flightMenu();
+$('crashBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); window.__crashes?.show(); });
+if (window.__crashes?.fresh) setTimeout(() => toast('Hooville closed unexpectedly last time. A crash report was saved (Menu → Crash reports).'), 1500);   // (the first frames still take a moment to draw)
 $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (params.get('play') === 'free') startFree();
