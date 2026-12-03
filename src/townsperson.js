@@ -319,8 +319,8 @@ export const CHARACTERS = {
 };
 // The actions each persona plays (the studio shows these).
 export const ACTIONS = {
-  cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle'],
-  officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle'],
+  cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle', 'knocked'],
+  officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle', 'knocked'],
 };
 const pickOf = (p) => (Array.isArray(p) ? p : [p, {}]);
 const basic = (k, o) => { if (!MATS.has(k)) MATS.set(k, new THREE.MeshBasicMaterial(o)); return MATS.get(k); };
@@ -469,6 +469,13 @@ export class Townsperson {
     }
     for (const e of o.extras ?? []) { const [id, opts] = pickOf(e); WARDROBE.extras[id]?.(c, opts); }
     this.belly = rig.belly;
+
+    // Seeing stars (knocked down by a snowball): three little stars circling the head.
+    {
+      const starMat = basic('star', { color: '#ffd84a' }), sg = new THREE.OctahedronGeometry(R * 0.2);
+      this.stars = new THREE.Group(); this.stars.position.y = R * 2.1; this.stars.visible = false; H.add(this.stars);
+      for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; mesh(sg, starMat, this.stars, false).position.set(Math.cos(a) * R * 1.25, Math.sin(a * 2) * R * 0.15, Math.sin(a) * R * 1.25); }
+    }
 
     // ---- springs for every animated value ----
     const sp = (k = 120, z = 0.6) => new Spring(0, k, z);
@@ -667,6 +674,18 @@ export class Townsperson {
       P.torsoX -= 0.05 * k; P.headX -= 0.06 * k; P.smile = 0.45; P.tip = 0.5 * k;
       if (u > 2.4) this.play('idle');
     }
+    // Knocked flat by a snowball: down on the bottom, legs in the air, seeing stars; then up again.
+    let knock = 0;
+    if (A === 'knocked') {
+      knock = smooth(clamp(u / 0.22, 0, 1)) * (1 - smooth(clamp((u - 2.1) / 0.5, 0, 1)));
+      const flail = u < 0.6 ? 1 : 0.3;
+      for (const s of ['L', 'R']) { P['shX' + s] = -2.2 * knock + Math.sin(t * 14 + (s === 'L' ? 0 : 2)) * 0.3 * flail; P['el' + s] = -0.4; P['shY' + s] = 0; }
+      P.shZL = -0.9 * knock; P.shZR = 0.9 * knock;
+      [0, 1].forEach((i) => { P.legs[i].hip = -1.3 * knock + Math.sin(t * 9 + i * 2) * 0.15 * flail * knock; P.legs[i].knee = 0.35 * knock; });
+      P.mouth = 0.7 * knock; P.smile = 0.6 - knock; P.browL = P.browR = knock; P.hairUp = knock; P.headX = 0.4 * knock;
+      this.wide = knock;
+      if (u > 2.8) this.play('idle');
+    }
     if (A === 'startle') {
       const jump = u < 0.55 ? Math.sin((u / 0.55) * Math.PI) : 0;
       const alarm = smooth(clamp(u / 0.1, 0, 1)) * (1 - smooth(clamp((u - 1.4) / 0.6, 0, 1)));
@@ -679,7 +698,7 @@ export class Townsperson {
       P.headX -= alarm * 0.15 - sigh * 0.25; P.torsoX += sigh * 0.12; P.squash -= sigh * 0.05;
       this.wide = alarm;
       if (u > 3) this.play('idle');
-    } else if (A !== 'whistle' && A !== 'panic') this.wide = 0;
+    } else if (A !== 'whistle' && A !== 'panic' && A !== 'knocked') this.wide = 0;
 
     this.glance.t -= dt;
     if (this.glance.t < 0) this.glance = { x: (Math.random() - 0.5) * 1.2, y: (Math.random() - 0.5) * 0.5, t: 1.2 + Math.random() * 2.4 };
@@ -714,7 +733,13 @@ export class Townsperson {
     });
     // Feet on the ground: bent knees lower the hips (the straighter leg carries him).
     const legLen = (i) => { const h = this.legs[i].hip.rotation.x, kn = this.legs[i].knee.rotation.x; return m.thigh * Math.cos(h) + m.shin * Math.cos(h - kn); };
-    if (A !== 'startle' && A !== 'dance') this.hips.position.y += Math.max(legLen(0), legLen(1)) - (m.thigh + m.shin) + tip * 0.025;
+    if (knock > 0) {
+      // Sat down hard: the hips drop to the ground and the body tips back.
+      this.hips.rotation.x = -1.1 * knock;
+      this.hips.position.y = m.hipsY + (m.legR * 1.5 + 0.02 - m.hipsY) * knock;
+    } else this.hips.rotation.x = 0;
+    if (this.stars) { this.stars.visible = knock > 0.5 && u > 0.3; this.stars.rotation.y = t * 5; }
+    if (A !== 'startle' && A !== 'dance' && A !== 'knocked') this.hips.position.y += Math.max(legLen(0), legLen(1)) - (m.thigh + m.shin) + tip * 0.025;
     const smile = st('smile', P.smile), mo = st('mouth', P.mouth), puff = st('puff', P.puff);
     this.smile.scale.set(1, 0.6 + smile * 0.6, 1); this.smile.visible = mo < 0.2;
     this.mouth.scale.set(0.6 + mo * 0.5, Math.max(0.001, mo * 1.2), 1); this.mouth.visible = mo >= 0.08;

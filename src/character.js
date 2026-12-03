@@ -333,6 +333,8 @@ export class CharacterRig {
         finger.position.set(f * 0.035, -0.06, 0.01); finger.rotation.set(-0.35 + Math.abs(f) * 0.1, 0, f * 0.18); hand.add(finger);
       }
       shoulder.rotation.z = s * 0.12;
+      // The snowball he packs (in his right hand, while throwing).
+      if (s > 0) { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), mat('#f6f9ff', { roughness: 0.8 })); ball.position.set(0, -0.09, 0.05); ball.visible = false; hand.add(ball); this.ball = ball; }
       return { shoulder, elbow, hand, side: s };
     });
 
@@ -704,6 +706,9 @@ export class CharacterRig {
     }
   }
 
+  // Where the snowball is in his hand (world, three.js coordinates).
+  handBall(out = new THREE.Vector3()) { return this.ball ? this.ball.getWorldPosition(out) : out; }
+
   // A reaction to play out over the next moments ('smug': rubbing his hands after a pilfer).
   react(kind) { this.reaction = { kind, t: 0, dur: kind === 'smug' ? 1.8 : 1.2 }; }
 
@@ -772,6 +777,19 @@ export class CharacterRig {
     const haul = S.haul.step(moving && c.depth > 0.55 ? Math.min(1, (c.depth - 0.55) / 0.35) : 0, dt);
     for (const sd of [-1, 1]) { const a = t * 6.5 + (sd > 0 ? 0 : Math.PI); addArm(sd, -1.2 + Math.sin(a) * 1.1, sd * (0.5 + Math.cos(a) * 0.3), -0.6, haul * (1 - belly)); }
     out.hunch += haul * 0.25; out.drop += haul * 0.08;
+    // Throwing a snowball (c.throwT: seconds in, or -1): stoop and scoop up snow with both hands,
+    // pack it, wind the right arm up and back with the left pointing at the target, and fling.
+    if (c.throwT >= 0) {
+      const u = c.throwT, bump = (a, b, r = 0.15) => clamp(Math.min((u - a) / r, (b - u) / r), 0, 1);
+      const scoop = bump(0, 0.5), pack = bump(0.42, 0.72), wind = bump(0.64, 1.02, 0.1), fling = bump(0.98, 1.35, 0.08);
+      out.hunch += 1.05 * scoop + 0.3 * pack - 0.2 * wind + 0.4 * fling; out.drop += 0.22 * scoop + 0.06 * pack;
+      out.headX += -0.5 * scoop - 0.15 * pack + 0.2 * wind;
+      for (const sd of [-1, 1]) { addArm(sd, -1.75, -sd * 0.18, -0.1, scoop); addArm(sd, -1.0 + Math.sin(t * 24 + sd) * 0.08, -sd * 0.5, -1.5, pack); }
+      addArm(1, -3.0, 0.45, -1.7, wind); addArm(-1, -1.6, -0.05, -0.2, wind);
+      addArm(1, -1.3, -0.05, -0.05, fling); addArm(-1, -0.3, -0.3, -0.7, fling);
+      out.torsoYaw += 0.55 * wind - 0.5 * fling;
+      if (this.ball) this.ball.visible = u > 0.4 && u < 1.0;
+    } else if (this.ball) this.ball.visible = false;
     out.armX = (sd) => arm.x[sd]; out.armZ = (sd) => arm.z[sd]; out.armEl = (sd) => arm.el[sd];
     out.ankle = (side) => ankle + (side > 0 ? tapFoot : 0);
     return out;

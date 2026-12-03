@@ -17,6 +17,7 @@ import { BUILD } from './buildmat.js';
 import { Game, LEVELS, bestLevel } from './game.js';
 import { Markers } from './markers.js';
 import { Townsfolk } from './townsfolk.js';
+import { Snowballs } from './snowballs.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -267,6 +268,7 @@ const actions = {
     if (near === L.cindyLou) toast("Cindy Lou's house!");
   },
   night: () => { if (playMode !== 'free') return; mode = mode === 'day' ? 'night' : 'day'; applyMode(); toast(mode === 'night' ? 'Night' : 'Day'); syncTopbar(); },
+  snowball: () => { if (!paused) player.throwSnowball(); },
   map: () => minimap.classList.toggle('big'),
   travel: () => { if (playMode !== 'free') return; spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
 };
@@ -277,6 +279,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Slash') openIntro();
   if (SPOTS[e.code] && playMode === 'free') { spotIndex = +e.code.slice(-1) - 1; travel(e.code); }
   if (e.code === 'KeyE') actions.pilfer();
+  if (e.code === 'KeyF' && !e.repeat) actions.snowball();
 });
 // Backup: if detection missed a touch screen, switch the touch controls on at the first touch.
 let touchReady = false;
@@ -443,7 +446,7 @@ function frameBody() {
     if (r) showResult(r);
   }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
-  if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); }
+  if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); __balls.update(dt); }
   houses.updateLOD(camera, t);
   updateLampLights(t);
   heist.update(dt);
@@ -554,16 +557,20 @@ player.rig.onClumpFall = (p) => {
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
 folk.onAlarm = () => toast('A townsperson saw your sacks! They’re running for the constable…');
-folk.onCaught = () => toast('Nabbed by the constable! Your sacks go flying.');
+folk.onCaught = (why) => toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
+folk.onBothered = (a, how) => { if (how === 'complain') toast('That one’s in a huff: off to fetch the constable…'); else if (how === 'cop') toast('You’ve hit a constable. He’s coming for you!'); };
+const balls = new Snowballs({ scene, L, heist, puffs, folk, player });
+player.onThrowStart = () => balls.aim();
+player.onThrow = () => balls.launch();
 folk.onEscape = () => toast('You gave the constable the slip!');
-window.__folk = folk;
+window.__folk = folk; window.__balls = balls;
 // ---------- menus, game mode, the top bar ----------
 houseTags = new Markers(scene, { color: '#ffd166', count: 26 });
 sackTags = new Markers(scene, { color: '#ff7a6b', size: 0.8, count: 20, xray: true });
 game = new Game({ L, scene, player, heist, houses, onReset: () => {
   for (const [i, h] of L.houses.entries()) if (h.stolen) { h.stolen = false; houses.markFresh(i); }
   stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;
-  folk.reset();
+  folk.reset(); balls.reset();
   heist.reset(); player.clearSacks();
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
@@ -628,7 +635,7 @@ tap($('tbNight'), () => actions.night());
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)
-await loadStep('Ready!', 1);
+await loadStep('Almost ready…', 1);   // (the first frames still take a moment to draw)
 $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (params.get('play') === 'free') startFree();

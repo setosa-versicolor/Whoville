@@ -115,6 +115,7 @@
   }
   .tbtn.pressed { background: rgba(143, 209, 79, 0.7); }
   #btnJump { right: calc(22px + var(--sr)); bottom: calc(26px + var(--sb)); width: 78px; height: 78px; font-size: 15px; }
+  #btnSnow { right: calc(30px + var(--sr)); bottom: calc(116px + var(--sb)); width: 62px; height: 62px; font-size: 12px; background: rgba(70, 110, 170, 0.6); }
   #btnPilfer { right: calc(112px + var(--sr)); bottom: calc(40px + var(--sb)); width: 72px; height: 72px; background: rgba(98, 216, 78, 0.75); display: none; }
 </style>
 <script type="importmap">
@@ -124,43 +125,44 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/buildmat.js": "./src/buildmat.js?v=4bc5836267",
-    "./src/character.js": "./src/character.js?v=4bc5836267",
-    "./src/chuck.js": "./src/chuck.js?v=4bc5836267",
-    "./src/game.js": "./src/game.js?v=4bc5836267",
-    "./src/gpu.js": "./src/gpu.js?v=4bc5836267",
-    "./src/gpufx.js": "./src/gpufx.js?v=4bc5836267",
-    "./src/gpuglass.js": "./src/gpuglass.js?v=4bc5836267",
-    "./src/gpulights.js": "./src/gpulights.js?v=4bc5836267",
-    "./src/gpumats.js": "./src/gpumats.js?v=4bc5836267",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=4bc5836267",
-    "./src/gputrees.js": "./src/gputrees.js?v=4bc5836267",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=4bc5836267",
-    "./src/heist.js": "./src/heist.js?v=4bc5836267",
-    "./src/houses.js": "./src/houses.js?v=4bc5836267",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=4bc5836267",
-    "./src/impostors.js": "./src/impostors.js?v=4bc5836267",
-    "./src/layout.js": "./src/layout.js?v=4bc5836267",
-    "./src/locomotion.js": "./src/locomotion.js?v=4bc5836267",
-    "./src/main.js": "./src/main.js?v=4bc5836267",
-    "./src/markers.js": "./src/markers.js?v=4bc5836267",
-    "./src/marquee.js": "./src/marquee.js?v=4bc5836267",
-    "./src/post.js": "./src/post.js?v=4bc5836267",
-    "./src/smoke.js": "./src/smoke.js?v=4bc5836267",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=4bc5836267",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=4bc5836267",
-    "./src/snow/look.js": "./src/snow/look.js?v=4bc5836267",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=4bc5836267",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=4bc5836267",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=4bc5836267",
-    "./src/touch.js": "./src/touch.js?v=4bc5836267",
-    "./src/townhouse.js": "./src/townhouse.js?v=4bc5836267",
-    "./src/townsfolk.js": "./src/townsfolk.js?v=4bc5836267",
-    "./src/townsperson.js": "./src/townsperson.js?v=4bc5836267",
-    "./src/util3d.js": "./src/util3d.js?v=4bc5836267",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=4bc5836267",
-    "./src/whimsy.js": "./src/whimsy.js?v=4bc5836267",
-    "./src/world.js": "./src/world.js?v=4bc5836267"
+    "./src/buildmat.js": "./src/buildmat.js?v=bb70205d5a",
+    "./src/character.js": "./src/character.js?v=bb70205d5a",
+    "./src/chuck.js": "./src/chuck.js?v=bb70205d5a",
+    "./src/game.js": "./src/game.js?v=bb70205d5a",
+    "./src/gpu.js": "./src/gpu.js?v=bb70205d5a",
+    "./src/gpufx.js": "./src/gpufx.js?v=bb70205d5a",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=bb70205d5a",
+    "./src/gpulights.js": "./src/gpulights.js?v=bb70205d5a",
+    "./src/gpumats.js": "./src/gpumats.js?v=bb70205d5a",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=bb70205d5a",
+    "./src/gputrees.js": "./src/gputrees.js?v=bb70205d5a",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=bb70205d5a",
+    "./src/heist.js": "./src/heist.js?v=bb70205d5a",
+    "./src/houses.js": "./src/houses.js?v=bb70205d5a",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=bb70205d5a",
+    "./src/impostors.js": "./src/impostors.js?v=bb70205d5a",
+    "./src/layout.js": "./src/layout.js?v=bb70205d5a",
+    "./src/locomotion.js": "./src/locomotion.js?v=bb70205d5a",
+    "./src/main.js": "./src/main.js?v=bb70205d5a",
+    "./src/markers.js": "./src/markers.js?v=bb70205d5a",
+    "./src/marquee.js": "./src/marquee.js?v=bb70205d5a",
+    "./src/post.js": "./src/post.js?v=bb70205d5a",
+    "./src/smoke.js": "./src/smoke.js?v=bb70205d5a",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=bb70205d5a",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=bb70205d5a",
+    "./src/snow/look.js": "./src/snow/look.js?v=bb70205d5a",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=bb70205d5a",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=bb70205d5a",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=bb70205d5a",
+    "./src/snowballs.js": "./src/snowballs.js?v=bb70205d5a",
+    "./src/touch.js": "./src/touch.js?v=bb70205d5a",
+    "./src/townhouse.js": "./src/townhouse.js?v=bb70205d5a",
+    "./src/townsfolk.js": "./src/townsfolk.js?v=bb70205d5a",
+    "./src/townsperson.js": "./src/townsperson.js?v=bb70205d5a",
+    "./src/util3d.js": "./src/util3d.js?v=bb70205d5a",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=bb70205d5a",
+    "./src/whimsy.js": "./src/whimsy.js?v=bb70205d5a",
+    "./src/world.js": "./src/world.js?v=bb70205d5a"
   }
 }
 </script>
@@ -197,12 +199,14 @@
     <kbd>Right side</kbd><span>drag to look, pinch to zoom</span>
     <kbd>Jump</kbd><span>the big button</span>
     <kbd>Pilfer</kbd><span>appears when you're at a door</span>
+    <kbd>Snowball</kbd><span>scoop one up and throw it at whoever you're facing</span>
   </div>
   <div class="ctl" id="ctlKeys">
     <kbd>W A S D</kbd><span>move</span>
     <kbd>Shift</kbd><span>run</span>
     <kbd>Space</kbd><span>jump</span>
     <kbd>E</kbd><span>pilfer a house (at its door)</span>
+    <kbd>F</kbd><span>throw a snowball at whoever you're facing</span>
     <kbd>Drag</kbd><span>look (double-click locks the mouse) · scroll to zoom</span>
     <kbd>M</kbd><span>map</span>
     <kbd>N · 1–4</kbd><span>day/night · travel (free roam)</span>
@@ -239,6 +243,7 @@
   <div id="stickHint">Left side: drag to move (push far to run)<br>Right side: drag to look, pinch to zoom</div>
   <button class="tbtn" id="btnJump" data-act="jump">Jump</button>
   <button class="tbtn" id="btnPilfer" data-act="pilfer">Pilfer</button>
+  <button class="tbtn" id="btnSnow" data-act="snowball">Snow&shy;ball</button>
 </div>
 <script>
 // Loading progress, called by main.js between its steps (awaiting it lets the page paint).
@@ -278,6 +283,6 @@
   console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
 })();
 </script>
-<script type="module" src="./src/main.js?v=4bc5836267"></script>
+<script type="module" src="./src/main.js?v=bb70205d5a"></script>
 </body>
 </html>

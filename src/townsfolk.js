@@ -163,7 +163,7 @@ export class Townsfolk {
   reset() { for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
 
   activate(a, x, y, heading) {
-    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0 });
+    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, vx: 0, vy: 0 });
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
@@ -319,10 +319,16 @@ export class Townsfolk {
     }
 
     const live = this.agents.filter((a) => a.active);
+    this.playing = playing;
     for (const a of live) {
       a.dist = Math.hypot(a.x - P.x, a.y - P.y);
-      if (a.officer) this.officer(a, dt, carrying);
+      const ox = a.x, oy = a.y;
+      if (a.stun > 0) { a.stun -= dt; if (a.stun <= 0) this.getUp(a); }   // flat on his back in the snow
+      else if (a.officer) this.officer(a, dt, carrying);
       else this.villager(a, dt, carrying);
+      // (how fast they're going, so a snowball can lead them)
+      const k = Math.min(1, dt * 8);
+      a.vx = (a.vx ?? 0) + ((a.x - ox) / dt - (a.vx ?? 0)) * k; a.vy = (a.vy ?? 0) + ((a.y - oy) / dt - (a.vy ?? 0)) * k;
       if (a.person.action === 'walk' || a.person.action === 'run' || a.person.action === 'panic') this.separate(a, live);
       a.z += (this.ground(a.x, a.y) - a.z) * Math.min(1, dt * 12);
     }
@@ -397,11 +403,18 @@ export class Townsfolk {
         if (al.t > 0.8) { al.kind = 'flee'; al.t = 0; al.cop = this.findCop(a); a.person.play('panic'); }
         return;
       }
+      if (al.kind === 'scared') {
+        // Off as fast as their legs will carry them, away from Chuck, then a wary stand.
+        this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.person.runSpeed, dt);
+        if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
+        if (al.t > 4.5 && a.dist > 14) { al.kind = 'shaken'; al.t = 0; a.person.play('idle'); }
+        return;
+      }
       if (al.kind === 'flee') {
         const cop = al.cop?.active ? al.cop : (al.cop = this.findCop(a));
         if (cop) {
           const d = this.steer(a, cop.x, cop.y, a.person.runSpeed, dt);
-          if (d < 2.4 || al.t > 14) { this.alert(cop); al.kind = 'tell'; al.t = 0; a.person.play('talk'); a.person.speaking = true; }
+          if (d < 2.4 || al.t > 14) { this.alert(cop, al.reason ?? 'sacks'); al.kind = 'tell'; al.t = 0; a.person.play('talk'); a.person.speaking = true; }
         } else {
           // Away from Chuck.
           this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.person.runSpeed, dt);
@@ -488,10 +501,52 @@ export class Townsfolk {
     this.activate(cop, x, y, Math.atan2(a.y - y, a.x - x)); this.stroll(cop, bestS.s, bestS.i);
     return cop;
   }
-  // A constable raised: he whistles, then makes for where Chuck was last seen.
-  alert(cop) {
+  // A constable raised: he whistles, then makes for where Chuck was last seen. reason 'sacks'
+  // (he's carrying loot: it's over once the sacks are gone) or 'bother' (snowballs at the
+  // townsfolk: he's coming to knock Chuck down whatever he's carrying).
+  alert(cop, reason = 'sacks') {
     const P = this.player.pos;
-    if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle'); }
+    if (cop.stun > 0) { cop.wake = reason; return; }
+    if (cop.alarm && cop.alarm.kind !== 'scold') { if (reason === 'bother') cop.alarm.reason = 'bother'; return; }
+    if (reason === 'sacks' && !(this.player.load > 0)) return;
+    cop.alarm = { kind: 'whistle', reason, t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle');
+  }
+
+  // ---------- snowballs ----------
+  // Chest and crown heights of a townsperson (for aiming and for hits).
+  body(a) {
+    const m = a.person.m, S = a.node.scale.x;
+    return { chest: a.z + (m.hipsY + m.T * 0.55) * S, top: a.z + (m.hipsY + m.T * 0.93 + m.neck + m.headR * 2.2) * S, r: 0.42 * S };
+  }
+  // Splat! Knocked flat for a moment; then a fright, or (now and then) off in a huff to the constable.
+  hit(a) {
+    if (!a.active || a.stun > 0) return false;
+    if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
+    a.task = null; a.resume = null; a.seeT = 0;
+    a.stun = 2.7; a.person.speaking = false; a.person.replay('knocked');
+    if (a.officer) {
+      // Mid-chase he just picks himself up and carries on; otherwise he's coming for Chuck.
+      if (!a.alarm || a.alarm.kind === 'scold') { a.alarm = null; a.wake = 'bother'; }
+    } else if (!a.alarm || a.alarm.kind === 'shaken' || a.alarm.kind === 'scared') {
+      a.alarm = { kind: Math.random() < 0.3 ? 'cross' : 'scared', t: 0 };
+    }
+    return true;
+  }
+  getUp(a) {
+    const P = this.player.pos, al = a.alarm;
+    a.stun = 0;
+    if (a.officer) {
+      if (a.wake) { const why = a.wake; a.wake = null; this.alert(a, why); this.onBothered?.(a, 'cop'); }
+      else if (al?.kind === 'pursue') a.person.play(al.searching ? 'idle' : 'run');
+      else if (al?.kind === 'whistle') a.person.replay('whistle');
+      else { a.person.play('idle'); this.stroll(a); }
+      return;
+    }
+    if (!al) { this.stroll(a); return; }
+    if (al.kind === 'scared') { al.t = 0; a.person.play('panic'); return; }
+    if (al.kind === 'cross') { al.kind = 'flee'; al.reason = 'bother'; al.t = 0; al.cop = this.findCop(a); a.person.play('run'); this.onBothered?.(a, al.cop ? 'complain' : 'cross'); return; }
+    // (a fright already under way carries on)
+    a.person.play(al.kind === 'flee' ? 'panic' : al.kind === 'tell' ? 'talk' : 'idle');
   }
 
   officer(a, dt, carrying) {
@@ -503,7 +558,8 @@ export class Townsfolk {
       const toward = Math.atan2(P.y - a.y, P.x - a.x);
       if (al.kind === 'whistle') { this.face(a, Math.atan2(al.last.y - a.y, al.last.x - a.x), dt); if (al.t > 1.3) { al.kind = 'pursue'; al.t = 0; a.person.play('run'); } return; }
       if (al.kind === 'pursue') {
-        if (!carrying || this.catchCool > 0) { al.kind = 'scold'; al.t = 0; a.person.replay('halt'); return; }   // the sacks are gone: that'll do
+        const bother = al.reason === 'bother';
+        if (bother ? !this.playing : (!carrying || this.catchCool > 0)) { al.kind = 'scold'; al.t = 0; a.person.replay('halt'); return; }   // the sacks are gone: that'll do
         if (al.t > 45 || a.dist > 70) { a.alarm = null; this.onEscape?.(); this.stroll(a); return; }
         // After him while he can see him; otherwise to where he last saw him, then a search.
         if (this.sees(a, 60, dt, true)) { al.last = { x: P.x, y: P.y }; al.lost = 0; if (al.searching) { al.searching = false; a.person.play('run'); } }
@@ -516,11 +572,11 @@ export class Townsfolk {
         const left = this.steer(a, al.last.x, al.last.y, a.person.runSpeed, dt);
         if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.person.play('idle'); }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
-        if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2) {
-          // Nabbed!
+        if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2 && !this.player.tumble) {
+          // Nabbed! (Or, for the snowballs, knocked into the snow and told off.)
           this.player.stumble('caught');
           this.catchCool = 8;
-          this.onCaught?.();
+          this.onCaught?.(al.reason);
           al.kind = 'scold'; al.t = 0; a.person.replay('halt');
         }
         return;

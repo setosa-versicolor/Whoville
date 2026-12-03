@@ -80,7 +80,17 @@ export class Player {
     this.lastLook = performance.now();
   }
   zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
-  jump() { this.jumpQueued = true; }
+  jump() { if (!this.throwing) this.jumpQueued = true; }
+
+  // A snowball: he stops, reaches down into the snow, packs it, winds up and lets fly. It takes a
+  // second and a bit, and he can't move meanwhile (so a charging constable may get to him first).
+  // onThrowStart() may return a heading to turn to (a target); onThrow() fires at the release.
+  static THROW = { release: 1.0, end: 1.4 };
+  throwSnowball() {
+    if (this.tumble || !this.onGround || this.belly || this.throwing || this.crouchT > 0) return false;
+    this.throwing = { t: 0, released: false, aim: this.onThrowStart?.() ?? null };
+    return true;
+  }
 
   // Can Chuck stand at (x, y) when his feet are at height z?
   groundAt(x, y, z) {
@@ -120,7 +130,15 @@ export class Player {
     const mag = Math.min(1, Math.hypot(this.stick.x, this.stick.y));
     const usingStick = mag > 0.12;
     if (usingStick) { fwd = this.stick.y; strafe = this.stick.x; }
-    const run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
+    let run = k.has('ShiftLeft') || k.has('ShiftRight') || mag > 0.92;
+    // Throwing a snowball: rooted to the spot, turning to face the target.
+    if (this.throwing) {
+      const T = this.throwing;
+      T.t += dt; fwd = 0; strafe = 0; run = false;
+      if (T.aim !== null) { const d = Math.atan2(Math.sin(T.aim - this.heading), Math.cos(T.aim - this.heading)); this.heading += d * Math.min(1, dt * 8); }
+      if (!T.released && T.t >= Player.THROW.release) { T.released = true; this.onThrow?.(); }
+      if (T.t >= Player.THROW.end) this.throwing = null;
+    }
     // Deep powder slows him down; packed streets don't.
     const depth = this.L.snowDepthAt(this.pos.x, this.pos.y);
     const speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
@@ -255,6 +273,7 @@ export class Player {
       moving: hsp > 0.4 && !this.sliding, run, onGround: this.onGround, slide: this.sliding ? Math.min(1, hsp / 6) : 0,
       speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.turnLook,
       accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood, belly: this.belly ? 1 : 0, onIce: this.onIceNow,
+      throwT: this.throwing ? this.throwing.t : -1,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, rootZ);
@@ -284,6 +303,7 @@ export class Player {
 
   stumble(reason) {
     if (this.tumble) return;
+    this.throwing = null;   // (a snowball in the making is dropped)
     const sp = Math.hypot(this.hv.x, this.hv.y);
     const v = Math.max(4.5, sp * 0.95), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
     // A fall from height goes straight into the dive; anything else staggers first.
