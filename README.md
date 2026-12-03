@@ -1,6 +1,6 @@
 # Hooville
 
-A walkable, Seuss-inspired Hooville that you explore as the Grinch, in third-person 3D in the
+A walkable, Seuss-inspired Hooville that you explore as Chuck, in third-person 3D in the
 browser. It's based on the town layout in the 2018 animated film: 223 houses on a hill town,
 with Mount Crumpit to the north. All art is original and procedural.
 
@@ -31,7 +31,7 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
 
 ## The heist
 
-- **Sacks:** every house you pilfer adds a sack of presents to a wobbling pile on the Grinch's
+- **Sacks:** every house you pilfer adds a sack of presents to a wobbling pile on Chuck's
   back (up to 20).
 - **Balance:** a meter shows how close he is to toppling. It rises faster the more sacks he
   carries, and faster still when running, turning hard, wading through deep powder or rushing
@@ -71,7 +71,7 @@ two in, and **G** summons one on demand.
 
 - **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
   snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up
-  snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows the Grinch
+  snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows Chuck
   and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
   Pressed snow is bluer. Fresh snowfall fills prints back in over a few minutes. The depth
   varies: deep powder in the open, packed on streets, thin on stairs and the bridge. He sinks
@@ -93,12 +93,12 @@ two in, and **G** summons one on demand.
   Flakes come in mixed sizes, big soft ones drift past the camera, and at night flakes glint in
   lamplight. `&snow=0..1` pins the snowfall.
 - **Reactions:** gusts shake clumps off trees and stream powder off the wall tops, little
-  whirls of snow chase down the streets, snow settles on the Grinch's fur while he stands
+  whirls of snow chase down the streets, snow settles on Chuck's fur while he stands
   still (he shakes it off when he moves), and his breath puffs in the cold.
 
 - **Light at night:** pools of lamplight and the glow spilling from shop and house windows are
   baked into a light map that every snow, street and hillside surface picks up at night, so
-  the light follows slopes and steps. The street lamps nearest the Grinch are real lights (four,
+  the light follows slopes and steps. The street lamps nearest Chuck are real lights (four,
   or two on phones), so he, the walls and the house fronts catch warm light as he passes. The
   lamps flicker a little, and their warm amber globes have a soft glow round them.
 - **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
@@ -106,7 +106,7 @@ two in, and **G** summons one on demand.
 
 - **Night lighting:** the night is genuinely dark and blue, so light comes in pools. Lamps
   fall off with distance, the six nearest light the scene for real (three on phones), and the
-  nearest is a spotlight that casts shadows of posts and the Grinch across the snow.
+  nearest is a spotlight that casts shadows of posts and Chuck across the snow.
 - **Trampled snow:** streets and squares show overlapping boot prints and lumps, plus darker,
   glossy slush that catches the lamps' highlights. At night, the snow sparkles where
   lamplight falls.
@@ -137,7 +137,7 @@ two in, and **G** summons one on demand.
     compared on the material board (`materials.html`) and picked in `src/wallvariants.js`;
   - **windows** (`src/gpuglass.js`): wavy old glass with reflections, glare, frost and rooms
     with depth, and every lit window throwing a pool of light onto the snow in step with it;
-  - the Grinch's fur and snow coat, flakes, smoke, lamp glows and the beacon (`src/gpufx.js`),
+  - Chuck's fur and snow coat, flakes, smoke, lamp glows and the beacon (`src/gpufx.js`),
     and distant-building impostors (`src/impostors-gpu.js`).
 
 ![The town at night, with bloom](docs/night-bloom.png)
@@ -207,7 +207,7 @@ shoulder on both sides, with gaps of half a metre to a metre and a half (wider
 out in the countryside). The 223 homes are spread evenly among all the lots, and
 the rest become shops (`L.fillers`): not pilferable, and set apart by awnings and glowing
 signs. The town still has exactly 223 homes. The layout check verifies that no two lots
-overlap, and the Grinch collides with each lot's rectangle, so he can't cut through the gaps
+overlap, and Chuck collides with each lot's rectangle, so he can't cut through the gaps
 between buildings.
 
 Every building is assembled from **reusable, randomised building blocks** in
@@ -353,7 +353,7 @@ three-fingered hands and a knitted mustard-and-plum scarf.
   timing). The game reads it directly.
 - `src/layout.js`: generates the street plan, the carved terrain and the building lots from
   it (pure JS, runs in Node)
-- `src/world.js`, `src/houses.js`, `src/grinch.js`, `src/main.js`: the three.js game
+- `src/world.js`, `src/houses.js`, `src/chuck.js`, `src/main.js`: the three.js game
 - `npm run check` (`node tools/check_layout.mjs`): checks the plan (see above)
 - `node tools/render_plan.mjs`: redraws `docs/plan.svg`
 - `npm run stamp` (`node tools/stamp.mjs`): **run before every commit that changes code or

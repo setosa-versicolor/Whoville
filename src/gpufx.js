@@ -161,7 +161,7 @@ export function portFx(scene) {
   return swaps.length;
 }
 
-// ---------- the Grinch's breath, fogging in the cold ----------
+// ---------- Chuck's breath, fogging in the cold ----------
 // A little cloud every few seconds (quicker and bigger when he's running), puffed forward from
 // his snout, swelling and drifting with the wind as it fades.
 export function breathFx(scene) {

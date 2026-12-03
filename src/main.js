@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildLayout } from './layout.js';
 import { buildWorld } from './world.js';
 import { buildHouses } from './houses.js';
-import { Player } from './grinch.js';
+import { Player } from './chuck.js';
 import { V } from './util3d.js';
 import { Wind } from './snow/wind.js';
 import { TrailMap } from './snow/trail.js';
@@ -44,7 +44,7 @@ renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 9000);
 let post = null;
-let gpuBreath = null;   // the Grinch's breath in the cold (WebGPU)   // post-processing (made once the scene exists)
+let gpuBreath = null;   // Chuck's breath in the cold (WebGPU)   // post-processing (made once the scene exists)
 
 // ---------- light: day and night ----------
 const hemi = new THREE.HemisphereLight('#d8ecff', '#f2ecff', 1.4);
@@ -108,10 +108,10 @@ const snowLayer = new SnowLayer(L, trail, { span: lite ? 5 : 7, segs: lite ? 40 
 const flakes = new Flakes(wind, lite ? { flakes: 6000, drift: 2500, near: 200 } : {});
 flakes.lamps = lampGlobes;
 
-// Real lights from the street lamps nearest the Grinch, so he, the walls and the house fronts
+// Real lights from the street lamps nearest Chuck, so he, the walls and the house fronts
 // catch warm lamplight as he passes (the rest of the town uses the baked light map).
 // Light falls off gently (decay 1.3, reaching 40 m), so a lamp's glow carries down the street. The
-// nearest lamp is a downward spotlight that casts shadows (posts, the Grinch, benches on the snow).
+// nearest lamp is a downward spotlight that casts shadows (posts, Chuck, benches on the snow).
 const lampLights = [];
 for (let i = 0; i < (lite ? (GPU ? 4 : 3) : GPU ? 10 : 6); i++) {   // WebGPU handles more lights well
   const pl = new THREE.PointLight('#ffad5c', 0, 40, 1.3);   // a gentler fall-off: the glow carries several lamps' worth
@@ -147,7 +147,7 @@ function updateLampLights(time) {
     pl.position.copy(hit[1]);
     pl.intensity = 15 * flickAt(i + 1) * fade(hit);
   });
-  // The nearest Christmas bulbs (WebGPU) as small coloured lights, so the Grinch, the snow and
+  // The nearest Christmas bulbs (WebGPU) as small coloured lights, so Chuck, the snow and
   // the walls under a string of lights catch its colours.
   const bulbs = scene.userData.bulbs;
   if (bulbs && bulbLights.length && (bulbTick = (bulbTick + 1) % 8) === 0) {
@@ -163,7 +163,7 @@ if (params.has('snow')) wind.snowOverride = +params.get('snow');
 const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
-// ---------- the Grinch ----------
+// ---------- Chuck ----------
 player = new Player(L, colliders, [...L.houses, ...L.fillers], camera, canvas, { lite });
 player.wind = wind;
 scene.add(player.model, player.rig.clothGroup);
@@ -235,7 +235,7 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 const $ = (id) => document.getElementById(id);
 let paused = true, playMode = null;
 let lairInside = false, lairFound = false, lairSnow;
-let houseTags = null, sackTags = null;   // (menus up: the Grinch waits)
+let houseTags = null, sackTags = null;   // (menus up: Chuck waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
 let stolen = 0;
@@ -297,7 +297,7 @@ function nearestHouse() {
 
 function whereAmI() {
   const { x, y, z } = player.pos;
-  if (L.inLair?.(x, y)) return "The Grinch's lair";
+  if (L.inLair?.(x, y)) return "Chuck's cave";
   if (L.cindyLou && Math.hypot(x - L.cindyLou.x, y - L.cindyLou.y) < 12 && Math.abs(z - L.cindyLou.z) < 3) return "Outside Cindy Lou's house";
   if (L.onBalcony(x, y)) return 'Summit balcony';
   if (L.onIce(x, y)) return player.sliding ? 'Frozen river · wheee!' : 'Frozen river';
@@ -377,8 +377,8 @@ function drawMinimap() {
     c.fillStyle = hs.stolen ? '#62d84e' : '#fff3c4';
     const [px, py] = P(hs.x, hs.y); c.fillRect(px - 1.5, py - 1.5, 3, 3);
   }
-  // The Grinch.
-  // The Grinch (pinned to the map's edge when he's off it).
+  // Chuck.
+  // Chuck (pinned to the map's edge when he's off it).
   let [gx, gy] = P(player.pos.x, player.pos.y);
   gx = Math.max(8, Math.min(w - 8, gx)); gy = Math.max(8, Math.min(h - 8, gy));
   c.save(); c.translate(gx, gy); c.rotate(-player.heading);
@@ -484,7 +484,7 @@ function frameBody() {
   flakes.update(dt, camera, renderer, player.pos.z, mode === 'night');
   puffs.setScale(camera, renderer, mode === 'night');
   for (const f of animated) f(t);
-  // Shadows follow the Grinch.
+  // Shadows follow Chuck.
   const d = MODES[mode].dir, p = player.model.position;
   sun.position.set(p.x + d[0] * 400, p.y + d[1] * 400, p.z + d[2] * 400);
   sun.target.position.copy(p);

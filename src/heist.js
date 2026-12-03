@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { V, tint, clean } from './util3d.js';
 import { sweep } from './whimsy.js';
 
-// The heist loop: every pilfered house becomes a sack of presents on the Grinch's back. Carry
+// The heist loop: every pilfered house becomes a sack of presents on Chuck's back. Carry
 // too many, run, turn hard or fall from a height and he tumbles, scattering them in the snow.
 // Get them to the sled by the bridge, where they're safe for good.
 

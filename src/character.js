@@ -374,7 +374,7 @@ export class CharacterRig {
         sh.fragmentShader = 'uniform float uCover;\nvarying vec3 vLocalP;\n' + sh.fragmentShader.replace('#include <color_fragment>',
           '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, uCover * 0.9) * 0.9);');
       };
-      m.customProgramCacheKey = () => 'grinch-skin-snow';
+      m.customProgramCacheKey = () => 'chuck-skin-snow';
       m.userData.skinSnow = this.coverU;
     }
     // Clumps of snow stuck on him, each dropping off at its own point as the coat fades.
@@ -603,7 +603,7 @@ export class CharacterRig {
     const fr = {};
     for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
 
-    // ---- Acting: the layer that makes him the Grinch, not just a walker ----
+    // ---- Acting: the layer that makes him Chuck, not just a walker ----
     const A = this.acting(dt, c, mood, run);
     // Cartoon squash and stretch: a little stretch leaping up, a squash on landing (volume kept).
     const sq = S.squash.step(!c.onGround && (c.vz ?? 0) > 1.5 ? 0.09 : 0, dt);

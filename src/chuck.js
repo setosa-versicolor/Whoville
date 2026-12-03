@@ -13,7 +13,7 @@ export class Player {
     this.vel = new THREE.Vector3();  // three.js m/s, for the scarf's apparent wind
     this.pos = { x: 0, y: 0, z: 0 };
     this.vz = 0; this.onGround = true;
-    this.heading = 0;         // world angle the Grinch faces
+    this.heading = 0;         // world angle Chuck faces
     this.yaw = 0; this.pitch = 0.35; this.dist = 11;
     this.keys = new Set();
     this.camPos = new THREE.Vector3();
@@ -82,7 +82,7 @@ export class Player {
   zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
   jump() { this.jumpQueued = true; }
 
-  // Can the Grinch stand at (x, y) when his feet are at height z?
+  // Can Chuck stand at (x, y) when his feet are at height z?
   groundAt(x, y, z) {
     const L = this.L;
     const ok = L.surfaces(x, y).filter((h) => h <= z + 1.1);
@@ -405,7 +405,7 @@ export class Player {
     cs.lair = (cs.lair ?? 0) + ((this.L.inLair?.(this.pos.x, this.pos.y) ? 1 : 0) - (cs.lair ?? 0)) * Math.min(1, dt * 3);
     if (cs.lair > 0.01) { this.dist += (Math.min(this.dist, 3.6) - this.dist) * cs.lair; this.pitch += (Math.min(this.pitch, 0.18) - this.pitch) * cs.lair; }
     const target = V(this.pos.x + cs.lx, this.pos.y + cs.ly, this.pos.z + lookH);
-    // Pull the camera in front of any building between it and the Grinch. On narrow
+    // Pull the camera in front of any building between it and Chuck. On narrow
     // streets, try swinging up over the rooftops first, so it doesn't end up in his fur.
     const tx0 = this.pos.x + cs.lx * 0.5, ty0 = this.pos.y + cs.ly * 0.5, tz0 = this.pos.z + lookH;
     const clearFrac = (pitch) => {

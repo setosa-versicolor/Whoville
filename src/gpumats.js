@@ -269,7 +269,7 @@ export function glassNodeMaterial(src) {
   return m;
 }
 
-// ---------- the deformable snow layer round the Grinch ----------
+// ---------- the deformable snow layer round Chuck ----------
 import { positionLocal, textureLevel, transformNormalToView, Discard, dFdx, dFdy, cross } from 'three/tsl';
 export function snowLayerNodeMaterial(layer) {
   const src = new THREE.MeshStandardMaterial({ color: '#f7faff', roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -309,7 +309,7 @@ export function snowLayerNodeMaterial(layer) {
   return m;
 }
 
-// ---------- the Grinch's fur and his snow coat ----------
+// ---------- Chuck's fur and his snow coat ----------
 // Strands sway downwind, flutter in gusts and catch snow on their tips (as in character.js).
 // Per-strand values the GLSL took from instanceMatrix are precomputed into instanced attributes.
 import { cameraProjectionMatrix, cameraViewMatrix, cos, uniformArray, Loop } from 'three/tsl';

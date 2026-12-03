@@ -92,7 +92,7 @@ function bakeNightLight(L) {
   SNOW_UNIFORMS.uLightMap.value = tex;
 }
 
-// Everything except the 223 houses and the Grinch.
+// Everything except the 223 houses and Chuck.
 export function buildWorld(L, { lite = false } = {}) {
   LAMP_POOLS.length = 0; TREE_SPOTS.length = 0; FENCE_TOPS.length = 0;
   const world = new THREE.Group();
@@ -1212,7 +1212,7 @@ function stoops(L) {
   return g;
 }
 
-// The Grinch's lair, at the very top of Mount Crumpit (an Easter egg for whoever climbs that far):
+// Chuck's lair, at the very top of Mount Crumpit (an Easter egg for whoever climbs that far):
 // a hollow of lumpy, snow-capped rock with a crooked doorway facing down the trail, and inside,
 // by the light of one warm lantern, his grumpy little home. Built in a local frame: origin on the
 // floor at the lair's centre, +z toward the doorway (south), then placed in the world.

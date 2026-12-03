@@ -154,7 +154,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   return cache.size;
 }
 
-// The footprint map and the deformable snow layer round the Grinch.
+// The footprint map and the deformable snow layer round Chuck.
 export async function portSnow(trail, layer) {
   const N = await import('three/tsl');
   const M = await import('./gpumats.js');

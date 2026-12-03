@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { patchSnowFragment } from './look.js';
 
-// A dense blanket of deformable snow that follows the Grinch.
+// A dense blanket of deformable snow that follows Chuck.
 // The ground is split into tiles (8 m, ~12 cm between vertices). Tiles stay fixed in the
 // world and are recycled as he moves, so vertices never "swim". Each vertex knows the
 // surface under it and how deep the snow is there; the vertex shader then presses

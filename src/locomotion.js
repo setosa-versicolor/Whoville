@@ -1,4 +1,4 @@
-// Procedural locomotion for the Grinch's rig: damped springs for every pose change, a gait
+// Procedural locomotion for Chuck's rig: damped springs for every pose change, a gait
 // that plants each foot on the real ground (slopes, stairs, deep powder) and keeps it there
 // until it swings, and two-bone IK that bends the legs to reach the planted feet.
 // World coordinates here are the layout's: x east, y north, z up.

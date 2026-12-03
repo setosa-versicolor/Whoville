@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // The trail map: a world-space texture that remembers where snow has been disturbed.
 //   R = compression (footprints, furrows), 0..1 of the local snow depth
 //   G = added snow (rims pushed up around prints, mounds from fallen clumps)
-// It tiles every `size` meters (toroidal), so it covers wherever the Grinch goes.
+// It tiles every `size` meters (toroidal), so it covers wherever Chuck goes.
 // Fresh snowfall slowly fills everything back in.
 const STAMP_VS = /* glsl */ `
 varying vec2 vUv;

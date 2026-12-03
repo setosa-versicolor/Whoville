@@ -1,22 +1,22 @@
-// The townsfolk, going about their day around the Grinch.
+// The townsfolk, going about their day around Chuck.
 //
 // A fixed cast (villagers made from seeds, plus constables) is built once while the town loads.
-// Townsfolk are placed in a ring around the Grinch, out of sight where possible, and stood down once
+// Townsfolk are placed in a ring around Chuck, out of sight where possible, and stood down once
 // they're far behind, so wherever he goes the town around him is alive, at no cost elsewhere.
 //
 // What they do (day): stroll the pavements, stop and chat in twos and threes (taking turns to
 // talk, gesturing), window-shop at shop fronts, dance in the squares, carol. At night only a
 // few are about, milling and chatting, and a constable walks the beat.
 //
-// The Grinch: nobody minds him, unless he's carrying sacks. A townsperson who sees him with a sack
+// Chuck: nobody minds him, unless he's carrying sacks. A townsperson who sees him with a sack
 // panics and runs for the nearest constable (if none is about, one turns up ahead of them); the
-// constable blows his whistle and gives chase at a furious scurry. If he catches the Grinch,
+// constable blows his whistle and gives chase at a furious scurry. If he catches Chuck,
 // the sacks go flying. Outrun him, or get rid of the sacks, and he gives up.
 //
 // Sight: a townsperson only notices what it can see: in front of it (or right beside it), with a clear
-// line from its eyes to the Grinch past buildings, the hillside and terrace walls, and for a
+// line from its eyes to Chuck past buildings, the hillside and terrace walls, and for a
 // moment (a glimpse isn't enough). Trees (hillside firs, the squares' trees) block the view;
-// lamp posts and such don't. A chasing constable heads for where he last saw the Grinch,
+// lamp posts and such don't. A chasing constable heads for where he last saw Chuck,
 // searches about, and gives up if he's lost him: duck round a corner and creep away.
 //
 // The beacon: a constable who's after someone has the lamp on his helmet lit and spinning, red
@@ -30,7 +30,7 @@ import { Townsperson, CHARACTERS, randomVillager, buildFar } from './townsperson
 import { inLot } from './layout.js';
 
 const TAU = Math.PI * 2;
-// Townsfolk in town are drawn a third bigger than in the studio (beside the Grinch and the doors).
+// Townsfolk in town are drawn a third bigger than in the studio (beside Chuck and the doors).
 const SCALE = 1.35;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -141,7 +141,7 @@ export class Townsfolk {
     }
     return true;
   }
-  // Can townsperson `a` see the Grinch? Within `range`, in front of it (or close enough to hear him, or
+  // Can townsperson `a` see Chuck? Within `range`, in front of it (or close enough to hear him, or
   // looking for him), with a clear line of sight. Checked a few times a second.
   sees(a, range, dt, looking = false) {
     a.lookT = (a.lookT ?? Math.random() * 0.15) - dt;
@@ -174,7 +174,7 @@ export class Townsfolk {
 
   // ---------- spawning ----------
   inView(x, y, z) { return this.frustum.containsPoint(this.v.set(x, z + 0.7, -y)); }
-  // A spot from `list` between r0 and r1 metres from the Grinch, out of view if it can be.
+  // A spot from `list` between r0 and r1 metres from Chuck, out of view if it can be.
   findSpot(list, r0, r1, hidden) {
     const P = this.player.pos, cand = [];
     for (const s of list) { const d = Math.hypot(s.x - P.x, s.y - P.y); if (d > r0 && d < r1) cand.push(s); }
@@ -281,7 +281,7 @@ export class Townsfolk {
     return d;
   }
   face(a, h, dt) { a.heading += wrap(h - a.heading) * Math.min(1, dt * 5); }
-  // Keep out of each other's way (and the Grinch's).
+  // Keep out of each other's way (and Chuck's).
   separate(a, others) {
     const P = this.player.pos;
     const push = (ox, oy, r) => {
@@ -348,7 +348,7 @@ export class Townsfolk {
     this.beacons(dt, live);
   }
 
-  // Beacons: lit while a constable is after the Grinch (whistling, chasing or searching).
+  // Beacons: lit while a constable is after Chuck (whistling, chasing or searching).
   beacons(dt, live) {
     let lit = null;
     for (const a of this.agents) {
@@ -381,7 +381,7 @@ export class Townsfolk {
 
   villager(a, dt, carrying) {
     const P = this.player.pos, T = a.task, al = a.alarm;
-    // Seeing the Grinch with a sack on his back: panic, then run for a constable.
+    // Seeing Chuck with a sack on his back: panic, then run for a constable.
     if (!al && carrying && a.dist < 14 && this.noticed(a, 14, dt)) {
       a.alarm = { kind: 'startle', t: 0 };
       if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
@@ -403,7 +403,7 @@ export class Townsfolk {
           const d = this.steer(a, cop.x, cop.y, a.person.runSpeed, dt);
           if (d < 2.4 || al.t > 14) { this.alert(cop); al.kind = 'tell'; al.t = 0; a.person.play('talk'); a.person.speaking = true; }
         } else {
-          // Away from the Grinch.
+          // Away from Chuck.
           this.steer(a, a.x + (a.x - P.x), a.y + (a.y - P.y), a.person.runSpeed, dt);
         }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
@@ -420,7 +420,7 @@ export class Townsfolk {
         return;
       }
     }
-    // Friendly: a wave to the Grinch as he passes (he isn't carrying anything).
+    // Friendly: a wave to Chuck as he passes (he isn't carrying anything).
     a.waveCool -= dt;
     if (!carrying && a.dist < 6 && a.waveCool <= 0 && T?.kind !== 'wave') {
       a.waveCool = rnd(25, 50);
@@ -474,7 +474,7 @@ export class Townsfolk {
     if (best) return best;
     const cop = this.agents.find((c) => c.officer && !c.active);
     if (!cop) return null;
-    // Ahead of the townsperson, away from the Grinch, 20-40 m off.
+    // Ahead of the townsperson, away from Chuck, 20-40 m off.
     const P = this.player.pos, away = Math.atan2(a.y - P.y, a.x - P.x);
     let bestS = null, bs = -1e9;
     for (const s of this.street) {
@@ -488,7 +488,7 @@ export class Townsfolk {
     this.activate(cop, x, y, Math.atan2(a.y - y, a.x - x)); this.stroll(cop, bestS.s, bestS.i);
     return cop;
   }
-  // A constable raised: he whistles, then makes for where the Grinch was last seen.
+  // A constable raised: he whistles, then makes for where Chuck was last seen.
   alert(cop) {
     const P = this.player.pos;
     if (!cop.alarm && this.player.load > 0) { cop.alarm = { kind: 'whistle', t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle'); }

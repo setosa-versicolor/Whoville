@@ -37,7 +37,7 @@ function bake(L, x0, y0, s, nx, ny, streets, data, row0, W) {
 }
 // Wind-sculpted drifts round every building: the prevailing wind (toward ~200 degrees, as in
 // wind.js) piles a long drift on each lee side and a smaller one elsewhere, never on streets
-// or plazas. They're part of the snow cover, so the Grinch wades through them and leaves prints.
+// or plazas. They're part of the snow cover, so Chuck wades through them and leaves prints.
 function addDrifts(L, data, W, G) {
   const wa = (200 * Math.PI) / 180, wx = Math.cos(wa), wy = Math.sin(wa);
   for (const b of [...L.houses, ...(L.fillers ?? [])]) {
@@ -65,7 +65,7 @@ function addDrifts(L, data, W, G) {
 
 // The drifts heaped against buildings and the ploughed banks along the streets, recorded as
 // shapes by the builders (BUILD.bakeDrifts): baked in as snow depth, so they're real snow that
-// the Grinch wades through and leaves prints in, rather than solid-looking meshes he passes
+// Chuck wades through and leaves prints in, rather than solid-looking meshes he passes
 // through. Kept off streets and plazas, and only on the level they were made on.
 function addShapedSnow(L, data, W, G) {
   const at = (x, y) => { const i = Math.round((x - G.x0) / G.s), j = Math.round((y - G.y0) / G.s); return i < 0 || j < 0 || i >= G.nx || j >= G.ny ? -1 : (j * W + i) * 4; };

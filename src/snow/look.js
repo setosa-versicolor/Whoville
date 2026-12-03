@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 // The look of snow, shared by every snowy surface (ground, terraces, drifts, roofs, the
-// deformable layer round the Grinch):
+// deformable layer round Chuck):
 //   - micro-relief: soft lumps plus fine wind ripples running across the wind, bent into the
 //     surface normal so it reads as snow even in flat light (fades out with distance)
 //   - cool blue shadows and a little light "inside" shaded snow (fake subsurface scattering)

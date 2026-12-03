@@ -75,7 +75,7 @@ export function buildLayout(town) {
     return -0.7 * t * t * (3 - 2 * t);
   };
   // Land outside the hill: the Overlook mound, Mount Crumpit, and the river.
-  // The Grinch's lair at the top of Mount Crumpit: a hollow of rock on a level shelf cut into the
+  // Chuck's lair at the top of Mount Crumpit: a hollow of rock on a level shelf cut into the
   // summit, its doorway facing down the trail (south). Interior radius r, outer R, ceiling hc.
   const lair = L.lair = { x: cave.pos[0], y: cave.pos[1] + 6, z: cave.pos[2] - 6, r: 6.0, R: 7.4, hc: 4.4, door: 1.45, doorH: 3.0 };
   L.inLair = (x, y) => Math.hypot(x - lair.x, y - lair.y) < lair.r;

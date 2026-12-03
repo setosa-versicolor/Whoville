@@ -1,5 +1,5 @@
 // Game mode: levels to beat, one after another. Each level resets the town (nothing pilfered,
-// no sacks, the sled empty), puts the Grinch at its start, marks the houses that count, and
+// no sacks, the sled empty), puts Chuck at its start, marks the houses that count, and
 // runs a clock. Win: meet every goal before the clock runs out.
 //
 // Goals:

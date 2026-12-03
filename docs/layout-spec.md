@@ -1,7 +1,7 @@
 # Hooville Layout Spec (v0.7)
 
-This spec describes a walkable Hooville for a browser game where you play the Grinch.
-It is based on the 2018 animated film *The Grinch*. The machine-readable version is
+This spec describes a walkable Hooville for a browser game where you play Chuck.
+It is based on the 2018 animated film *Chuck*. The machine-readable version is
 [`layout/town.json`](../layout/town.json), and the game reads it directly.
 `node tools/render_plan.mjs` draws [`plan.svg`](plan.svg) from the generated plan.
 
@@ -35,12 +35,12 @@ design.
 
 | # | Fact | Source | Confidence |
 |---|------|--------|------------|
-| F1 | Hooville has **223 houses**. | Grinch's planning scene, per a fan transcript (seen only in a search snippet) | Medium. Check against the film. |
+| F1 | Hooville has **223 houses**. | Chuck's planning scene, per a fan transcript (seen only in a search snippet) | Medium. Check against the film. |
 | F2 | The heist has **about 7 hours of darkness**. | Same line | Medium |
 | F3 | Max's first scouting tally is **6 houses on Oak Street**. | Same scene | Medium |
 | F4 | Mount Crumpit is **just north** of Hooville. | Opening narration, plot summaries | High |
 | F5 | The giant tree is in the **town square**. | Plot summaries | High |
-| F6 | **Cindy Lou's house is the last house** the Grinch hits. | Plot summaries | High |
+| F6 | **Cindy Lou's house is the last house** Chuck hits. | Plot summaries | High |
 | F7 | **Bricklebaum** lives **at the bottom of the mountain**. The sleigh comes from his roof. | CGW [C1], plot summary | High |
 | F8 | The grocery store is the **Hoo Foods Market**. | CGW [C1] | High |
 | F9 | Reindeer live in a **field** outside town. | Plot summary | Medium (location not given) |
@@ -53,7 +53,7 @@ design.
 | F16 | An **ornate clock-tower building** crowns the summit, with a **colonnade** of tall arches on one side. | Aerial still [S1] | High |
 | F17 | A **river or moat** curves around part of the base, and a **white arched bridge** leads in. | Aerial still [S1] | High |
 | F18 | Flatter **lower-town sprawl** spreads out to one side of the hill. | Aerial still [S1] | High |
-| F19 | The town is surrounded by **dense snowy pine forest**, with jagged white peaks behind. The Grinch looks down on it from a **snowy rise** with his sleigh. | Aerial still [S1] | High |
+| F19 | The town is surrounded by **dense snowy pine forest**, with jagged white peaks behind. Chuck looks down on it from a **snowy rise** with his sleigh. | Aerial still [S1] | High |
 | F20 | Streets are lined with **shops on both sides** (awnings, signs) and homes above. **Garlands** with bows and bells hang across the street. Lamp posts carry wreaths. **Stone walls and steps** connect levels. Streets are snowy, gently sloped and curving. | Street still [S2] | High |
 | F21 | A **cable car** with coloured cabins runs from the upper terraces out over the forest toward the mountains. | Aerial still, high-res crop [S1b] | High |
 | F22 | Early concept art shows the giant tree in a **round plaza** ringed by dense houses. | 2013 concept sketches V21 and V24 by the film's concept artist [A1] | Low. Exploratory, not the final film. |
@@ -92,7 +92,7 @@ design.
 ## 4. Overall plan
 
 ```
-                    ▲ Grinch's cave, Mount Crumpit (0, 1600, z=400)
+                    ▲ Chuck's cave, Mount Crumpit (0, 1600, z=400)
                     ┊ trail
                     ● Crumpit Overlook (-80, 480, z=40)   ← aerial still viewpoint
                     ┊
@@ -170,7 +170,7 @@ The street names are ours, except Oak Street.
 | `bricklebaum` | Bricklebaum's house | (-32, 228, 0), north bank | F7 |
 | `river` | River | Arc at r≈190, curving from ESE through N to NNW | F17 |
 | `overlook` | Crumpit Overlook | (-80, 480, 40) | F19 |
-| `crumpit_cave` | Grinch's cave | (0, 1600, 400) | F4 |
+| `crumpit_cave` | Chuck's cave | (0, 1600, 400) | F4 |
 | `reindeer_field` | Reindeer field | (430, -100) | F9. The location is a guess. |
 
 ## 7. Look and feel (for our own art)
