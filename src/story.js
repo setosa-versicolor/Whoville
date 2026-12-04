@@ -11,10 +11,14 @@ const POEM = [
   ['Oh how he despised and disdained all the cheer', 'That rang through the valley at Christmas each year.'],
   ['But I beg of your pardon, my friend, did you know', 'Of the town where the grouch and his kinfolk would grow?'],
   ['For that grouch had a cousin so crammed full of spite', 'That the blackest of blizzards looked cheerful and bright.'],
-  ['If contempt had a flavor, if scorn tasted yuck,', "You'd be tasting it now, for you've just met our Chuck."],
+  // The last couplet is timed to the flight: its first line while he's a speck at the far-off
+  // Overlook, then the start of the second as he comes into view, then the rest a word at a time
+  // as the camera closes in on his face. ([text, seconds] pieces of the second line.)
+  ['If contempt had a flavor, if scorn tasted yuck,', [["You'd be tasting it now,", 33.6],
+    ['for', 36.2], ["you've", 36.7], ['just', 37.2], ['met', 37.7], ['our', 38.2], ['Chuck.', 38.9]]],
 ];
 // When each couplet comes and goes (seconds). The last one stays to the end.
-const SHOW = [[0.8, 7.2], [8, 14.2], [15, 21.4], [22.4, 30.6], [35, Infinity]];
+const SHOW = [[0.8, 7.2], [8, 14.2], [15, 21.4], [22.4, 30.6], [31, Infinity]];
 const END = 41.5;          // the beat of him breathing, then the game
 const LINE_GAP = 1.1;      // the second line of a couplet follows the first
 
@@ -89,7 +93,15 @@ export function makeStory({ L, camera, player }) {
     shown = i;
     l1.classList.remove('on'); l2.classList.remove('on');
     if (i < 0) return;
-    l1.textContent = POEM[i][0]; l2.textContent = POEM[i][1];
+    l1.textContent = POEM[i][0];
+    const second = POEM[i][1];
+    if (typeof second === 'string') { l2.textContent = second; return; }
+    // Timed pieces: all laid out now (hidden), so the line doesn't reflow as they appear.
+    l2.textContent = '';
+    second.forEach(([text, at], k) => {
+      if (k) l2.append(' ');
+      const w = document.createElement('span'); w.className = 'w'; w.textContent = text; w.dataset.at = at; l2.append(w);
+    });
   }
 
   function finish(quiet = false) {
@@ -142,7 +154,12 @@ export function makeStory({ L, camera, player }) {
       if (want !== shown) setLines(want);
       if (shown >= 0) {
         l1.classList.add('on');
-        if (t >= SHOW[shown][0] + LINE_GAP) l2.classList.add('on');
+        const second = POEM[shown][1];
+        if (typeof second === 'string') { if (t >= SHOW[shown][0] + LINE_GAP) l2.classList.add('on'); }
+        else {
+          if (t >= second[0][1]) l2.classList.add('on');
+          for (const w of l2.children) if (t >= +w.dataset.at) w.classList.add('on');
+        }
       }
       if (t >= END) finish();
     },
