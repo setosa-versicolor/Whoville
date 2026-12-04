@@ -572,12 +572,30 @@ function frameBody() {
   $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
+  if (performance.now() > topT) { topT = performance.now() + 250; placeTopPanels(); }
   game?.mission?.beforeRender?.(renderer, camera);   // (views through windows into somewhere else)
   post.render(dt);
   // Things first drawn just now: let go of their JavaScript copies too (gpumem.js).
   if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }
 }
 let sweepT = 0;
+// The panels centred along the top (a level's meter, the compass) keep clear of the level box in
+// the corner (on a phone it wraps to several lines and reaches across the middle) and of each other.
+let topT = 0;
+function placeTopPanels() {
+  const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 ? r : null; };
+  const hr = shown($('hud'));
+  let below = 0;
+  for (const el of [$('meter'), $('compass')]) {
+    el.style.top = '';
+    const r = shown(el); if (!r) continue;
+    let top = r.top;
+    if (hr && hr.right + 6 > r.left && hr.bottom > r.top - 6) top = Math.max(top, hr.bottom + 8);
+    top = Math.max(top, below);
+    if (top !== r.top) el.style.top = `${top}px`;
+    below = top + r.height + 8;
+  }
+}
 $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
