@@ -256,6 +256,8 @@ class Bakery {
     };
     // Getaway sled: down Main Street, across the square. Start round the side of the bakery.
     heist.moveSled(-281, -3, Math.PI * 0.5);
+    // Until he has the pie, the compass points him to the bakery's door.
+    heist.guide = () => (this.pie !== 'carried' && !player.indoors ? { x: this.door.x, y: this.door.y, name: 'Bakery' } : null);
     const st = L.streetById.s16, p = st.pts.reduce((b, q) => (Math.abs(Math.hypot(q[0] - this.door.x, q[1] - this.door.y) - 22) < Math.abs(Math.hypot(b[0] - this.door.x, b[1] - this.door.y) - 22) ? q : b));
     player.spawn(p[0], p[1], (Math.atan2(this.door.y - p[1], this.door.x - p[0]) * 180) / Math.PI);
     this.safe0 = heist.safe;
@@ -266,7 +268,7 @@ class Bakery {
   stop() {
     const { player, heist } = this.ctx;
     if (player.indoors) this.leave(true);
-    player.cargoView = null; this.pieHead.visible = false; heist.cargo = null;
+    player.cargoView = null; this.pieHead.visible = false; heist.cargo = null; heist.guide = null;
     if (this.prevStumble) player.onStumble = this.prevStumble;
     this.prevStumble = null;
     heist.moveSled();

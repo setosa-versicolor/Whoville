@@ -491,16 +491,18 @@ function frameBody() {
   heist.update(dt);
   $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
   $('balance').classList.toggle('on', player.load > 0);
-  // Compass to the sled (while carrying, or with sacks lying about).
+  // Compass to the sled (while carrying, or with sacks lying about), or else to wherever a
+  // level's guide points (e.g. the bakery, until he has the pie).
   {
-    const show = player.load > 0 || heist.sacks.length > 0;
-    $('compass').classList.toggle('on', show);
-    if (show) {
-      const dx = heist.sled.x - player.pos.x, dy = heist.sled.y - player.pos.y, d = Math.hypot(dx, dy);
+    const toSled = player.load > 0 || heist.sacks.length > 0;
+    const to = toSled ? { x: heist.sled.x, y: heist.sled.y, name: 'Sled' } : playMode === 'game' ? heist.guide?.() : null;
+    $('compass').classList.toggle('on', !!to);
+    if (to) {
+      const dx = to.x - player.pos.x, dy = to.y - player.pos.y, d = Math.hypot(dx, dy);
       // Angle of the sled relative to where the camera looks (world angles; screen up = ahead).
       const rel = Math.atan2(dy, dx) - player.yaw;
       $('compassArrow').style.transform = `rotate(${-rel * 180 / Math.PI - 90}deg)`;
-      $('compassText').textContent = d < 6 ? 'Sled: right here!' : `Sled · ${Math.round(d)} m`;
+      $('compassText').textContent = d < 6 ? `${to.name}: right here!` : `${to.name} · ${Math.round(d)} m`;
     }
   }
   $('balanceFill').style.width = `${Math.min(100, player.balance * 100)}%`;
