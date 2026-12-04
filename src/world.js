@@ -1108,17 +1108,24 @@ function townProps(L, colliders, animated) {
     for (const [p, text, dir, into] of [[bot, `↑ ${st.hiName ?? 'Up'}`, -1, -1], [top, `↓ ${st.loName ?? 'Down'}`, 1, 1]]) {
       // Beside the stair's mouth, just off the street: never out in the roadway.
       const ix = (dx / dl) * into, iy = (dy / dl) * into;
+      // The board is held between two posts at its ends (not bisected by one in the middle), so
+      // both posts need to be off the roadway too.
+      const face = Math.atan2(-(dx), -(dy)), ux = Math.cos(face), uy = Math.sin(face), HALF = 1.38;
+      const offStreet = (qx, qy) => { const ns = L.nearestStreet(qx, qy, 12); return !(ns && ns.d < ns.s.halfW + 0.3) && !L.plazaAt(qx, qy, -0.5); };
       let x = 0, y = 0, ok = false;
       for (let push = 0.6; push < 4 && !ok; push += 0.4) {
         x = p[0] + ix * push + sx * (st.w / 2 + 0.6) * dir; y = p[1] + iy * push + sy * (st.w / 2 + 0.6) * dir;
-        const ns = L.nearestStreet(x, y, 12);
-        ok = !(ns && ns.d < ns.s.halfW + 0.4) && !L.plazaAt(x, y, -0.5);
+        ok = offStreet(x, y) && offStreet(x + ux * HALF, y + uy * HALF) && offStreet(x - ux * HALF, y - uy * HALF);
       }
       const z = L.terrainHeight(x, y);
       if (!ok || Math.abs(z - p[2]) > 1.2) continue;
-      const post = new THREE.CylinderGeometry(0.09, 0.11, 3.2, 6); post.translate(x, z + 1.6, -y); body.push(clean(tint(post, '#5b3d27')));
-      colliders.push({ x, y, r: 0.3, zMin: z - 1, zMax: z + 3 });
-      signs.push({ text, x, y, z: z + 2.5, face: Math.atan2(dy, dx) * 0 + Math.atan2(-(dx), -(dy)) });
+      for (const k of [-1, 1]) {
+        const px = x + ux * HALF * k, py = y + uy * HALF * k, pz = Math.min(z, L.terrainHeight(px, py)), top = z + 3.0;
+        const post = new THREE.CylinderGeometry(0.08, 0.1, top - pz + 0.3, 6); post.translate(px, (top + pz - 0.3) / 2, -py); body.push(clean(tint(post, '#5b3d27')));
+        const knob = new THREE.SphereGeometry(0.13, 8, 6); knob.translate(px, top + 0.08, -py); body.push(clean(tint(knob, '#5b3d27')));
+        colliders.push({ x: px, y: py, r: 0.25, zMin: pz - 1, zMax: top });
+      }
+      signs.push({ text, x, y, z: z + 2.5, face });
     }
   }
   // --- Squares and courts: benches round the edge, a snowman, and in courts a little lit fir.

@@ -175,7 +175,7 @@ export class Townsfolk {
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
-    a.post = null;
+    a.post = null; a.planted = false;
     a.active = false; a.node.visible = false; a.alarm = null;
     if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
     a.task = null;
@@ -193,6 +193,17 @@ export class Townsfolk {
       return s;
     }
     return null;
+  }
+  // A level's planted townsfolk (rules.plant: { street, at: [fractions along it] }): out strolling
+  // that street from the start, so there's always someone to run into. They stay out all night.
+  plant() {
+    const pl = this.rules.plant, st = pl && this.L.streetById[pl.street]; if (!st) return;
+    for (const f of pl.at) {
+      const a = this.agents.find((b) => !b.active && !b.officer); if (!a) return;
+      const i = Math.max(2, Math.min(st.pts.length - 3, Math.round(f * (st.pts.length - 1))));
+      const [x, y] = this.pavement(st, i); if (!this.free(x, y, x, y)) continue;
+      this.activate(a, x, y, 0); a.planted = true; this.stroll(a, st, i);
+    }
   }
   // A point on a street sample, out on the pavement on one side.
   pavement(s, i, side = Math.random() < 0.5 ? -1 : 1) {
@@ -311,16 +322,16 @@ export class Townsfolk {
     this.alarmCool -= dt; this.catchCool -= dt;
     // Top up the town around him (all at once the first time), stand down those far behind.
     this.spawnT -= dt;
-    if (this.first) { for (let k = 0; k < 40; k++) this.spawnGroup(); this.first = false; }
+    if (this.first) { this.plant(); for (let k = 0; k < 40; k++) this.spawnGroup(); this.first = false; }
     else if (this.spawnT <= 0) { this.spawnT = 0.4; this.spawnGroup(); }
     const active = this.agents.filter((a) => a.active);
     for (const a of active) {
       a.dist = Math.hypot(a.x - P.x, a.y - P.y);
-      if (a.dist > 85 && a.alarm?.kind !== 'pursue') this.deactivate(a);
+      if (a.dist > 85 && a.alarm?.kind !== 'pursue' && !a.planted) this.deactivate(a);
     }
     // Nightfall: the extra townsfolk go home (quietly, out of sight).
     let excess = this.agents.filter((a) => a.active && !a.officer).length - this.target();
-    for (const a of active) if (excess > 0 && a.active && !a.officer && !a.alarm && a.dist > 20 && !this.inView(a.x, a.y, a.z)) { this.deactivate(a); excess--; }
+    for (const a of active) if (excess > 0 && a.active && !a.officer && !a.planted && !a.alarm && a.dist > 20 && !this.inView(a.x, a.y, a.z)) { this.deactivate(a); excess--; }
     for (const g of this.groups) { g.members = g.members.filter((m) => m.active && m.task?.group === g); g.t += dt; }
     this.groups = this.groups.filter((g) => g.members.length);
     for (const g of this.groups) {
