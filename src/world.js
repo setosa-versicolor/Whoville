@@ -1018,7 +1018,7 @@ function townProps(L, colliders, animated) {
   const sz = L.summit.z;
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + 0.55, rr = 20;
-    put(bench(), rr * Math.cos(a), rr * Math.sin(a), sz, a + Math.PI);
+    put(bench(), rr * Math.cos(a), rr * Math.sin(a), sz, a);   // (a bench's front is its +x: out to the view)
     colliders.push({ x: rr * Math.cos(a), y: rr * Math.sin(a), r: 1.0, zMin: sz - 1, zMax: sz + 1.2 });
   }
   put(snowman(r), 24 * Math.cos(-1.2), 24 * Math.sin(-1.2), sz, 0.3);
