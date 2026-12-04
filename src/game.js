@@ -18,10 +18,10 @@ import { V } from './util3d.js';
 // for no constable on the beat; maxSeen: spotted this many times and the level's lost.
 export const LEVELS = [
   { id: 1, name: 'Warm-Up', street: 'oak', villagers: 0, cops: false, blurb: 'Everyone on Oak Street is fast asleep. Sneak down it and pilfer 3 houses.', goals: { pilfer: 3 }, time: 90 },
-  { id: 2, name: 'Special Delivery', street: 'oak', villagers: 0, cops: false, blurb: 'Pilfer every house on Oak Street, then get the sacks into your sled.', goals: { pilfer: 4, deliver: 4 }, time: 180 },
+  { id: 2, name: 'Special Delivery', street: 'oak', villagers: 0, cops: false, sled: 'street', blurb: 'Pilfer every house on Oak Street, then get the sacks into your sled.', goals: { pilfer: 4, deliver: 4 }, time: 180 },
   { id: 3, name: 'Nosy Neighbours', street: 's4', villagers: 7, plant: [0.3, 0.55, 0.8], cops: false, maxSeen: 3, sled: (L) => L.grotto?.sled, blurb: 'A few night owls are out on Wobble Way. No constable tonight, but if they spot your sacks 3 times the whole street wakes up. Keep out of sight! Your sled is waiting in Wobble Hollow, the cave halfway along. And remember: the townsfolk of Hooville do so hate being hit with snowballs.', goals: { pilfer: 5, deliver: 5 }, time: 360 },
-  { id: 4, name: 'Heavy Load', street: 'hem', villagers: 0, blurb: 'Pilfer Hem Lane and deliver 8 sacks, at least 5 in one wobbly trip. The streets are empty, but a constable walks the beat: don’t let him see your sacks!', goals: { pilfer: 8, deliver: 8, trip: 5 }, time: 360 },
-  { id: 5, name: 'Long Night', street: 's10', blurb: 'Townsfolk and the constable both. Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
+  { id: 4, name: 'Heavy Load', street: 'hem', villagers: 0, sled: 'street', blurb: 'Pilfer Hem Lane and deliver 8 sacks, at least 5 in one wobbly trip. The streets are empty, but a constable walks the beat: don’t let him see your sacks!', goals: { pilfer: 8, deliver: 8, trip: 5 }, time: 360 },
+  { id: 5, name: 'Long Night', street: 's10', sled: 'street', blurb: 'Townsfolk and the constable both. Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
   { id: 6, name: 'The Pie Heist', mission: 'bakery', blurb: 'Creep into the Tiered Bakery, swipe the Grand Holiday Pie from under the dozing baker’s nose, and get it to your getaway sled.', goals: { deliver: 1 }, time: 300 },
   { id: 7, name: 'Snowman Shuffle', mission: 'snowman', blurb: 'Constables with lanterns guard the presents under the giant tree. Hide inside the snowman and shuffle in, but only move while no lantern is on you!', goals: { deliver: 3 }, time: 360 },
   { id: 8, name: 'The Music Hall', mission: 'musichall', maxSeen: 3, seenText: 'Thrown out of the Music Hall one time too many, and now the whole audience is watching the door. Try again, and only move while the band plays loud?', blurb: 'The Holiday Concert is on, and everyone’s brought a present for the gift swap. Swipe all 6 and get them to your sled. Move while the band plays loud, freeze in the quiet bits, and keep out of the spotlight!', goals: { deliver: 6 }, time: 420 },
@@ -60,11 +60,45 @@ export class Game {
     this.safe0 = this.heist.safe;
     this.mission = lv.mission ? this.missions?.get(lv.mission) : null;
     // The getaway sled: the level's own spot near its street, or back home (missions park their own).
-    const sl = lv.sled?.(this.L); this.heist.moveSled(...(sl ?? []));
+    const sl = lv.sled === 'street' ? this.sledBeside(lv) : lv.sled?.(this.L); this.heist.moveSled(...(sl ?? []));
     if (this.mission) { this.mission.start(lv); return; }
     // Start at the end of the street, facing along it.
     const st = this.L.streetById[lv.street], p = st.pts[0], q = st.pts[Math.min(4, st.pts.length - 1)];
     this.player.spawn(p[0], p[1], (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI);
+  }
+  // A spot for the sled just off the level's street, in among its houses (by the middle one along
+  // the street, or as near it as there's room): level with the road, clear of buildings, doors,
+  // stairs, paths and props. [x, y, facing] along the street, or null (then it stays at home).
+  sledBeside(lv) {
+    const L = this.L, st = L.streetById[lv.street], P = st.pts;
+    const along = (x, y) => { let bi = 0, bd = Infinity; P.forEach((p, i) => { const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; bi = i; } }); return bi; };
+    const idx = this.targets.map((h) => along(h.x, h.y)).sort((a, b) => a - b), mid = idx.length ? idx[idx.length >> 1] : P.length >> 1;
+    const blds = this.heist.buildings, cols = this.heist.colliders;
+    const doors = blds.map((b) => { const f = (b.d ?? b.size) / 2; return [b.x + Math.cos(b.facing) * f, b.y + Math.sin(b.facing) * f]; });
+    const paths = (L.footpaths ?? []).flatMap((fp) => fp.pts);
+    const ok = (x, y, z, dx, dy) => {
+      for (const [u, v] of [[0, 0], [1.8, 1], [1.8, -1], [-1.8, 1], [-1.8, -1]]) {
+        const px = x + dx * u - dy * v, py = y + dy * u + dx * v;
+        if (Math.abs(L.groundSurface(px, py) - z) > 0.25 || Math.abs(L.topSurface(px, py) - z) > 0.25 || L.inRiver(px, py)) return false;
+      }
+      const ns = L.nearestStreet(x, y, 12);
+      if (ns && ns.d < ns.s.halfW + 1.6) return false;                       // on a road
+      if (L.nearStair(x, y, 3.5) || L.plazaAt(x, y, 2)) return false;
+      if (blds.some((b) => Math.hypot(b.x - x, b.y - y) < Math.max(b.w ?? b.size ?? 8, b.d ?? b.size ?? 8) / 2 + 2.6)) return false;
+      if (doors.some(([u, v]) => Math.hypot(u - x, v - y) < 4)) return false;
+      if (paths.some(([u, v]) => Math.hypot(u - x, v - y) < 2.4)) return false;
+      if (cols.some((c) => z < c.zMax && z + 2 > c.zMin && Math.hypot(c.x - x, c.y - y) < c.r + 2.4)) return false;
+      return true;
+    };
+    for (let k = 0; k < P.length; k++) for (const i of [mid + k, mid - k]) {
+      if (i < 1 || i >= P.length - 1 || (k && i === mid)) continue;
+      const [x0, y0] = P[i - 1], [x1, y1] = P[i + 1], tl = Math.hypot(x1 - x0, y1 - y0) || 1, dx = (x1 - x0) / tl, dy = (y1 - y0) / tl;
+      for (const side of [1, -1]) for (const o of [2.6, 3.4, 4.4]) {
+        const x = P[i][0] - dy * side * (st.halfW + o), y = P[i][1] + dx * side * (st.halfW + o);
+        if (ok(x, y, st.z[i], dx, dy)) return [x, y, -Math.atan2(dy, dx)];
+      }
+    }
+    return null;
   }
   stop() { this.mission?.stop(); this.mission = null; if (this.level?.sled) this.heist.moveSled(); this.level = null; if (this.folk) this.folk.rules = { villagers: null, cops: true }; }
   // A townsperson saw the sacks: counts against maxSeen. Returns the count so far.
