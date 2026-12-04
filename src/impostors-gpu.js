@@ -1,12 +1,12 @@
 // Impostors for the WebGPU renderer (see impostors.js for the idea). Same atlas layout and the
 // same card behaviour, built from portable pieces:
-//   - two atlases: colour (with coverage in alpha) and a mask (0.5 = building, 1 = lit window),
+//   - two atlases: colour (with coverage in alpha) and a mask (0.25 = snow, 0.5 = building, 1 = lit window),
 //     photographed with ordinary renders (the WebGL path packs the mask into alpha with a
 //     colour-mask trick that WebGPU doesn't have);
 //   - the card is a node material: it turns to face the camera, picks the snapshot nearest the
 //     viewing angle, and keeps the windows glowing at night.
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, positionLocal, uv, vec2, vec3, float, uniform, texture, varying, atan, floor, mod, normalize, clamp, smoothstep, min, mix, abs, screenCoordinate } from 'three/tsl';
+import { attribute, cameraPosition, positionLocal, uv, vec2, vec3, float, uniform, texture, varying, atan, floor, mod, normalize, clamp, smoothstep, min, max, mix, abs, screenCoordinate } from 'three/tsl';
 
 // The 4x4 ordered dither the WebGL path uses (bayer4 in impostors.js), built from two 2x2 steps.
 const m2 = (v) => abs(v.x.sub(v.y)).mul(2).add(v.y);
@@ -41,6 +41,7 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const grey = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(0.5, 0.5, 0.5) });
   const white = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(1, 1, 1) });
+  const quarter = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(0.25, 0.25, 0.25) });   // (snow, in the mask)
   const prev = { rt: renderer.getRenderTarget(), auto: renderer.autoClear, color: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), tone: renderer.toneMapping };
   renderer.autoClear = false;
   renderer.toneMapping = THREE.NoToneMapping;
@@ -68,7 +69,7 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
       cam.lookAt(cx, midY, cz); cam.updateMatrixWorld();
       const t = pi * VIEWS + v, col = t % cols, row = Math.floor(t / cols);
       for (const [t2, rt, mask] of [[tC, rtC, false], [tM, rtM, true]]) {
-        if (mask) { body.material = grey; snow.material = grey; glow.material = white; }
+        if (mask) { body.material = grey; snow.material = quarter; glow.material = white; }
         renderer.setRenderTarget(t2);
         renderer.clear();
         renderer.render(studio, cam);
@@ -90,7 +91,7 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
   renderer.setClearColor(prev.color, prev.alpha);
   renderer.autoClear = prev.auto;
   renderer.toneMapping = prev.tone;
-  return { rt: rtC, texture: rtC.texture, mask: rtM.texture, info, views: VIEWS, cols, rows, TW, TH, size };
+  return { rt: rtC, maskRT: rtM, texture: rtC.texture, mask: rtM.texture, info, views: VIEWS, cols, rows, TW, TH, size };
 }
 
 // One draw call for every distant building (same attributes as impostorMesh in impostors.js).
@@ -125,14 +126,15 @@ export function impostorMeshGPU(atlas, capacity) {
   const c = texture(atlas.texture, vUv).bias(0.6);       // a little blurred, like distance
   const m = texture(atlas.mask, vUv).r;
   const lit = smoothstep(0.68, 0.9, m);
-  // The snapshots are lit by bright studio lights, and a float atlas (real WebGPU) keeps the snow's
-  // highlights well above white: by night, bring them back into range before the moonlight's
-  // tint, or the roofs stay glaring white against the real ones' blue.
+  // Snow is marked in the mask (0.25, against 0.5 for the building): it isn't tinted, and it has its
+  // own light, so at night it takes the moonlit blue the real roofs have rather than the walls'
+  // grey (which left it near white). Its colour is clamped to range first: the snapshots are lit
+  // brightly, and a float atlas keeps snow above white.
+  const snowy = smoothstep(0.3, 0.42, m).oneMinus().mul(smoothstep(0.02, 0.12, m));
   const cc = mix(c.rgb, min(c.rgb, vec3(1)), U.uNight);
   const whiteness = smoothstep(0.75, 0.95, min(cc.r, min(cc.g, cc.b)));
-  const base = cc.mul(mix(vTint, vec3(1), whiteness));
-  // (Snow has its own light: at night it takes the moonlit blue the real roofs have, not the walls' grey.)
-  const light = mix(vec3(U.uLight).add(U.uLift), vec3(U.uSnow), whiteness);
+  const base = cc.mul(mix(vTint, vec3(1), max(whiteness, snowy)));
+  const light = mix(vec3(U.uLight).add(U.uLift), vec3(U.uSnow), snowy);
   let colr = mix(base.mul(light), c.rgb.mul(U.uGlow), lit);
   colr = mix(colr, U.uHazeColor, U.uHaze);
 
