@@ -17,7 +17,7 @@ import { buildMarquee } from './marquee.js';
 //            constables. Hide inside the square's snowman and shuffle in, moving only while no
 //            lantern is on you.
 
-import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, fanTex, billboard } from './missionkit.js';
+import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, fanTex, markTex, billboard } from './missionkit.js';
 
 // Make a camera's near plane the given world plane (Lengyel's oblique clipping): nothing on the
 // camera's side of it is drawn. Works for either depth range (WebGL's -1..1, WebGPU's 0..1).
@@ -591,6 +591,10 @@ class Snowman {
     this.fan = fanTex();
     this.qTex = glyphTex('?', '#ffd166'); this.xTex = glyphTex('!', '#ff5a4a');
     this.guards = [];
+    // Markers: over the snowman to hide in, and over each present still to swipe.
+    this.smMark = billboard(markTex('#5ec8ff'), 1.5); scene.add(this.smMark);
+    { const bb = new THREE.Box3().setFromObject(this.sm.mesh); this.smTop = bb.max.y - this.sm.mesh.position.y; }
+    for (const g of this.gifts) { g.mark = billboard(markTex('#ffd166'), 1.2); scene.add(g.mark); }
   }
 
   beamFor(a) {
@@ -636,8 +640,16 @@ class Snowman {
     // The getaway sled waits on Bramble Bend; Chuck starts beside it.
     heist.moveSled(-323, -58, 0.4);
     player.spawn(-326, -52, (Math.atan2(this.home.y + 52, this.home.x + 326) * 180) / Math.PI);
-    this.inside = false; this.tip = {}; this.t = 0;
+    this.inside = false; this.tip = {}; this.t = 0; this.grace = 0; this.wasDown = false;
     this.placeSnowman(this.home.x, this.home.y, this.home.face);
+    // The compass: to the snowman, then (inside it) to the nearest present still under the tree.
+    heist.guide = () => {
+      const left = this.gifts.filter((g) => !g.taken);
+      if (!left.length) return null;
+      if (!this.inside) return { x: this.sm.x, y: this.sm.y, name: 'Snowman' };
+      const P = player.pos, g = left.reduce((b, q) => (Math.hypot(q.x - P.x, q.y - P.y) < Math.hypot(b.x - P.x, b.y - P.y) ? q : b));
+      return { x: g.x, y: g.y, name: 'Present' };
+    };
     void L;
   }
   stop() {
@@ -645,7 +657,8 @@ class Snowman {
     if (this.inside) this.hopOut(true);
     this.placeSnowman(this.home.x, this.home.y, this.home.face);
     this.sm.mesh.scale.set(1, 1, 1);
-    for (const g of this.gifts) g.mesh.visible = false;
+    for (const g of this.gifts) g.mesh.visible = g.mark.visible = false;
+    this.smMark.visible = false; heist.guide = null;
     for (const a of this.guards) { if (a.lantern) { a.lantern.fan.visible = a.lantern.lamp.visible = a.lantern.tag.visible = false; } a.post = null; if (a.active) folk.deactivate(a); }
     this.guards = [];
     heist.cargo = null; heist.moveSled();
@@ -742,6 +755,27 @@ class Snowman {
         this.sm.mesh.position.copy(V(P.x, P.y, z + b)); this.sm.mesh.rotation.set(0, player.heading, moving ? Math.sin(this.hop * 2) * 0.07 : 0);
       }
     }
+    // Markers bob over the snowman (while he's not in it) and the presents still to swipe.
+    {
+      const bob = Math.sin(this.t * 3) * 0.15, left = this.gifts.some((g) => !g.taken);
+      this.smMark.visible = !this.inside && left;
+      if (this.smMark.visible) { this.smMark.position.copy(V(this.sm.x, this.sm.y, this.ctx.L.topSurface(this.sm.x, this.sm.y) + this.smTop * this.sm.mesh.scale.y + 1.1 + bob)); this.smMark.lookAt(camera.position); }
+      for (const g of this.gifts) {
+        g.mark.visible = !g.taken;
+        if (g.mark.visible) { g.mark.position.copy(V(g.x, g.y, g.mesh.position.y + 2.1 - bob)); g.mark.lookAt(camera.position); }
+      }
+    }
+    // Knocked flat by a guard: they go back to their posts, and give him a few seconds once he's
+    // up again before anyone can raise the alarm (else the other guard, whose lantern is on him
+    // as he gets up, starts it all over again, and again).
+    const down = !!player.tumble;
+    if (down && !this.wasDown && this.guards.some((a) => a.alarm && a.alarm.kind !== 'scold')) {
+      for (const a of this.guards) if (a.alarm && a.alarm.kind !== 'scold') { a.alarm = { kind: 'scold', t: 0 }; a.person.replay('halt'); }
+      this.ctx.toast('Knocked flat! The guards go back to their posts. Catch your breath, then keep out of the light!');
+      this.grace = 5;
+    }
+    this.wasDown = down;
+    if (down) this.grace = Math.max(this.grace, 5); else if (this.grace > 0) this.grace -= dt;
     const k = 1 + 0.09 * (this.inside ? player.load : 0);
     this.sm.mesh.scale.set(k, 1 + (k - 1) * 0.3, k);
     // The guards.
@@ -754,7 +788,7 @@ class Snowman {
       if (check) a.seeing = this.inBeam(a);
       const alarmed = a.alarm && a.alarm.kind !== 'scold';
       if (!alarmed && !(a.stun > 0)) {
-        if (!this.inside && a.seeing && !player.tumble) {
+        if (!this.inside && a.seeing && !player.tumble && this.grace <= 0) {
           // There he is, bold as brass, under the tree!
           folk.alert(a, 'guard'); a.sus = 0; a.inspect = false;
           if (!this.tip.seen || this.t - this.tip.seen > 8) { this.tip.seen = this.t; this.ctx.toast('A guard spotted you! Run, or hide in the snowman!'); }

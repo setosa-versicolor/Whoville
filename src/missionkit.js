@@ -106,6 +106,12 @@ export const fanTex = () => canvasTexture(256, 256, (c, w, h) => {
 });
 
 // A floating billboard glyph (a ? or a !, Zzz, creak), turned to face the camera each frame.
+// A bobbing marker over something to go to: a fat downward arrow, outlined so it reads on snow.
+export const markTex = (col = '#ffd166') => canvasTexture(128, 128, (c, w, h) => {
+  c.beginPath(); c.moveTo(w * 0.32, h * 0.1); c.lineTo(w * 0.68, h * 0.1); c.lineTo(w * 0.68, h * 0.45); c.lineTo(w * 0.88, h * 0.45);
+  c.lineTo(w * 0.5, h * 0.9); c.lineTo(w * 0.12, h * 0.45); c.lineTo(w * 0.32, h * 0.45); c.closePath();
+  c.lineJoin = 'round'; c.lineWidth = 12; c.strokeStyle = '#1b1b2a'; c.stroke(); c.fillStyle = col; c.fill();
+});
 export function billboard(tex, size) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
   m.renderOrder = 6; m.visible = false; return m;
