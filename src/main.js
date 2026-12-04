@@ -22,6 +22,7 @@ import { Snowballs } from './snowballs.js';
 import { Missions } from './missions.js';
 import { warmUp, freeUploaded } from './gpumem.js';
 import { makeStory } from './story.js';
+import { makeFlyCam } from './flycam.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -298,6 +299,7 @@ const actions = {
 };
 addEventListener('keydown', (e) => {
   if (paused) return;
+  if (fly?.on && e.code !== 'KeyN' && e.code !== 'KeyM') return;   // (flying: Chuck's keys rest)
   if (e.code === 'KeyN') actions.night();
   if (e.code === 'KeyM') toggleMap();
   if (e.code === 'Slash') openIntro();
@@ -444,7 +446,7 @@ function frameBody() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
-  if (!paused || story.active) player.update(dt);   // (in the opening he stands and breathes)
+  if ((!paused || story.active) && !fly.on) player.update(dt);   // (in the opening he stands and breathes)
   // The jump button says what it would do: in the air it's a dive into a belly slide; sliding, getting up.
   { const a = player.jumpAction; if (a !== jumpLabel) { jumpLabel = a; $('btnJump').textContent = a === 'slide' ? 'Slide' : a === 'up' ? 'Get up' : 'Jump'; $('btnJump').classList.toggle('alt', a !== 'jump'); } }
   // The lair: the lantern lights up as he nears it, no snow falls indoors, and the first visit gets a cheer.
@@ -459,7 +461,8 @@ function frameBody() {
   else player.updateCamera?.(dt);
   // Floating tags: gold over houses to pilfer (the level's, or the nearest in free roam),
   // coral over dropped sacks (seen through walls, bigger far away).
-  if (houseTags) {
+  if (houseTags && fly.on) { houseTags.set([], t); sackTags.set([], t, camera); }
+  else if (houseTags) {
     const P = player.pos, cand = [];
     for (const h of game?.level ? game.targets : L.houses) {
       if (h.stolen || !h.door) continue;
@@ -476,6 +479,7 @@ function frameBody() {
     if (r) showResult(r);
   }
   if (freeCam) { camera.position.copy(freeCam[0]); camera.lookAt(freeCam[1]); }
+  fly.update(dt, !paused);
   story.update(dt);
   { const nf = flakes.near.pts.userData.portedTo ?? flakes.near.pts; nf.visible = !story.closeUp; }   // (the WebGPU copy, if it was ported)
   if (window.__folk) { __folk.setNight(mode === 'night'); __folk.update(dt, camera, !paused); __balls.update(dt); }
@@ -713,6 +717,8 @@ tap($('tbNight'), () => actions.night());
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
 // The opening: the poem, flying over the town to Chuck (story.js). First visit, or Menu → The story.
 const story = makeStory({ L, camera, player });
+// The hidden fly-over camera for lining up screenshots (?fly; flycam.js).
+const fly = makeFlyCam({ camera, player, L, getMode: () => mode });
 tap($('pickStory'), () => { show(null); paused = true; story.start(openMenu); });
 // WebGPU: send the town to the GPU a slice at a time behind the loading screen, letting go of
 // the JavaScript copies as we go (gpumem.js), instead of all at once on the first frame.
@@ -743,10 +749,11 @@ $('crashBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.sto
 if (window.__crashes?.fresh) setTimeout(() => toast('Hooville closed unexpectedly last time. A crash report was saved (Menu → Crash reports).'), 1500);   // (the first frames still take a moment to draw)
 $('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
-if (params.get('play') === 'free') startFree();
+if (fly.enabled) { startFree(); player.updateCamera(0.016); fly.enter(fly.start); }   // (?fly=x,y,z,heading,pitch,fov, or just ?fly: from where Chuck's camera is)
+else if (params.get('play') === 'free') startFree();
 else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-window.__hooville = { L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story };
+window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story };
 requestAnimationFrame(frame);
