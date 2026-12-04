@@ -105,6 +105,7 @@ function houseParts(seed, size, extra = {}) {
 // cross-dissolves between snapshot and full detail instead of popping.
 function dithered(base) {
   const m = base.clone();
+  m.userData.dither = true;   // (the WebGPU path adds the same dither: gpu.js)
   const prev = base.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     if (prev && prev !== THREE.Material.prototype.onBeforeCompile) prev(sh, r);
@@ -261,7 +262,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   }
   // Detail distance depends on where you're looking: far in front of the camera, short
   // behind and to the sides (those buildings are off-screen or at the edge anyway).
-  const AHEAD = !atlas ? 1e9 : lite ? 110 : 170, AROUND = !atlas ? 1e9 : lite ? 28 : 38, HYST = 10, FADE_S = gpuImp ? 1e-4 : 0.45;
+  const AHEAD = !atlas ? 1e9 : lite ? 110 : 170, AROUND = !atlas ? 1e9 : lite ? 28 : 38, HYST = 10, FADE_S = 0.9;
   const A = cards?.geometry.attributes;
   const fwd = new THREE.Vector3(), to = new THREE.Vector3(), lastCam = new THREE.Vector3(1e9, 0, 0);
   for (const it of all) it.fade = 0;

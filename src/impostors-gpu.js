@@ -6,7 +6,20 @@
 //   - the card is a node material: it turns to face the camera, picks the snapshot nearest the
 //     viewing angle, and keeps the windows glowing at night.
 import * as THREE from 'three/webgpu';
-import { attribute, cameraPosition, positionLocal, uv, vec2, vec3, float, uniform, texture, varying, atan, floor, mod, normalize, clamp, smoothstep, min, mix } from 'three/tsl';
+import { attribute, cameraPosition, positionLocal, uv, vec2, vec3, float, uniform, texture, varying, atan, floor, mod, normalize, clamp, smoothstep, min, mix, abs, screenCoordinate } from 'three/tsl';
+
+// The 4x4 ordered dither the WebGL path uses (bayer4 in impostors.js), built from two 2x2 steps.
+const m2 = (v) => abs(v.x.sub(v.y)).mul(2).add(v.y);
+export function bayer4() {
+  const p = floor(screenCoordinate.xy);
+  return m2(mod(p, 2)).mul(4).add(m2(floor(mod(p, 4).div(2)))).add(0.5).div(16);
+}
+// A cross-fade between a building and its card, pixel by pixel: the building keeps the pixels
+// where its fade is above the dither, the card keeps the rest. (For material.maskNode: true = keep.)
+export function fadeMask(card) {
+  const f = varying(attribute('aFade', 'float')), b = bayer4();
+  return card ? f.lessThanEqual(0.001).or(f.lessThanEqual(b)) : f.greaterThanEqual(0.999).or(f.greaterThan(b));
+}
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export async function buildAtlasGPU(renderer, protos, materials, { lite = false } = {}) {
@@ -122,6 +135,7 @@ export function impostorMeshGPU(atlas, capacity) {
   mat.colorNode = colr;
   mat.opacityNode = c.a;
   mat.alphaTest = 0.28;
+  mat.maskNode = fadeMask(true);   // (dissolves as the 3D building dissolves in)
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
   mesh.userData.U = U;

@@ -128,7 +128,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
   }
   let flakesU = null;   // the nearest-lamp list the game keeps for the flakes (fur backlight)
   scene.traverse((o) => { const u = o.material?.uniforms; if (!flakesU && o.isPoints && u?.uLamps && u?.uFall) flakesU = u; });
-  const cache = new Map();
+  const cache = new Map(), { fadeMask } = await import('./impostors-gpu.js');
   const conv = (mat, inst) => {
     if (!mat || mat.isNodeMaterial) return mat;
     const key = inst ? mat.uuid + 'i' : mat;
@@ -143,6 +143,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     else if (mat.userData?.fur) out = M.furNodeMaterial(mat, { lamps: flakesU });
     else if (mat.userData?.skinSnow) out = M.skinSnowNodeMaterial(mat);
     if (out !== mat && mat.userData?.building) out.userData.building = mat.userData.building;
+    if (out !== mat && mat.userData?.dither) out.maskNode = fadeMask(false);   // (near buildings dissolve in over their cards)
     cache.set(key, out);
     return out;
   };
