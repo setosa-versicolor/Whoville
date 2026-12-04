@@ -221,9 +221,8 @@ export function buildWorld(L, { lite = false } = {}) {
   // ---------- drifts and banks ----------
   world.add(driftsAndBanks(L));
 
-  // Trail: bridge -> Overlook -> Crumpit.
-  const trail = L.cave.trail.map((q) => [q[0], q[1]]).reverse();
-  world.add(new THREE.Mesh(ribbon(trail, 5, (x, y) => L.landHeight(x, y), 0.15), new THREE.MeshStandardMaterial({ color: '#e3dccf' })));
+  // (The trail from the bridge up to the Overlook and Crumpit has no ribbon of its own: it lies under the
+  // snow like everything else out there, and shows as the clear lane through the trees.)
 
   // ---------- bridge ----------
   world.add(bridgeMesh(L));
