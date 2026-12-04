@@ -648,7 +648,7 @@ export function buildLayout(town) {
   // it's steep AND carved; steep natural ground stays a snowy slope.
   const cut = new Float32Array(N);
   for (let k = 0; k < N; k++) cut[k] = Math.abs(H[k] - base[k]);
-  L.grid = { ...G, H, slope, type, cut };
+  L.grid = { ...G, H, slope, type, cut, base };
   L.cutAt = (x, y) => sample(cut, x, y) ?? 0;
   // Heights use the same two triangles per cell as the rendered hill mesh (split along the
   // diagonal from (i+1, j) to (i, j+1)), so what you stand on is exactly what you see; on a
@@ -850,7 +850,7 @@ function placeLots(L) {
     for (const u of [-0.5, 0, 0.5]) for (const v of [-0.5, 0, 0.5]) pts.push([lot.x + u * lot.d * c - v * lot.w * s, lot.y + u * lot.d * s + v * lot.w * c]);
     return pts;
   };
-  const valid = (lot, own, free = false) => {
+  const valid = (lot, own, free = false, keep = !free) => {
     // The floor sits at the highest ground under the lot; the foundation (up to ~11 m of stone
     // courses) takes up any fall. A back-row lot (free) floors wherever its ground is.
     const hs = checkPoints(lot).map(([x, y]) => L.terrainHeight(x, y));
@@ -860,7 +860,10 @@ function placeLots(L) {
     // The front door must meet the ground: if the ground drops away too far in front of it,
     // turn the house round to face uphill; a smaller drop gets a stoop of steps.
     const frontDrop = (f) => lot.z - L.terrainHeight(lot.x + Math.cos(f) * (lot.d / 2 + 0.8), lot.y + Math.sin(f) * (lot.d / 2 + 0.8));
-    if (!lot.marquee && frontDrop(lot.facing) > 2.8 && frontDrop(lot.facing + Math.PI) < frontDrop(lot.facing)) lot.facing += Math.PI;
+    // A house in a street's row always faces its street (a long flight of steps down to it,
+    // if the ground falls away; too far, and it isn't built). Only a back-row house can turn.
+    if (!lot.marquee && !keep && frontDrop(lot.facing) > 2.8 && frontDrop(lot.facing + Math.PI) < frontDrop(lot.facing)) lot.facing += Math.PI;
+    if (!lot.marquee && !free && frontDrop(lot.facing) > 5.4) return false;
     lot.stoop = Math.max(0, frontDrop(lot.facing));
     if (overlaps(lot)) return false;
     for (const [x, y] of checkPoints(lot)) {
@@ -972,8 +975,8 @@ function placeLots(L) {
         const w = 5.5 + r() * 4, depth = onHill ? 5.2 + r() * 1.4 : 5.2 + r() * 2.2, gap = 0.5 + r() * 0.9 + far * (3 + r() * 9);
         const set = s.halfW + 1.3 + far * r() * 4 + depth / 2;
         const lot = { x: x + nx * set, y: y + ny * set, z: s.z[i], facing: Math.atan2(-ny, -nx), w, d: depth };
-        lot.id = `${s.id}-${side > 0 ? 'a' : 'b'}${i}`;
-        const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true) || p.z - s.z[i] > 9 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
+        lot.id = `${s.id}-${side > 0 ? 'a' : 'b'}${i}`; lot.front = true;   // (a street's own row: faces it, always)
+        const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true, true) || p.z - s.z[i] > 9 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
         if (inMouth(lot)) { d += 1.5; continue; }   // (Wobble Hollow opens onto the street here)
         if (valid(lot, s) || (s.upSide?.[i] === side && perched())) {
           place(lot, s, 'lot'); d += w + gap;
@@ -1037,7 +1040,7 @@ function placeLots(L) {
       return true;
     };
     for (const lot of all) {
-      if (lot.unique || lot.marquee || lot.market || lot.grotto || /-ring/.test(lot.id) || openTo(lot, lot.facing)) continue;
+      if (lot.unique || lot.marquee || lot.market || lot.grotto || lot.front || /-ring/.test(lot.id) || openTo(lot, lot.facing)) continue;
       if (openTo(lot, lot.facing + Math.PI)) { lot.facing += Math.PI; lot.stoop = Math.max(0, lot.z - L.terrainHeight(lot.x + Math.cos(lot.facing) * (lot.d / 2 + 0.8), lot.y + Math.sin(lot.facing) * (lot.d / 2 + 0.8))); lot.turned = true; }
       else lot.gone = true;
     }
@@ -1045,6 +1048,8 @@ function placeLots(L) {
     L.lotStats = { dropped: all.length - kept.length, turned: kept.filter((l) => l.turned).length };
     all.length = 0; all.push(...kept);
   }
+  // Footpaths: every house without a street at its door gets a path to the nearest one.
+  buildFootpaths(L, all);
   // 223 homes, spread evenly through the town (in street order); the rest are shops.
   // Marquee lots keep their own kind; the rest of the 223 are picked evenly from the others.
   for (const l of all) if (l.market) { l.forced = 'shop'; }
@@ -1056,6 +1061,151 @@ function placeLots(L) {
   L.houses = all.filter((l) => l.kind === 'home' && !l.landmark).map((l) => Object.assign(l, { stolen: false }));
   L.fillers = all.filter((l) => !(l.kind === 'home' && !l.landmark));
   L.lots = all;
+}
+
+// ---------- footpaths ----------
+// A house set back from the streets (a back row up or down the slope, or one standing on its own
+// on the hillside) gets a footpath: a narrow swept walk from its door to the nearest street, square,
+// stair or another path, so the paths join up into little networks. Each is found on the terrain
+// grid (shortest, shunning steep ground and keeping clear of houses), then carved into the hillside
+// at a walkable grade (a notch through a bank, with stone faces either side where it cuts deep).
+// Where it's steep, world.js lays stone steps on it.
+function buildFootpaths(L, lots) {
+  const G = L.grid, NX = G.nx, NY = G.ny, H = G.H, N = NX * NY;
+  const ix = (x) => Math.round(x - G.x0), iy = (y) => Math.round(y - G.y0), cx = (i) => G.x0 + i, cy = (j) => G.y0 + j;
+  const blocked = new Uint8Array(N), near = new Uint8Array(N), goal = new Uint8Array(N), path = new Uint8Array(N);
+  const stairCell = (k) => G.type[k] === 3;
+  // Houses (with room for their front steps) are in the way; so are the river and the ice.
+  for (const l of lots) {
+    const c = Math.cos(l.facing), s = Math.sin(l.facing), r = Math.hypot(l.w, l.d) / 2 + 3.5;
+    for (let y = Math.floor(l.y - r); y <= l.y + r; y++) for (let x = Math.floor(l.x - r); x <= l.x + r; x++) {
+      const i = ix(x), j = iy(y); if (i < 0 || j < 0 || i >= NX || j >= NY) continue;
+      const u = (x - l.x) * c + (y - l.y) * s, v = -(x - l.x) * s + (y - l.y) * c, k = j * NX + i;
+      if (Math.abs(u) < l.d / 2 + 0.75 && Math.abs(v) < l.w / 2 + 0.75) blocked[k] = 1;   // (room to pass a wall)
+      else if (l.stoop > 0.4 && u > 0 && u < l.d / 2 + 1.5 && Math.abs(v) < 1.4 + Math.ceil(l.stoop / 0.24) * 0.34) blocked[k] = 1;   // (its front steps, which run along the front)
+      if (Math.abs(u) < l.d / 2 + 0.1 && Math.abs(v) < l.w / 2 + 0.1) near[k] = 1;        // (never re-grade under a house)
+    }
+  }
+  // Where a path can end: on a street, in a square, on a stair (or on another path).
+  for (const st of L.streets) for (let i = 1; i < st.pts.length; i++) {
+    const [ax, ay] = st.pts[i - 1], [bx, by] = st.pts[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6, hw = st.halfW - 0.3;
+    for (let y = Math.floor(Math.min(ay, by) - hw); y <= Math.max(ay, by) + hw; y++) for (let x = Math.floor(Math.min(ax, bx) - hw); x <= Math.max(ax, bx) + hw; x++) {
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      if (Math.hypot(x - ax - dx * t, y - ay - dy * t) < hw) { const i2 = ix(x), j2 = iy(y); if (i2 >= 0 && j2 >= 0 && i2 < NX && j2 < NY) goal[j2 * NX + i2] = 1; }
+    }
+  }
+  for (const pz of L.plazas) for (let y = Math.floor(pz.y - pz.r); y <= pz.y + pz.r; y++) for (let x = Math.floor(pz.x - pz.r); x <= pz.x + pz.r; x++) if (Math.hypot(x - pz.x, y - pz.y) < pz.r - 0.5) { const i2 = ix(x), j2 = iy(y); if (i2 >= 0 && j2 >= 0 && i2 < NX && j2 < NY) goal[j2 * NX + i2] = 1; }
+  for (let k = 0; k < N; k++) if (stairCell(k)) goal[k] = 1;
+  const isGoal = (k) => goal[k] === 1 || path[k] === 1;
+  // Does this house already open onto a street (or square) at about its doorstep's level?
+  const served = (l, fx, fy) => {
+    const c = Math.cos(l.facing), s = Math.sin(l.facing), g0 = L.terrainHeight(fx, fy);
+    for (let t = 0; t <= 6; t += 0.5) {
+      const x = fx + c * t, y = fy + s * t, k = iy(y) * NX + ix(x), ns = L.nearestStreet(x, y, 10);
+      const hit = (ns && ns.d < ns.s.halfW + 0.3) || L.plazaAt(x, y, 0) || path[k] || stairCell(k);
+      if (hit) return Math.abs(L.terrainHeight(x, y) - g0) < 1.6;
+    }
+    return false;
+  };
+  const todo = []; let failed = 0;
+  for (const l of lots) {
+    if (l.gone || l.unique || l.marquee || l.market || l.grotto || /-ring/.test(l.id)) continue;
+    const c = Math.cos(l.facing), s = Math.sin(l.facing), dd = l.d / 2 + 2.2, fx = l.x + c * dd, fy = l.y + s * dd;
+    if (served(l, l.x + c * (l.d / 2 + 0.8), l.y + s * (l.d / 2 + 0.8))) continue;
+    // Off the street, its door must look out over open ground, not into a bank.
+    const gx = l.x + c * (l.d / 2 + 1), gy = l.y + s * (l.d / 2 + 1), g0 = L.terrainHeight(gx, gy);
+    let rise = 0; for (let t = 0.5; t <= 4; t += 0.5) rise = Math.max(rise, L.terrainHeight(gx + c * t, gy + s * t) - g0);
+    if (rise > 2.3) { l.gone = true; failed++; continue; }
+    todo.push({ l, fx, fy, d: L.nearestStreet(fx, fy, 80)?.d ?? 80 });
+  }
+  todo.sort((a, b) => a.d - b.d);   // nearest first, so the others can join their paths
+  // Dijkstra over the grid (8 neighbours), within a box round the door.
+  const dist = new Float32Array(N), from = new Int32Array(N), seen = new Uint32Array(N); let stamp = 0;
+  // (A binary heap of cells by distance, in typed arrays.)
+  let hk = new Int32Array(1 << 16), hd = new Float32Array(1 << 16), hn = 0;
+  const push = (k, d) => {
+    if (hn === hk.length) { const k2 = new Int32Array(hn * 2), d2 = new Float32Array(hn * 2); k2.set(hk); d2.set(hd); hk = k2; hd = d2; }
+    let i = hn++; while (i > 0) { const p = (i - 1) >> 1; if (hd[p] <= d) break; hk[i] = hk[p]; hd[i] = hd[p]; i = p; } hk[i] = k; hd[i] = d;
+  };
+  let popD = 0;
+  const pop = () => {
+    const top = hk[0]; popD = hd[0]; const k = hk[--hn], d = hd[hn]; let i = 0;
+    for (;;) { const a = 2 * i + 1, b = a + 1; let m = -1, md = d; if (a < hn && hd[a] < md) { m = a; md = hd[a]; } if (b < hn && hd[b] < md) { m = b; md = hd[b]; } if (m < 0) break; hk[i] = hk[m]; hd[i] = hd[m]; i = m; }
+    hk[i] = k; hd[i] = d; return top;
+  };
+  const STEPS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
+  L.footpaths = [];
+  for (const { l, fx, fy } of todo) {
+    let k0 = iy(fy) * NX + ix(fx);
+    // (A neighbour's doorstep strip may cover this door's own: allow the first few metres anyway.)
+    stamp++; hn = 0; dist[k0] = 0; from[k0] = -1; seen[k0] = stamp; push(k0, 0);
+    const i0 = k0 % NX, j0 = (k0 / NX) | 0, R = 70;
+    let end = -1, n = 0;
+    while (hn && n++ < 60000) {
+      const k = pop(), d = popD; if (d > dist[k]) continue;
+      if (k !== k0 && isGoal(k)) { end = k; break; }
+      const i = k % NX, j = (k / NX) | 0;
+      for (const [di, dj, len] of STEPS) {
+        const ii = i + di, jj = j + dj; if (Math.abs(ii - i0) > R || Math.abs(jj - j0) > R || ii < 1 || jj < 1 || ii >= NX - 1 || jj >= NY - 1) continue;
+        const kk = jj * NX + ii; if (blocked[kk] && !isGoal(kk) && (near[kk] || (ii - i0) ** 2 + (jj - j0) ** 2 > 9)) continue;
+        const dh = Math.abs(H[kk] - H[k]), g = dh / len;
+        const nd = d + len * (1 + 1.5 * g + (g > 0.85 ? 12 * (g - 0.85) : 0));
+        if (seen[kk] === stamp && nd >= dist[kk]) continue;
+        seen[kk] = stamp; dist[kk] = nd; from[kk] = k; push(kk, nd);
+      }
+    }
+    if (end < 0) { failed++; l.gone = true; continue; }   // (no way to it at all: not built)
+    // The cells back to the door, as a smoothed line.
+    const cells = []; for (let k = end; k >= 0; k = from[k]) cells.push(k); cells.reverse();
+    let pts = cells.map((k) => [cx(k % NX), cy((k / NX) | 0)]);
+    for (let pass = 0; pass < 2; pass++) pts = pts.map((p, i) => i === 0 || i === pts.length - 1 ? p : [(pts[i - 1][0] + 2 * p[0] + pts[i + 1][0]) / 4, (pts[i - 1][1] + 2 * p[1] + pts[i + 1][1]) / 4]);
+    // The walk's level along it: the ground's, eased to a walkable grade, ends fixed.
+    const sd = [0]; for (let i = 1; i < pts.length; i++) sd.push(sd[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    const z = pts.map(([x, y]) => L.terrainHeight(x, y)), zA = z[0], zB = H[end], S = sd.at(-1) || 1;
+    const m = Math.max(0.8, Math.abs(zB - zA) / S * 1.05);
+    z[0] = zA; z[z.length - 1] = zB;
+    for (let it = 0; it < 3; it++) {
+      for (let i = 1; i < z.length; i++) z[i] = Math.min(z[i - 1] + m * (sd[i] - sd[i - 1]), Math.max(z[i - 1] - m * (sd[i] - sd[i - 1]), z[i]));
+      z[z.length - 1] = zB;
+      for (let i = z.length - 2; i >= 0; i--) z[i] = Math.min(z[i + 1] + m * (sd[i + 1] - sd[i]), Math.max(z[i + 1] - m * (sd[i + 1] - sd[i]), z[i]));
+      z[0] = zA;
+    }
+    for (let pass = 0; pass < 2; pass++) for (let i = 1; i < z.length - 1; i++) z[i] = (z[i - 1] + 2 * z[i] + z[i + 1]) / 4;
+    // Carve: the walk itself (1.7 m wide) to that level, blending back to the slope over a shoulder.
+    const best = new Map();
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-6;
+      for (let y = Math.floor(Math.min(ay, by) - 2); y <= Math.max(ay, by) + 2; y++) for (let x = Math.floor(Math.min(ax, bx) - 2); x <= Math.max(ax, bx) + 2; x++) {
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)), d = Math.hypot(x - ax - dx * t, y - ay - dy * t);
+        if (d > 2) continue;
+        const k = iy(y) * NX + ix(x), zt = z[i - 1] + (z[i] - z[i - 1]) * t, b = best.get(k);
+        if (!b || d < b.d) best.set(k, { d, zt });
+      }
+    }
+    for (const [k, { d, zt }] of best) {
+      if (near[k] || goal[k] === 1 || path[k]) continue;   // (streets, squares, stairs and earlier paths keep their level)
+      if (d <= 0.85) { H[k] = zt; G.type[k] = 3; path[k] = 1; }
+      else { const w = (d - 0.85) / 1.15; H[k] = zt + (H[k] - zt) * w * w * (3 - 2 * w); }
+    }
+    L.footpaths.push({ lot: l.id, pts: pts.map(([x, y], i) => [x, y, z[i]]) });
+    l.path = L.footpaths.length - 1;
+  }
+  // The re-graded ground: how far it's cut, and how steep, for the walls and the snow.
+  for (let j = 1; j < NY - 1; j++) for (let i = 1; i < NX - 1; i++) {
+    const k = j * NX + i; if (!path[k] && !path[k - 1] && !path[k + 1] && !path[k - NX] && !path[k + NX]) continue;
+    for (const kk of [k, k - 1, k + 1, k - NX, k + NX]) { G.cut[kk] = Math.abs(H[kk] - G.base[kk]); }
+  }
+  for (let j = 2; j < NY - 2; j++) for (let i = 2; i < NX - 2; i++) {
+    const k = j * NX + i; let any = false; for (let a = -2; a <= 2 && !any; a++) for (let b = -2; b <= 2 && !any; b++) if (path[k + a * NX + b]) any = true;
+    if (any) G.slope[k] = Math.hypot(H[k + 1] - H[k - 1], H[k + NX] - H[k - NX]) / 2;
+  }
+  // Doorsteps meet the re-graded ground.
+  for (const l of lots) if (l.stoop != null) l.stoop = Math.max(0, l.z - L.terrainHeight(l.x + Math.cos(l.facing) * (l.d / 2 + 0.8), l.y + Math.sin(l.facing) * (l.d / 2 + 0.8)));
+  // A street-row house perched so high above its street that its steps would spill out across the road: leave it out.
+  for (const l of lots) if (l.front && !l.marquee && l.stoop > 5.4) l.gone = true;
+  L.nearPath = (x, y, d) => { const r = Math.ceil(d); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const i = ix(x) + a, j = iy(y) + b; if (i >= 0 && j >= 0 && i < NX && j < NY && path[j * NX + i] && a * a + b * b <= d * d) return true; } return false; };
+  L.pathStats = { paths: L.footpaths.length, failed, cells: path.reduce((a, b) => a + b, 0) };
+  const kept = lots.filter((l) => !l.gone); lots.length = 0; lots.push(...kept);
 }
 
 // ---------- geometry helpers ----------

@@ -217,6 +217,7 @@ export function buildWorld(L, { lite = false } = {}) {
 
   // Stoops: steps from front doors that stand above the ground, down along the front.
   world.add(stoops(L));
+  world.add(footpaths(L));
 
   // ---------- drifts and banks ----------
   world.add(driftsAndBanks(L));
@@ -596,7 +597,7 @@ function whimsyDressing(L, colliders) {
   const lots = [...L.houses.filter((h) => h.w), ...L.fillers];
   const clearOfHouses = (x, y, d) => lots.every((h) => !inLot(h, x, y, d)) && L.houses.every((h) => h.w || Math.hypot(h.x - x, h.y - y) > h.size / 2 + d);
   const lampSpots = [];
-  const clearSpot = (x, y, d) => clearOfHouses(x, y, d) && !L.plazaAt(x, y, 0.5) && !L.nearStair(x, y, 1.2) && (() => { const ns = L.nearestStreet(x, y, 9); return !ns || ns.d > ns.s.halfW + 0.4; })();
+  const clearSpot = (x, y, d) => clearOfHouses(x, y, d) && !L.plazaAt(x, y, 0.5) && !L.nearStair(x, y, 1.2) && !L.nearPath?.(x, y, 2.2) && (() => { const ns = L.nearestStreet(x, y, 9); return !ns || ns.d > ns.s.halfW + 0.4; })();
   L.streets.forEach((st, si) => {
     if (st.id === 'main') return;
     // Each street gets a theme: curly lamps everywhere; lanes add topiaries or candy canes.
@@ -801,7 +802,7 @@ function wallFences(L) {
       for (const [x, y, z, nx, ny] of run) {
         const drop = z - L.terrainHeight(x + nx * 2.2, y + ny * 2.2);
         const open = drop < 1.6 || lots.some((l) => Math.abs(l.x - x) < 9 && Math.abs(l.y - y) < 9 && inLot(l, x + nx, y + ny, 0.6)) ||
-          L.nearStair(x, y, 2.2) || L.onBridge(x, y) || L.inRiver(x + nx * 2, y + ny * 2) ||
+          L.nearStair(x, y, 2.2) || L.nearPath?.(x, y, 2.6) || L.onBridge(x, y) || L.inRiver(x + nx * 2, y + ny * 2) ||
           (!st.plaza && L.plazaAt(x, y, 0.5)) || (() => { const ns = L.nearestStreet(x + nx * 1.2, y + ny * 1.2, 8); return ns && ns.s !== st && ns.d < ns.s.halfW + 0.5; })() ||
           Math.abs(L.terrainHeight(x, y) - z) > 0.5;
         if (open) { prev = null; continue; }
@@ -1115,7 +1116,7 @@ function townProps(L, colliders, animated) {
       let x = 0, y = 0, ok = false;
       for (let push = 0.6; push < 4 && !ok; push += 0.4) {
         x = p[0] + ix * push + sx * (st.w / 2 + 0.6) * dir; y = p[1] + iy * push + sy * (st.w / 2 + 0.6) * dir;
-        ok = offStreet(x, y) && offStreet(x + ux * HALF, y + uy * HALF) && offStreet(x - ux * HALF, y - uy * HALF);
+        ok = offStreet(x, y) && offStreet(x + ux * HALF, y + uy * HALF) && offStreet(x - ux * HALF, y - uy * HALF) && !L.nearPath?.(x + ux * HALF, y + uy * HALF, 1.2) && !L.nearPath?.(x - ux * HALF, y - uy * HALF, 1.2);
       }
       const z = L.terrainHeight(x, y);
       if (!ok || Math.abs(z - p[2]) > 1.2) continue;
@@ -1134,12 +1135,12 @@ function townProps(L, colliders, animated) {
     const nb = pz.kind === 'court' ? 3 : 5;
     for (let k = 0; k < nb; k++) {
       const a = (k / nb) * Math.PI * 2 + 0.4, rr = pz.r - 1.8, x = pz.x + rr * Math.cos(a), y = pz.y + rr * Math.sin(a);
-      if (L.nearestStreet(x, y, 6)?.d < 4.6) continue;
+      if (L.nearestStreet(x, y, 6)?.d < 4.6 || L.nearPath?.(x, y, 2)) continue;
       put(bench(), x, y, pz.z, a + Math.PI);
       colliders.push({ x, y, r: 1.0, zMin: pz.z - 1, zMax: pz.z + 1.2 });
     }
     const sa = 0.4 + Math.PI / nb, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);   // between two benches
-    if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
+    if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6) && !L.nearPath?.(sx, sy, 2)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
     if ((pz.kind === 'court' || pz.kind === 'square') && !pz.market) {
       const fir = [];
       [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 16, 2, true); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(tint(c, '#2f7d46').toNonIndexed()); });
@@ -1283,7 +1284,7 @@ function stoops(L) {
     };
     piece(l.d / 2 + 0.65, 0, -0.02, 1.3, 1.5, 0);   // the landing at the door
     // Steps down along the front until they reach the ground (it may fall away further along).
-    for (let k = 1; k <= 24; k++) {
+    for (let k = 1; k <= 34; k++) {
       const v = side * (0.75 + (k - 0.5) * 0.34), top = -0.02 - k * rise;
       if (top - (groundAt(l.d / 2 + 0.65, v) - l.z) < 0.04 && k > n) break;
       piece(l.d / 2 + 0.65, v, top, 1.2, 0.34, k);
@@ -1296,6 +1297,59 @@ function stoops(L) {
     const bm = new THREE.Mesh(mergeGeometries(body), mat);
     bm.castShadow = bm.receiveShadow = true;
     g.add(bm, new THREE.Mesh(mergeGeometries(snow), SNOW));
+  }
+  return g;
+}
+
+// Footpaths (layout.js buildFootpaths) to the houses set back from the streets: a swept walk carved
+// into the slope, with stone steps where it climbs (solids, so Chuck takes them like any stair) and
+// worn flagstones where it's gentle.
+function footpaths(L) {
+  const body = [], snow = [], r = rng('footpaths');
+  const STONE = ['#a19a95', '#978f8a', '#aca39b'], TREAD = ['#cfc8c0', '#c6bfb7', '#d4cdc5'], FLAG = ['#b9b1a8', '#a8a097', '#c3bbb2'];
+  const W = 1.45;
+  for (const fp of L.footpaths ?? []) {
+    const P = fp.pts; if (P.length < 2) continue;
+    const sd = [0]; for (let i = 1; i < P.length; i++) sd.push(sd[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const S = sd.at(-1);
+    const at = (t) => {   // position, level and heading along the path
+      let i = 1; while (i < P.length - 1 && sd[i] < t) i++;
+      const f = Math.max(0, Math.min(1, (t - sd[i - 1]) / ((sd[i] - sd[i - 1]) || 1e-6)));
+      return { x: P[i - 1][0] + (P[i][0] - P[i - 1][0]) * f, y: P[i - 1][1] + (P[i][1] - P[i - 1][1]) * f, z: P[i - 1][2] + (P[i][2] - P[i - 1][2]) * f, h: Math.atan2(P[i][1] - P[i - 1][1], P[i][0] - P[i - 1][0]) };
+    };
+    let t = 0.6, k = 0;
+    while (t < S - 0.3) {
+      const a = at(t), b = at(Math.min(S, t + 0.5)), grade = Math.abs(b.z - a.z) / 0.5;
+      if (grade > 0.22) {
+        // A step: its tread at the higher end of its run, so it never dips below the walk.
+        const run = Math.max(0.32, Math.min(0.7, 0.2 / grade)), e = at(Math.min(S, t + run)), m = at(t + run / 2);
+        const top = Math.max(a.z, e.z) + 0.02, low = Math.min(a.z, e.z, L.terrainHeight(m.x, m.y)) - 0.35, h = top - low;
+        const mtx = new THREE.Matrix4().compose(V(m.x, m.y, 0), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), m.h), new THREE.Vector3(1, 1, 1));
+        const bx = new THREE.BoxGeometry(run + 0.02, h - 0.06, W); bx.translate(0, low + (h - 0.06) / 2, 0);
+        body.push(setSurf(clean(tint(bx, STONE[k % 3])), SURF.stone).applyMatrix4(mtx));
+        const tr = new THREE.BoxGeometry(run + 0.06, 0.06, W + 0.06); tr.translate(0, top - 0.03, 0);
+        body.push(setSurf(clean(tint(tr, TREAD[k % 3])), SURF.stone).applyMatrix4(mtx));
+        const sw = new THREE.BoxGeometry(run * 0.5, 0.02, 0.3 + r() * 0.3); sw.translate((r() - 0.5) * run * 0.3, top + 0.01, (r() < 0.5 ? -1 : 1) * (W / 2 - 0.25)); snow.push(clean(sw).applyMatrix4(mtx));
+        L.addSolid({ x: m.x, y: m.y, facing: m.h, hu: run / 2 + 0.03, hv: W / 2 + 0.03, top, low, kind: 'step' });
+        t += run; k++;
+      } else {
+        // Flagstones, a little uneven, half buried in the swept snow.
+        for (const side of [-0.33, 0.33]) {
+          const m = at(t + (r() - 0.5) * 0.2), sz = 0.42 + r() * 0.2;
+          const fl = new THREE.CylinderGeometry(sz, sz * 1.05, 0.09, 6 + Math.floor(r() * 3)); fl.rotateY(r() * 6.28);
+          fl.translate(m.x - Math.sin(m.h) * side * W, L.terrainHeight(m.x, m.y) + 0.01, -(m.y + Math.cos(m.h) * side * W));
+          body.push(setSurf(clean(tint(fl, FLAG[(k++) % 3])), SURF.stone));
+        }
+        t += 0.95;
+      }
+    }
+  }
+  const g = new THREE.Group();
+  if (body.length) {
+    prepParts({ body, glow: [] });
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }); mat.userData.building = 'body';
+    const bm = new THREE.Mesh(mergeGeometries(body), mat); bm.castShadow = bm.receiveShadow = true; g.add(bm);
+    if (snow.length) g.add(new THREE.Mesh(mergeGeometries(snow), SNOW));
   }
   return g;
 }
@@ -1678,14 +1732,16 @@ function forest(L, rand, count) {
   }
   // Clumps of firs on the hillside, wherever the slope is left natural between the houses.
   const hillLots = L.lots.filter((l) => l.z > 2);
+  // (Nor in front of a door: its steps run along the front, and the way out needs to be clear.)
+  const inFront = (l, x, y) => { const c = Math.cos(l.facing), s = Math.sin(l.facing), u = (x - l.x) * c + (y - l.y) * s, v = -(x - l.x) * s + (y - l.y) * c; return u > 0 && u < l.d / 2 + 6 && Math.abs(v) < l.w / 2 + 4; };
   const clump = (x, y) => Math.sin(x * 0.07 + 2.1) * Math.sin(y * 0.06 - 0.4) + 0.5 * Math.sin((x + y) * 0.13) > 0.15;
   for (let i = 0, tries = Math.round(count * 0.9); i < tries; i++) {
     const a = rand() * Math.PI * 2, r = 30 + Math.sqrt(rand()) * (L.hillRadius - 26);
     const x = Math.cos(a) * r, y = Math.sin(a) * r;
     if (!clump(x, y) || L.slopeAt(x, y) > 1.3 || L.cutAt(x, y) > 0.8) continue;
     const ns = L.nearestStreet(x, y, 12);
-    if ((ns && ns.d < ns.s.halfW + 3.5) || L.plazaAt(x, y, 4) || L.nearStair(x, y, 3) || L.inRiver(x, y)) continue;
-    if (hillLots.some((l) => Math.abs(l.x - x) < 12 && Math.abs(l.y - y) < 12 && inLot(l, x, y, 2.2))) continue;
+    if ((ns && ns.d < ns.s.halfW + 3.5) || L.plazaAt(x, y, 4) || L.nearStair(x, y, 4.5) || L.inRiver(x, y) || L.nearPath?.(x, y, 3)) continue;
+    if (hillLots.some((l) => Math.abs(l.x - x) < 14 && Math.abs(l.y - y) < 14 && (inLot(l, x, y, 2.2) || inFront(l, x, y)))) continue;
     const k = rand() < 0.55 ? 1 : rand() < 0.5 ? 0 : 2, sc = 0.45 + rand() * 0.55;
     keep[k].push([x, y, sc, L.terrainHeight(x, y)]);
     TREE_SPOTS.push([x, -y, L.terrainHeight(x, y), sc]);

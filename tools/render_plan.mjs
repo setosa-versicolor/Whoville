@@ -36,6 +36,7 @@ for (const p of L.plazas) { const [x, y] = P(p.x, p.y); el.push(`<circle cx="${x
 for (const s of L.streets) line(s.pts, s.width * S, '#fdfdfd', 'stroke-opacity="0.95"');
 for (const s of L.streets) line(s.pts, 1, '#9a8f86');
 for (const st of L.stairPaths) line(st.pts.map((p) => [p[0], p[1]]), st.kind === 'spiral' ? 3 : st.w * S, st.kind === 'spiral' ? '#c0392b' : '#c0392b', st.kind === 'straight' ? 'stroke-dasharray="2 2"' : '');
+for (const fp of L.footpaths ?? []) line(fp.pts.map((p) => [p[0], p[1]]), 1.7 * S, '#2e86c1');
 // Labels.
 for (const s of L.streets) { const p = s.pts[Math.floor(s.pts.length * 0.5)]; const [x, y] = P(p[0], p[1]); el.push(`<text x="${x}" y="${y}" font-size="10" fill="#222" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="3">${s.name}</text>`); }
 for (const p of L.plazas) { const [x, y] = P(p.x, p.y); el.push(`<text x="${x}" y="${+y + 3}" font-size="9" font-weight="bold" fill="#7a3b2e" text-anchor="middle" paint-order="stroke" stroke="#fff" stroke-width="3">${p.name}</text>`); }
