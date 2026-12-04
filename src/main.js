@@ -677,7 +677,7 @@ function openLevels() {
     const tag = lv.soon ? 'coming soon' : lv.id <= best ? '★ beaten' : open ? fmt(lv.time) : 'locked';
     return `<button class="big ${open ? '' : 'locked'}" data-level="${lv.id}" ${open ? '' : 'disabled'}><span class="tag">${tag}</span><b>${lv.id}. ${lv.name ?? ''}</b><span>${lv.blurb}</span></button>`;
   }).join('');
-  for (const b of $('levelList').querySelectorAll('[data-level]')) tap(b, () => startLevel(+b.dataset.level));
+  for (const b of $('levelList').querySelectorAll('[data-level]')) tapScroll(b, () => startLevel(+b.dataset.level));
   show('levels');
 }
 // The level's briefing stays up (and the clock waits) until you tap OK. quiet skips it (for tests).
@@ -700,6 +700,16 @@ function showResult(r) {
 }
 // Buttons act on press, for touch and mouse alike.
 function tap(el, fn) { el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); fn(); }); }
+// In a scrolling list a press might be the start of a scroll: act on release instead, and only if
+// the finger stayed put (a scroll moves it, or the browser cancels the pointer to take over).
+function tapScroll(el, fn) {
+  let down = null;
+  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); down = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  el.addEventListener('pointermove', (e) => { if (down?.id === e.pointerId && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) down = null; });
+  el.addEventListener('pointercancel', () => { down = null; });
+  el.addEventListener('pointerleave', () => { down = null; });
+  el.addEventListener('pointerup', (e) => { if (down?.id !== e.pointerId) return; down = null; e.preventDefault(); e.stopPropagation(); fn(); });
+}
 tap($('pickFree'), startFree);
 tap($('pickGame'), openLevels);
 tap($('levelsBack'), openMenu);

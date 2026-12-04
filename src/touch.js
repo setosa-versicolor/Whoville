@@ -7,7 +7,11 @@ export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches || na
 export function blockPageZoom() {
   const stop = (e) => e.preventDefault();
   for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, stop, { passive: false });
-  document.addEventListener('touchmove', stop, { passive: false });          // no scrolling or pinch-zoom
+  // No scrolling or pinch-zoom, except a one-finger scroll inside a menu card that has more to show.
+  document.addEventListener('touchmove', (e) => {
+    const card = e.touches.length === 1 && e.target.closest?.('.card');
+    if (!card || card.scrollHeight <= card.clientHeight + 1) e.preventDefault();
+  }, { passive: false });
   document.addEventListener('dblclick', stop, { passive: false });
   let lastEnd = 0;
   document.addEventListener('touchend', (e) => { const now = Date.now(); if (now - lastEnd < 350) e.preventDefault(); lastEnd = now; }, { passive: false });
