@@ -1224,6 +1224,8 @@ function driftsAndBanks(L) {
   const doors = [...L.houses, ...(L.fillers ?? [])].map((b) => { const f = (b.d ?? b.size) / 2; return [b.x + Math.cos(b.facing) * f, b.y + Math.sin(b.facing) * f]; });
   const nearDoor = (x, y) => doors.some(([dx, dy]) => Math.abs(dx - x) < 2.4 && Math.abs(dy - y) < 2.4 && Math.hypot(dx - x, dy - y) < 2.2);
   const blockedAt = (x, y) => L.nearStair(x, y, 2.5) || nearDoor(x, y);
+  // Wobble Hollow opens straight off its street: a swept floor, so no ploughed bank across its mouth.
+  const Gr = L.grotto, inMouth = (x, y) => Gr && x > Gr.x0 - 12 && x < Gr.x1 && y > Gr.y0 - 5 && y < Gr.y1 + 5;
 
   // Street banks: both edges of each street.
   const bankAlong = (pts) => {   // pts: [x, y, z, nx, ny] along a street edge (n points outward)
@@ -1233,7 +1235,7 @@ function driftsAndBanks(L) {
     const flush = () => { if (run.length > 1) ridge(run); run = []; };
     pts.forEach(([x, y, z, nx, ny], k) => {
       const level = [-0.9, 0.15, 0.8].every((o) => Math.abs(L.terrainHeight(x + nx * o, y + ny * o) - z) < 0.35);
-      if (!level || L.inRiver(x, y)) { flush(); return; }
+      if (!level || L.inRiver(x, y) || inMouth(x, y)) { flush(); return; }
       let h = 0.32 * (0.6 + 0.7 * noise(k * 0.23 + x * 0.01));
       if (blockedAt(x, y) || L.plazaAt(x, y, 0.5)) h = 0;
       run.push([[-0.9, 0], [-0.35, h * 0.8], [0.15, h], [0.8, 0]].map(([o, hh]) => [x + nx * o, y + ny * o, z + hh - 0.05]));

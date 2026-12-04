@@ -630,7 +630,7 @@ export function buildLayout(town) {
   if (L.grotto) {
     const g = L.grotto, wob = streets.find((t) => t.id === L.wobble.street);
     g.z = nearestOn(wob, (g.x0 + g.x1) / 2 - 14, (g.y0 + g.y1) / 2).z;
-    for (let y = g.y0; y <= g.y1; y += 1) for (let x = g.x0 - 3; x <= g.x1; x += 1) offer(x, y, 1.2 + 2.5, 30000, (d) => d, g.z, 1.2);
+    for (let y = g.y0; y <= g.y1; y += 1) for (let x = g.x0 - 10; x <= g.x1; x += 1) offer(x, y, 1.2 + 2.5, 30000, (d) => d, g.z, 1.2);
   }
   // Where one stair leaps over another, its steps there fly (a deck on a little stone arch)
   // instead of being carved into the ground.
