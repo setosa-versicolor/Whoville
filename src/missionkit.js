@@ -80,7 +80,20 @@ export const windowTex = () => canvasTexture(256, 256, (c, w, h) => {
 });
 export const signTex = (text, bg = '#5b2c1d', fg = '#ffe7b0') => canvasTexture(512, 128, (c, w, h) => {
   c.fillStyle = bg; c.fillRect(0, 0, w, h); c.strokeStyle = fg; c.lineWidth = 6; c.strokeRect(8, 8, w - 16, h - 16);
-  c.font = 'bold 56px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = fg; c.fillText(text, w / 2, h / 2 + 4);
+  // Fit the words inside the border: smaller type if need be, or two lines for a long one.
+  c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = fg;
+  const room = w - 48, fits = (lines, px) => { c.font = `bold ${px}px Georgia, serif`; return lines.every((l) => c.measureText(l).width <= room); };
+  let lines = [text], px = 56;
+  while (px > 40 && !fits(lines, px)) px -= 2;
+  if (!fits(lines, px)) {
+    const words = text.split(' ');
+    let best = null;
+    for (let k = 1; k < words.length; k++) { const a = words.slice(0, k).join(' '), b = words.slice(k).join(' '); c.font = 'bold 40px Georgia, serif'; const m = Math.max(c.measureText(a).width, c.measureText(b).width); if (!best || m < best.m) best = { m, l: [a, b] }; }
+    lines = best?.l ?? lines; px = 44;
+    while (px > 16 && !fits(lines, px)) px -= 2;
+  }
+  c.font = `bold ${px}px Georgia, serif`;
+  lines.forEach((l, i) => c.fillText(l, w / 2, h / 2 + 4 + (i - (lines.length - 1) / 2) * px * 1.0));
 });
 export const glyphTex = (ch, col) => canvasTexture(128, 128, (c, w, h) => {
   c.font = 'bold 110px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
