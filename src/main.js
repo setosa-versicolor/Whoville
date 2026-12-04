@@ -494,8 +494,8 @@ function frameBody() {
   // Compass to the sled (while carrying, or with sacks lying about), or else to wherever a
   // level's guide points (e.g. the bakery, until he has the pie).
   {
-    const toSled = player.load > 0 || heist.sacks.length > 0;
-    const to = toSled ? { x: heist.sled.x, y: heist.sled.y, name: 'Sled' } : playMode === 'game' ? heist.guide?.() : null;
+    const toSled = player.load > 0 || heist.sacks.length > 0, g = playMode === 'game' ? heist.guide?.() : null;
+    const to = g?.force ? g : toSled ? { x: heist.sled.x, y: heist.sled.y, name: 'Sled' } : g;   // (force: the level says where the loot goes)
     $('compass').classList.toggle('on', !!to);
     if (to) {
       const dx = to.x - player.pos.x, dy = to.y - player.pos.y, d = Math.hypot(dx, dy);
@@ -573,7 +573,7 @@ function frameBody() {
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
   if (performance.now() > topT) { topT = performance.now() + 250; placeTopPanels(); }
-  game?.mission?.beforeRender?.(renderer, camera);   // (views through windows into somewhere else)
+  missions.beforeRender(renderer, camera, dt);   // (views through windows into somewhere else: the bakery's)
   post.render(dt);
   // Things first drawn just now: let go of their JavaScript copies too (gpumem.js).
   if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }

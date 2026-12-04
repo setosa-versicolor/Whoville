@@ -91,6 +91,7 @@ class Bakery {
     this.baker = new Townsperson(CHARACTERS.baker).compact(); node.add(this.baker.root); this.group.add(node);
     this.baker.walkSpeed *= 1.35; this.baker.runSpeed *= 1.35;
     this.bakerNode = node;
+    node.position.set(this.spot.x, 0, -this.spot.y); node.rotation.y = this.spot.face + Math.PI / 2; this.baker.replay('doze');
     this.zzz = billboard(glyphTex('z', '#cfe3ff'), 0.45); this.group.add(this.zzz);
     this.bang = billboard(glyphTex('!', '#ff5a4a'), 0.8); this.group.add(this.bang);
     this.creakTag = billboard(glyphTex('~', '#ffe7b0'), 0.6); this.group.add(this.creakTag);
@@ -273,8 +274,8 @@ class Bakery {
       pg.applyMatrix4(new THREE.Matrix4().makeTranslation(0.03, 0, 0)).applyMatrix4(place);
       const m = new THREE.Mesh(pg, inMat); m.frustumCulled = false; ext.add(m);
     }
-    scene.add(ext);
-    { const sph = new THREE.Sphere(); ext.visible = true; new THREE.Box3().setFromObject(ext).getBoundingSphere(sph); ext.visible = false; this.extSphere = sph; }
+    ext.visible = true; scene.add(ext);
+    { const sph = new THREE.Sphere(); new THREE.Box3().setFromObject(ext).getBoundingSphere(sph); this.extSphere = sph; }
     // Inside: the room's panes show the square.
     const outMat = portal.material(outRT, [0.93, 0.96, 1.0]);
     for (const p of this.inPanes) p.material = outMat;
@@ -292,8 +293,10 @@ class Bakery {
     this.pt = { M, Minv: M.clone().invert(), inRT, outRT, ext, vcam, LAYER, lights: [...lights, amb], clipOut, size: new THREE.Vector2(), frame: 0, frustum: new THREE.Frustum(), pm: new THREE.Matrix4(), live: false };
   }
   // Each frame, before the scene is drawn.
-  beforeRender(renderer, camera) {
-    const pt = this.pt; if (!pt || !this.active) return;
+  // (Any time, not only on its level: the shop is always there to look into.)
+  beforeRender(renderer, camera, dt = 0) {
+    if (!this.pt) { this.setupPortals(); if (!this.pt) return; }
+    const pt = this.pt;
     const { player, scene, lite } = this.ctx, inside = player.indoors === this.room;
     pt.frame++;
     camera.updateMatrixWorld();
@@ -306,6 +309,7 @@ class Bakery {
       pt.frustum.setFromProjectionMatrix(pt.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
       pt.live = camera.position.distanceTo(this.extSphere.center) < 60 && pt.frustum.intersectsSphere(this.extSphere);
       if (!pt.live) return;
+      if (!this.active) this.baker.update(dt);   // (on its level, the level's update does this)
       rt = pt.inRT; pt.vcam.matrix.multiplyMatrices(pt.M, camera.matrixWorld); pt.vcam.layers.set(pt.LAYER); pt.vcam.far = 40;
     }
     renderer.getDrawingBufferSize(pt.size);
@@ -352,7 +356,7 @@ class Bakery {
   start() {
     const { player, heist, L } = this.ctx;
     this.noise = 0; this.state = 'doze'; this.stateT = 0; this.pie = 'shelf'; this.tip = {};
-    this.setupPortals(); this.active = true; if (this.pt) this.pt.ext.visible = true;
+    this.setupPortals(); this.active = true;
     this.bakerL = { x: this.spot.x, y: this.spot.y, h: this.spot.face };
     this.baker.replay('doze');
     this.pieShelf.visible = this.pieGlow.visible = true; this.pieFloor.visible = false;
@@ -379,7 +383,10 @@ class Bakery {
     const { player, heist } = this.ctx;
     if (player.indoors) this.leave(true);
     player.cargoView = null; this.pieHead.visible = false; heist.cargo = null; heist.guide = null;
-    this.active = false; if (this.pt) { this.pt.ext.visible = false; this.pt.live = false; }
+    this.active = false;
+    // Off the level: the baker back dozing at his spot, as you'd see him through the window.
+    this.bakerL = { x: this.spot.x, y: this.spot.y, h: this.spot.face }; this.baker.replay('doze'); this.zzz.visible = this.bang.visible = false;
+    this.bakerNode.position.set(this.spot.x, 0, -this.spot.y); this.bakerNode.rotation.y = this.spot.face + Math.PI / 2;
     if (this.prevStumble) player.onStumble = this.prevStumble;
     this.prevStumble = null;
     heist.moveSled();
@@ -843,4 +850,6 @@ export class Missions {
     this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx) };
   }
   get(id) { return this.list[id] ?? null; }
+  // Before each frame is drawn: the bakery's windows (see Bakery.beforeRender).
+  beforeRender(renderer, camera, dt) { this.list.bakery.beforeRender(renderer, camera, dt); }
 }

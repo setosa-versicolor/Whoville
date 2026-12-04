@@ -177,11 +177,13 @@ export class Clockworks extends Room {
     heist.moveSled(s[0], s[1], -Math.atan2(s2[1] - s[1], s2[0] - s[0]));
     const p = pick(14);
     player.spawn(p[0], p[1], (Math.atan2(this.door.y - p[1], this.door.x - p[0]) * 180) / Math.PI);
+    // The compass: to the door while there's loot still inside (and he isn't in there).
+    heist.guide = () => (!player.indoors && this.loot.count('home') + this.loot.count('floor') > 0 ? { x: this.door.x, y: this.door.y, name: 'Clockworks' } : null);
   }
   stop() {
     const { player, heist } = this.ctx;
     if (player.indoors) this.leave();
-    player.rig.setStackLook(null); heist.cargo = null;
+    player.rig.setStackLook(null); heist.cargo = null; heist.guide = null;
     if (this.prevStumble) player.onStumble = this.prevStumble;
     this.prevStumble = null;
     heist.moveSled();

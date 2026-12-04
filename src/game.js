@@ -59,6 +59,9 @@ export class Game {
     this.targets = this.targetsFor(lv);
     this.safe0 = this.heist.safe;
     this.mission = lv.mission ? this.missions?.get(lv.mission) : null;
+    // The compass, when he isn't carrying: to the nearest house still to pilfer (a mission may
+    // point it somewhere else instead).
+    this.heist.guide = lv.goals.pilfer ? () => this.nearestTarget() : null;
     // The getaway sled: the level's own spot near its street, or back home (missions park their own).
     const sl = lv.sled === 'street' ? this.sledBeside(lv) : lv.sled?.(this.L); this.heist.moveSled(...(sl ?? []));
     if (this.mission) { this.mission.start(lv); return; }
@@ -100,7 +103,12 @@ export class Game {
     }
     return null;
   }
-  stop() { this.mission?.stop(); this.mission = null; if (this.level?.sled) this.heist.moveSled(); this.level = null; if (this.folk) this.folk.rules = { villagers: null, cops: true }; }
+  nearestTarget(from = this.player.pos) {
+    let best = null, bd = Infinity;
+    for (const h of this.targets) { if (h.stolen || !h.door) continue; const d = Math.hypot(h.door.x - from.x, h.door.y - from.y); if (d < bd) { bd = d; best = h; } }
+    return best ? { x: best.door.x, y: best.door.y, name: 'House' } : null;
+  }
+  stop() { this.heist.guide = null; this.mission?.stop(); this.mission = null; if (this.level?.sled) this.heist.moveSled(); this.level = null; if (this.folk) this.folk.rules = { villagers: null, cops: true }; }
   // A townsperson saw the sacks: counts against maxSeen. Returns the count so far.
   spotted() { if (this.level && !this.done) this.seen++; return this.seen; }
 

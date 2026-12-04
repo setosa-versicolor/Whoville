@@ -64,13 +64,22 @@ export class Toboggan {
     const p = L.streetById.zigzag.pts.at(-1);
     player.spawn(p[0] + 4, p[1] - 6, (Math.atan2(-30, 20) * 180) / Math.PI);
     this.manned = this.bends.map(() => false);
+    // The compass: sacks go on the toboggan (not to the sled at the bottom, until he rides down);
+    // otherwise the nearest house still to pilfer, then back to the toboggan to ride.
+    const game = this.ctx.game;
+    heist.guide = () => {
+      if (this.riding) return null;
+      const tob = { x: this.s.x, y: this.s.y, name: 'Toboggan', force: true };
+      if (player.load > 0) return tob;
+      return game?.nearestTarget() ?? (this.stash ? tob : null);
+    };
     void folk;
   }
   stop() {
     const { player, heist } = this.ctx;
     if (player.ride) { player.ride = null; player.cargoView = null; player.showLoad(player.load); }
     this.riding = false; this.group.visible = false; this.ring.visible = false;
-    heist.moveSled();
+    heist.moveSled(); heist.guide = null;
   }
   progress() { return []; }
   meter() {
