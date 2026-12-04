@@ -5,6 +5,7 @@ import { Townsperson, CHARACTERS } from './townsperson.js';
 import { MusicHall } from './musichall.js';
 import { Clockworks } from './clockworks.js';
 import { Toboggan } from './toboggan.js';
+import { buildMarquee } from './marquee.js';
 
 // Missions: levels with their own goings-on, beyond pilfering houses. Each one sets the scene
 // when its level starts (start), runs alongside it (update), answers the action button (interact)
@@ -17,6 +18,21 @@ import { Toboggan } from './toboggan.js';
 //            lantern is on you.
 
 import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, fanTex, billboard } from './missionkit.js';
+
+// Make a camera's near plane the given world plane (Lengyel's oblique clipping): nothing on the
+// camera's side of it is drawn. Works for either depth range (WebGL's -1..1, WebGPU's 0..1).
+const _cp = new THREE.Plane(), _c = new THREE.Vector4(), _q = new THREE.Vector4();
+function obliqueNear(cam, plane) {
+  _cp.copy(plane).applyMatrix4(cam.matrixWorldInverse);
+  if (_cp.constant >= 0) return;   // (the camera's on the far side: leave it)
+  _c.set(_cp.normal.x, _cp.normal.y, _cp.normal.z, _cp.constant);
+  const P = cam.projectionMatrix, e = P.elements;
+  _q.set(Math.sign(_c.x), Math.sign(_c.y), 1, 1).applyMatrix4(cam.projectionMatrixInverse);
+  const gl = cam.coordinateSystem !== THREE.WebGPUCoordinateSystem;
+  _c.multiplyScalar((gl ? 2 : 1) / _c.dot(_q));
+  e[2] = _c.x - (gl ? e[3] : 0); e[6] = _c.y - (gl ? e[7] : 0); e[10] = _c.z - (gl ? e[11] : 0); e[14] = _c.w - (gl ? e[15] : 0);
+  cam.projectionMatrixInverse.copy(P).invert();
+}
 
 // =====================================================================================
 // The Pie Heist: the Tiered Bakery, inside.
@@ -47,6 +63,16 @@ class Bakery {
     ];
     // Loose floorboards: they creak underfoot.
     this.creaks = [{ x0: -3.2, x1: 1.3, y0: 0.0, y1: 1.2 }, { x0: -3.0, x1: -1.4, y0: 2.9, y1: 4.1 }, { x0: 2.9, x1: 4.6, y0: 0.4, y1: 2.6 }];
+    // The shop's two front windows, from its outside (the model's own glass): the room's windows
+    // match them (same size, height and spacing), so through either one, the shop and the square
+    // line up as one rigid move apart (see the portals below).
+    const h = L.houses.find((b) => b.marquee === 'cake-bakery') ?? lot;
+    this.house = h;
+    const glass = buildMarquee('cake-bakery', h.id).glow.filter((gg) => gg.attributes.aWin).map((gg) => { gg.computeBoundingBox(); return gg; });
+    const fx = Math.max(...glass.map((gg) => gg.boundingBox.max.x));
+    const front = glass.filter((gg) => gg.boundingBox.max.x > fx - 0.05 && gg.boundingBox.min.y < 2);
+    const b0 = front[0].boundingBox;
+    this.win = { fx, y0: b0.min.y, top: b0.max.y, w: b0.max.z - b0.min.z, zs: front.map((gg) => (gg.boundingBox.min.z + gg.boundingBox.max.z) / 2), geos: front };
     this.pieAt = { x: -6.0, y: 4.55, z: 2.7 };
     this.spot = { x: 1.9, y: 2.3, face: -2.3 };   // where the baker dozes (by the oven, facing the pie corner)
     this.group = this.build();
@@ -109,13 +135,23 @@ class Bakery {
     box(-0.95, 0.95, -D / 2, -D / 2 + 0.12, 2.4, 2.55, '#fff3e6'); box(-0.95, -0.8, -D / 2, -D / 2 + 0.12, 0, 2.4, '#fff3e6'); box(0.8, 0.95, -D / 2, -D / 2 + 0.12, 0, 2.4, '#fff3e6');
     { const wr = new THREE.TorusGeometry(0.32, 0.11, 8, 20); wr.translate(0, 1.75, D / 2 - 0.15); body.push(tint(wr, '#2f7d46')); ball(0, -D / 2 + 0.17, 1.45, 0.08, '#d62828', 1.4, 1, 0.6); }
     ball(0.55, -D / 2 + 0.14, 1.1, 0.06, '#d8b04a');
-    const win = new THREE.MeshBasicMaterial({ map: windowTex() });
-    for (const x of [-3.4, 3.4]) {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 1.5), win); p.position.set(x, 2.0, D / 2 - 0.07); g.add(p);
-      box(x - 1.1, x + 1.1, -D / 2, -D / 2 + 0.16, 1.15, 1.25, '#fff3e6'); box(x - 1.1, x + 1.1, -D / 2, -D / 2 + 0.14, 2.75, 2.85, '#fff3e6');
-      box(x - 1.1, x - 1.0, -D / 2, -D / 2 + 0.14, 1.2, 2.8, '#fff3e6'); box(x + 1.0, x + 1.1, -D / 2, -D / 2 + 0.14, 1.2, 2.8, '#fff3e6');
+    // The two windows, arched, in the shapes and places of the shop's outside ones (looking out,
+    // the outside's right is the room's west). Their panes show the square (see portals).
+    const Wn = this.win, rr = Wn.w / 2, yArc = Wn.top - rr;
+    const paneShape = new THREE.Shape();
+    paneShape.moveTo(-rr, Wn.y0); paneShape.lineTo(rr, Wn.y0); paneShape.lineTo(rr, yArc); paneShape.absarc(0, yArc, rr, 0, Math.PI, false); paneShape.lineTo(-rr, Wn.y0);
+    const paneGeo = new THREE.ShapeGeometry(paneShape, 16);
+    this.inPanes = [];
+    for (const z of Wn.zs) {
+      const x = -z, fz = -D / 2;
+      const p = new THREE.Mesh(paneGeo, new THREE.MeshBasicMaterial({ map: windowTex(), side: THREE.DoubleSide }));
+      p.position.set(x, 0, -(fz + 0.05)); p.rotation.y = Math.PI; g.add(p); this.inPanes.push(p);
+      box(x - rr - 0.12, x + rr + 0.12, fz, fz + 0.18, Wn.y0 - 0.1, Wn.y0, '#fff3e6');                   // sill
+      box(x - rr - 0.12, x - rr, fz, fz + 0.14, Wn.y0, yArc, '#fff3e6'); box(x + rr, x + rr + 0.12, fz, fz + 0.14, Wn.y0, yArc, '#fff3e6');
+      { const arch = new THREE.TorusGeometry(rr + 0.06, 0.07, 6, 18, Math.PI); arch.translate(x, yArc, -(fz + 0.07)); body.push(tint(arch, '#fff3e6')); }
+      box(x - 0.03, x + 0.03, fz, fz + 0.09, Wn.y0, yArc, '#fff3e6'); box(x - rr, x + rr, fz, fz + 0.09, yArc - 0.03, yArc + 0.03, '#fff3e6');   // glazing bars
       // a scalloped pink valance
-      for (let k = 0; k < 6; k++) ball(x - 0.9 + k * 0.36, -D / 2 + 0.2, 2.95, 0.2, '#ec6f8e', 1, 0.7, 0.5);
+      for (let k = 0; k < 6; k++) ball(x - rr + 0.1 + k * (rr * 2 - 0.2) / 5, fz + 0.2, Wn.top + 0.25, 0.2, '#ec6f8e', 1, 0.7, 0.5);
     }
     // Signs.
     const sign = (text, x, y, z, rot, w = 2.6) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: signTex(text) })); m.position.set(x, z, -y); m.rotation.y = rot; g.add(m); };
@@ -214,6 +250,79 @@ class Bakery {
     return g;
   }
 
+  // ---------- the windows: portals between the shop and the square ----------
+  // The room is built up in the sky and is bigger than the shop looks from outside, but its two
+  // front windows match the outside ones exactly. So one rigid move (M) takes the square side of
+  // the shop's front to the room's front wall: a camera moved by M sees through the outside
+  // windows into the room, and moved back (M⁻¹), out of the room's windows onto the square.
+  // Each is rendered into a target the panes show, only while it can be seen.
+  setupPortals() {
+    const { portal, scene } = this.ctx;
+    if (!portal || this.pt) return;
+    const h = this.house, Wn = this.win;
+    const place = new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
+    const extRef = place.clone().multiply(new THREE.Matrix4().makeTranslation(Wn.fx, 0, 0));
+    const intRef = new THREE.Matrix4().compose(V(this.cx, this.cy - D / 2 + 0.05, this.Z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2), new THREE.Vector3(1, 1, 1));
+    const M = intRef.clone().multiply(extRef.clone().invert());
+    const inRT = portal.target(4, 4), outRT = portal.target(4, 4);
+    // Outside: the shop's own glass shapes, a hair in front of the glass.
+    const ext = new THREE.Group(); ext.visible = false;
+    const inMat = portal.material(inRT, [1, 0.96, 0.9]);
+    for (const gg of Wn.geos) {
+      const pg = new THREE.BufferGeometry(); pg.setAttribute('position', gg.attributes.position.clone()); if (gg.index) pg.setIndex(gg.index.clone());
+      pg.applyMatrix4(new THREE.Matrix4().makeTranslation(0.03, 0, 0)).applyMatrix4(place);
+      const m = new THREE.Mesh(pg, inMat); m.frustumCulled = false; ext.add(m);
+    }
+    scene.add(ext);
+    { const sph = new THREE.Sphere(); ext.visible = true; new THREE.Box3().setFromObject(ext).getBoundingSphere(sph); ext.visible = false; this.extSphere = sph; }
+    // Inside: the room's panes show the square.
+    const outMat = portal.material(outRT, [0.93, 0.96, 1.0]);
+    for (const p of this.inPanes) p.material = outMat;
+    // The room seen from outside: drawn on its own layer, with its own lights (the lamp pool's
+    // lights are out on the street then).
+    const LAYER = 5;
+    this.group.traverse((o) => { if (!this.inPanes.includes(o) && o !== this.zzz && o !== this.bang && o !== this.creakTag) o.layers.enable(LAYER); });
+    const lights = this.lights.map((l) => { const pl = new THREE.PointLight(l.color, l.intensity, l.distance, l.decay); pl.position.copy(l.pos); pl.layers.set(LAYER); scene.add(pl); return pl; });
+    const amb = new THREE.AmbientLight('#ffe6cc', 0.5); amb.layers.set(LAYER); scene.add(amb);
+    const vcam = new THREE.PerspectiveCamera(); vcam.matrixAutoUpdate = false;
+    // Looking out, the camera starts inside the shop's shell: clip away everything this side of
+    // its front (the backs of its own glass, frames and door), just past the window trim.
+    const out = new THREE.Vector3(Math.cos(h.facing), 0, -Math.sin(h.facing)), at = new THREE.Vector3().setFromMatrixPosition(extRef).addScaledVector(out, 0.22);
+    const clipOut = new THREE.Plane().setFromNormalAndCoplanarPoint(out, at);
+    this.pt = { M, Minv: M.clone().invert(), inRT, outRT, ext, vcam, LAYER, lights: [...lights, amb], clipOut, size: new THREE.Vector2(), frame: 0, frustum: new THREE.Frustum(), pm: new THREE.Matrix4(), live: false };
+  }
+  // Each frame, before the scene is drawn.
+  beforeRender(renderer, camera) {
+    const pt = this.pt; if (!pt || !this.active) return;
+    const { player, scene, lite } = this.ctx, inside = player.indoors === this.room;
+    pt.frame++;
+    camera.updateMatrixWorld();
+    let rt = null;
+    if (inside) {
+      pt.live = false;
+      if (lite && pt.frame % 2) return;
+      rt = pt.outRT; pt.vcam.matrix.multiplyMatrices(pt.Minv, camera.matrixWorld); pt.vcam.layers.set(0); pt.vcam.far = 1500;
+    } else {
+      pt.frustum.setFromProjectionMatrix(pt.pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      pt.live = camera.position.distanceTo(this.extSphere.center) < 60 && pt.frustum.intersectsSphere(this.extSphere);
+      if (!pt.live) return;
+      rt = pt.inRT; pt.vcam.matrix.multiplyMatrices(pt.M, camera.matrixWorld); pt.vcam.layers.set(pt.LAYER); pt.vcam.far = 40;
+    }
+    renderer.getDrawingBufferSize(pt.size);
+    const k = lite ? 0.4 : 0.5, w = Math.max(16, Math.round(pt.size.x * k)), hh = Math.max(16, Math.round(pt.size.y * k));
+    if (rt.width !== w || rt.height !== hh) rt.setSize(w, hh);
+    pt.vcam.fov = camera.fov; pt.vcam.aspect = camera.aspect; pt.vcam.near = camera.near;
+    if (renderer.coordinateSystem) pt.vcam.coordinateSystem = renderer.coordinateSystem;
+    pt.vcam.updateProjectionMatrix();
+    pt.vcam.updateMatrixWorld(true);
+    if (inside) obliqueNear(pt.vcam, pt.clipOut);
+    const showExt = pt.ext.visible, showRoom = this.group.visible;
+    pt.ext.visible = false; this.group.visible = true;
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(rt); renderer.render(scene, pt.vcam); renderer.setRenderTarget(prev);
+    pt.ext.visible = showExt; this.group.visible = showRoom;
+  }
+
   // ---------- the room's physics ----------
   local(x, y) { return [x - this.cx, y - this.cy]; }
   inCol(lx, ly, c, pad) { return lx > c.x0 - pad && lx < c.x1 + pad && ly > c.y0 - pad && ly < c.y1 + pad; }
@@ -243,6 +352,7 @@ class Bakery {
   start() {
     const { player, heist, L } = this.ctx;
     this.noise = 0; this.state = 'doze'; this.stateT = 0; this.pie = 'shelf'; this.tip = {};
+    this.setupPortals(); this.active = true; if (this.pt) this.pt.ext.visible = true;
     this.bakerL = { x: this.spot.x, y: this.spot.y, h: this.spot.face };
     this.baker.replay('doze');
     this.pieShelf.visible = this.pieGlow.visible = true; this.pieFloor.visible = false;
@@ -269,6 +379,7 @@ class Bakery {
     const { player, heist } = this.ctx;
     if (player.indoors) this.leave(true);
     player.cargoView = null; this.pieHead.visible = false; heist.cargo = null; heist.guide = null;
+    this.active = false; if (this.pt) { this.pt.ext.visible = false; this.pt.live = false; }
     if (this.prevStumble) player.onStumble = this.prevStumble;
     this.prevStumble = null;
     heist.moveSled();
@@ -434,7 +545,7 @@ class Bakery {
       if (d < 0.15 && this.stateT > 3) { this.state = 'doze'; this.noise = 0.3; b.h = this.spot.face; B.replay('doze'); }
     }
     this.bakerNode.position.set(b.x, 0, -b.y); this.bakerNode.rotation.y = b.h + Math.PI / 2;
-    if (inside) B.update(dt);
+    if (inside || this.pt?.live) B.update(dt);
     // Zzz floating up while he sleeps; ! when he wakes.
     const head = 2.6;
     this.zzz.visible = inside && this.state === 'doze' && B.stir < 0.6;

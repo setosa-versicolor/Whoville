@@ -3,7 +3,7 @@
 // to WebGL 2 by itself. Custom shaders are being ported one by one: until a part is ported it's
 // drawn with plain materials (or hidden, for effects that can't run without their shader).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition } from 'three/tsl';
+import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition, texture as tslTexture } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
@@ -204,3 +204,17 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
 }
 
 export function noAOWrites() {}   // (no longer needed: AO reads depth only)
+
+// Windows that show somewhere else (the bakery's: the shop from the square, the square from the
+// shop). A render target, and a material that shows it at each pixel's place on screen, so the
+// pane looks through to wherever the target's camera was.
+export function portalKit() {
+  return {
+    target: (w, h) => new THREE.RenderTarget(w, h, { type: THREE.HalfFloatType }),
+    material(rt, tint = [1, 1, 1]) {
+      const m = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide, fog: false });
+      m.colorNode = tslTexture(rt.texture, screenUV).rgb.mul(vec3(...tint));
+      return m;
+    },
+  };
+}

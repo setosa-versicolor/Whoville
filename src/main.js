@@ -572,6 +572,7 @@ function frameBody() {
   $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
   $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
   drawMinimap();
+  game?.mission?.beforeRender?.(renderer, camera);   // (views through windows into somewhere else)
   post.render(dt);
   // Things first drawn just now: let go of their JavaScript copies too (gpumem.js).
   if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }
@@ -634,7 +635,8 @@ function fade(fn) {
   $('fade').classList.add('on');
   setTimeout(() => { try { fn(); } finally { $('fade').classList.remove('on'); fadeBusy = false; } }, 240);
 }
-const missions = new Missions({ L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, indoorLights: (l) => { indoorLights = l; } });
+const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKit();   // (the bakery's windows)
+const missions = new Missions({ L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 folk.onEscape = () => toast('You gave the constable the slip!');
 window.__folk = folk; window.__balls = balls;
