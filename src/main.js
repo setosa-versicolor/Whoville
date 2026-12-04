@@ -256,7 +256,7 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
 let paused = true, playMode = null;
-let lairInside = false, lairFound = false, lairSnow, lairDim = 0;
+let lairInside = false, lairFound = false, lairSnow, lairDim = 0, jumpLabel = 'jump';
 let houseTags = null, sackTags = null;   // (menus up: Chuck waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
@@ -443,6 +443,8 @@ function frameBody() {
   t += dt; clock += dt;
   wind.update(dt);
   if (!paused || story.active) player.update(dt);   // (in the opening he stands and breathes)
+  // The jump button says what it would do: in the air it's a dive into a belly slide; sliding, getting up.
+  { const a = player.jumpAction; if (a !== jumpLabel) { jumpLabel = a; $('btnJump').textContent = a === 'slide' ? 'Slide' : a === 'up' ? 'Get up' : 'Jump'; $('btnJump').classList.toggle('alt', a !== 'jump'); } }
   // The lair: the lantern lights up as he nears it, no snow falls indoors, and the first visit gets a cheer.
   if (L.lairGroup) {
     const inside = L.inLair(player.pos.x, player.pos.y), near = Math.hypot(player.pos.x - L.lair.x, player.pos.y - L.lair.y) < 16;

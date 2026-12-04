@@ -32,6 +32,8 @@ export class Player {
     this.stick = { x: 0, y: 0 };   // analog input from the touch thumbstick (y = forward)
     this.touchMode = false;          // camera swings behind him as he walks
     this.lastLook = 0; this.jumpQueued = false;
+    this.pressJump = false; this.holdBlock = false;
+    this.dive = null;               // a belly slide he chose: { ground, t } (see slideStep)
     this.crouchT = 0;
     // Where a foot rests at (x, y): the walkable surface near his own height (never down a
     // drop he's standing at the edge of), sunk to the bottom of its print.
@@ -54,6 +56,7 @@ export class Player {
     const s = this.surf(x, y);
     this.pos = { x, y, z: Math.max(...s) };
     this.vz = 0; if (this.hv) { this.hv.x = this.hv.y = 0; }
+    this.dive = null;
     this.heading = (facingDeg * Math.PI) / 180;
     this.yaw = this.heading;
     this.snapCamera = true;
@@ -61,8 +64,8 @@ export class Player {
   }
 
   bindInput() {
-    addEventListener('keydown', (e) => { this.keys.add(e.code); if (e.code === 'Space') e.preventDefault(); });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keydown', (e) => { this.keys.add(e.code); if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.jump(); } });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'Space') this.holdBlock = false; });
     addEventListener('blur', () => this.keys.clear());
     // Mouse look (touch is handled in touch.js). Pointer events, so taps on a phone
     // don't also arrive here as mouse drags.
@@ -87,7 +90,55 @@ export class Player {
     this.lastLook = performance.now();
   }
   zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
-  jump() { if (!this.throwing && !this.disguise) this.jumpQueued = true; }
+  // The jump button: on the ground, a jump; in the air, a dive into a belly slide; while sliding, get up.
+  jump() { if (!this.throwing && !this.disguise) this.pressJump = true; }
+  // What the jump button would do now (its label).
+  get jumpAction() { return this.dive ? 'up' : !this.onGround && !this.tumble && !this.ride && !this.load && !this.disguise ? 'slide' : 'jump'; }
+  startDive() {
+    this.dive = { ground: false, t: 0 };
+    // A little lunge forward, along the way he's going (or facing, if he went straight up).
+    const sp = Math.hypot(this.hv.x, this.hv.y), dir = sp > 1 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
+    this.hv.x += Math.cos(dir) * 2.2; this.hv.y += Math.sin(dir) * 2.2; this.heading = dir;
+    this.vz = Math.max(this.vz, 0) + 1.2;
+    this.rig.react?.('smug');
+  }
+  endDive() { if (!this.dive) return; this.dive = null; this.skidT = Math.max(this.skidT, 0.25); }
+  // On his tummy: gravity pulls him down any slope; snow rubs him to a stop on the flat (a short
+  // way) but not down a real slope, so he rides it to the bottom. Steering only bends his course.
+  // Returns false when the slide is over.
+  slideStep(dt, fwd, strafe, onIce, depth) {
+    const D = this.dive; D.t += dt;
+    const P = this.pos, z = P.z, e = 0.6;
+    const h = (x, y) => { let g = -Infinity; for (const v of this.surf(x, y)) if (v <= z + 1.1 && v > g) g = v; return g > -Infinity ? g : z; };
+    const gx = (h(P.x + e, P.y) - h(P.x - e, P.y)) / (2 * e), gy = (h(P.x, P.y + e) - h(P.x, P.y - e)) / (2 * e);
+    let sp = Math.hypot(this.hv.x, this.hv.y);
+    if (sp < 0.05) return false;
+    let ux = this.hv.x / sp, uy = this.hv.y / sp;
+    // Steering: lean to bend his path (slowly: he's a toboggan, not a car).
+    if (fwd || strafe) {
+      const want = Math.atan2(fwd * Math.sin(this.yaw) - strafe * Math.cos(this.yaw), fwd * Math.cos(this.yaw) + strafe * Math.sin(this.yaw));
+      const cur = Math.atan2(uy, ux), d = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
+      // Pulling right round, back up the hill (or back on the flat): he digs in and gets up.
+      if (Math.abs(d) > 2.1 && Math.cos(want) * gx + Math.sin(want) * gy > -0.03 && D.t > 0.25) return false;
+      const a = cur + Math.max(-1.8 * dt, Math.min(1.8 * dt, d));
+      ux = Math.cos(a); uy = Math.sin(a);
+    }
+    const down = -(gx * ux + gy * uy);                 // how steeply his way goes downhill (rise per metre, + = down)
+    if (D.t > 0.4 && down < -0.12) return false;      // turned back uphill: he stops and gets up
+    // Gravity along the slope (all of it, so a slope can also turn him), and the rub of the snow.
+    const ax = -gx * 13, ay = -gy * 13;
+    const flat = 1 - Math.max(0, Math.min(1, (down - 0.04) / 0.11));
+    const rub = onIce ? 0.7 : 1.8 + flat * 3.5 + Math.max(0, depth - 0.3) * 3;
+    let vx = ux * sp + ax * dt, vy = uy * sp + ay * dt;
+    sp = Math.hypot(vx, vy);
+    const ns = Math.min(19, Math.max(0, sp - rub * dt));
+    if (sp > 1e-4) { vx *= ns / sp; vy *= ns / sp; }
+    this.hv.x = vx; this.hv.y = vy;
+    if (ns < 1.3) return false;
+    const hd = Math.atan2(vy, vx), dh = Math.atan2(Math.sin(hd - this.heading), Math.cos(hd - this.heading));
+    this.heading += dh * Math.min(1, dt * 8);
+    return true;
+  }
 
   // A snowball: he stops, reaches down into the snow, packs it, winds up and lets fly. It takes a
   // second and a bit, and he can't move meanwhile (so a charging constable may get to him first).
@@ -138,9 +189,10 @@ export class Player {
   }
 
   update(dt) {
+    if (this.tumble || this.ride) this.pressJump = false;
     if (this.tumble) { this.updateTumble(dt); return; }
     // Riding something (a level's toboggan): it moves him, poses him and drives the camera.
-    if (this.ride) { this.ride.step(dt); return; }
+    if (this.ride) { this.dive = null; this.ride.step(dt); return; }
     if (this.model.quaternion.x || this.model.quaternion.z) this.model.quaternion.set(0, 0, 0, 1);
     const k = this.keys;
     let fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
@@ -178,11 +230,18 @@ export class Player {
       this.turnLook = d;
     } else this.turnLook = 0;
     this.skidT = Math.max(0, (this.skidT ?? 0) - dt);
-    let grip = !this.onGround ? 0.8 : onIce ? 1.3 : 12 - Math.min(5, depth * 14);
-    if (this.onGround && this.skidT > 0) grip *= onIce ? 0.35 : 0.16;
-    const kGrip = 1 - Math.exp(-grip * dt);
-    this.hv.x += (tx - this.hv.x) * kGrip;
-    this.hv.y += (ty - this.hv.y) * kGrip;
+    if (this.dive && (this.indoors || this.throwing || this.disguise || this.load)) this.endDive();
+    if (this.dive?.ground && this.onGround) {
+      // Belly-sliding: his own momentum, not his feet.
+      if (!this.slideStep(dt, fwd, strafe, onIce, depth)) this.endDive();
+    } else {
+      let grip = !this.onGround ? 0.8 : onIce ? 1.3 : 12 - Math.min(5, depth * 14);
+      if (this.onGround && this.skidT > 0) grip *= onIce ? 0.35 : 0.16;
+      if (this.dive) grip = 0.3;   // (diving: committed to it)
+      const kGrip = 1 - Math.exp(-grip * dt);
+      this.hv.x += (tx - this.hv.x) * kGrip;
+      this.hv.y += (ty - this.hv.y) * kGrip;
+    }
     let moving = false;
     const hsp = Math.hypot(this.hv.x, this.hv.y);
     if (hsp > 0.02) {
@@ -201,18 +260,19 @@ export class Player {
           const ux = (mx - this.pos.x) / stepLen, uy = (my - this.pos.y) / stepLen;
           const ok = this.surf(mx + ux * 0.9, my + uy * 0.9).filter((h) => h <= this.pos.z + 1.1);
           const ahead = ok.length || !this.indoors ? Math.max(...ok, -50) : this.pos.z;   // (indoors, furniture ahead is a wall, not a drop)
-          if (gNext < this.pos.z - 2.5 || ahead < this.pos.z - 2.5) continue;
+          if (this.dive) { if (gNext < this.pos.z - 4) continue; }   // (belly-sliding: down steep slopes, but not off a cliff)
+          else if (gNext < this.pos.z - 2.5 || ahead < this.pos.z - 2.5) continue;
         }
         {
           this.pos.x = mx; this.pos.y = my; this.hv.x *= kx; this.hv.y *= ky; done = true; break;
         }
       }
-      if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; }
+      if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; if (this.dive?.ground) this.endDive(); }   // (a slide ends against a wall)
       moving = done && (fwd !== 0 || strafe !== 0);
     }
     if (this.onGround && !onIce && depth > 0.3 && hsp > 11 && Math.random() < dt * 0.12) { this.tripNext = true; }
     // Sliding: carried along faster than his feet are going (after a landing, or on ice).
-    const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
+    const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || !!this.dive || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
     this.sliding = sliding;
     // Belly-slide: going fast enough on ice, or skidding fast down a steep snowy slope, he flops
     // onto his tummy and toboggans; he pops back up when he slows.
@@ -220,7 +280,7 @@ export class Player {
       const fast = Math.hypot(this.hv.x, this.hv.y);
       const steep = this.L.slopeAt ? this.L.slopeAt(this.pos.x, this.pos.y) : 0;
       const want = sliding && (onIce ? fast > 5.5 : fast > 7 && steep > 0.3);
-      this.belly = want ? true : this.belly && sliding && fast > 2.2;
+      this.belly = want || !!this.dive ? true : this.belly && sliding && fast > 2.2;
     }
     this.onIceNow = onIce;
     if (sliding) {
@@ -229,8 +289,15 @@ export class Player {
     }
     // Vertical: gravity toward the highest surface underfoot.
     const g = Math.max(-5, ...this.surf(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
+    // The jump button: get up from a slide, dive from the air, or jump.
+    if (this.pressJump) {
+      this.pressJump = false;
+      if (this.dive) { this.endDive(); this.holdBlock = true; }
+      else if (this.jumpAction === 'slide' && this.crouchT === 0) this.startDive();
+      else this.jumpQueued = true;
+    }
     // Jumping: a quick crouch to wind up (under a tenth of a second), then the spring.
-    if ((k.has('Space') || this.jumpQueued) && this.onGround && this.crouchT === 0 && !this.disguise) this.crouchT = 0.075;
+    if (((k.has('Space') && !this.holdBlock) || this.jumpQueued) && this.onGround && this.crouchT === 0 && !this.disguise && !this.dive) this.crouchT = 0.075;
     this.jumpQueued = false;
     if (this.crouchT > 0) {
       this.crouchT = Math.max(0, this.crouchT - dt);
@@ -248,21 +315,28 @@ export class Player {
       this.pos.z = g; this.vz = 0; this.onGround = true;
       if (!wasOnGround && vzBefore < -4) this.onLand?.(this.pos.x, this.pos.y, g, -vzBefore);
       if (!wasOnGround && vzBefore < -2) { this.rig.land(-vzBefore); this.camShake = Math.max(this.camShake ?? 0, Math.min(1, (-vzBefore - 4) / 10)); }
-      if (!wasOnGround) {
+      if (!wasOnGround && this.dive) {
+        // Landing a dive: onto his tummy and away, never slower than a good shove.
+        this.dive.ground = true; this.dive.t = 0;
+        const hs = Math.hypot(this.hv.x, this.hv.y), dir = hs > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading, ns = Math.max(hs, 6.5);
+        this.hv.x = Math.cos(dir) * ns; this.hv.y = Math.sin(dir) * ns;
+        this.onLand?.(this.pos.x, this.pos.y, g, Math.max(4.5, -vzBefore));
+      } else if (!wasOnGround) {
         const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.snowAt(this.pos.x, this.pos.y);
         this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
         // In snow, speed and depth decide: packed streets skid; deep powder at speed trips him.
         if (!ice && dd > 0.15 && hs > 6.5 && Math.random() < Math.min(0.95, (hs - 6.5) / 6 + (dd - 0.15) * 2.5)) hardLanding = true;
       }
       // Falling too fast always knocks him over; with sacks on, even a modest drop does.
-      if (!wasOnGround && (vzBefore < -11 || (this.load > 0 && vzBefore < -8.5))) hardLanding = true;
+      // (A dive lands on his tummy, which takes a much bigger drop.)
+      if (!wasOnGround && (vzBefore < (this.dive ? -17 : -11) || (this.load > 0 && vzBefore < -8.5))) hardLanding = true;
     }
-    else if (this.onGround && this.vz <= 0 && this.pos.z - g < 0.7) { this.pos.z = g; this.vz = 0; } // walking down slopes and stairs
+    else if (this.onGround && this.vz <= 0 && this.pos.z - g < (this.dive?.ground ? 0.7 + Math.hypot(this.hv.x, this.hv.y) * dt * 3 : 0.7)) { this.pos.z = g; this.vz = 0; } // walking down slopes and stairs (and belly-sliding down steep ones)
     else this.onGround = false;
 
     const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
     if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
-    if (hardLanding) { this.stumble(vzBefore < -11 ? 'fall' : 'trip'); return; }
+    if (hardLanding) { this.endDive(); this.stumble(vzBefore < -11 ? 'fall' : 'trip'); return; }
     if (this.tripNext) { this.tripNext = false; this.stumble('trip'); return; }
 
     // Model: its face points along three.js +z, so turn it to the heading.
@@ -328,6 +402,7 @@ export class Player {
 
   stumble(reason) {
     if (this.tumble) return;
+    this.dive = null;
     if (this.ride) { const r = this.ride; this.ride = null; r.thrown?.(reason); }
     this.throwing = null;   // (a snowball in the making is dropped)
     const sp = Math.hypot(this.hv.x, this.hv.y);

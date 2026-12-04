@@ -98,7 +98,7 @@ export function makeStory({ L, camera, player }) {
     document.body.classList.remove('story');
     el.classList.remove('on');
     setLines(-1);
-    player.keys.clear();
+    player.keys.clear(); player.pressJump = false;
     player.yaw = player.heading; player.snapCamera = true;   // the game's camera picks up behind him
     const f = onDone; onDone = null; if (!quiet) f?.();
   }
