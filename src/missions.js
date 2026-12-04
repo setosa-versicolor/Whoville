@@ -399,7 +399,8 @@ class Bakery {
     const P = this.ctx.player.pos;
     if (!this.ctx.player.indoors) return Math.hypot(P.x - this.door.x, P.y - this.door.y) < 2.6 && !this.ctx.player.load ? { text: 'sneak into the bakery', btn: 'Enter' } : null;
     const [lx, ly] = this.local(P.x, P.y), lz = P.z - this.Z;
-    if (this.pie === 'shelf' && Math.hypot(lx - this.pieAt.x, ly - this.pieAt.y) < 1.5 && lz > 2.3) return { text: 'take the Grand Pie', btn: 'Take' };
+    // He can reach up for it from anything close by and high enough (the crates beside the dresser), not only from on top.
+    if (this.pie === 'shelf' && Math.hypot(lx - this.pieAt.x, ly - this.pieAt.y) < 1.8 && lz > this.pieAt.z - 1.4) return { text: 'take the Grand Pie', btn: 'Take' };
     if (ly < -D / 2 + 1.4 && Math.abs(lx) < 1.5) return { text: 'slip back out', btn: 'Leave' };
     return null;
   }
