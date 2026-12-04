@@ -916,7 +916,9 @@ function signTexture(text) {
     }
     c.lineWidth = 16; c.strokeStyle = '#3f2615'; c.strokeRect(8, 8, w - 16, h - 16);
     c.lineWidth = 4; c.strokeStyle = 'rgba(255,210,140,0.35)'; c.strokeRect(20, 20, w - 40, h - 40);
-    c.font = 'bold 118px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    let px = 118; c.font = `bold ${px}px Georgia, serif`;
+    while (px > 60 && c.measureText(text).width > w - 64) { px -= 4; c.font = `bold ${px}px Georgia, serif`; }   // (long names: smaller letters, inside the frame)
+    c.textAlign = 'center'; c.textBaseline = 'middle';
     const x = w / 2, y = h / 2 + 8;
     c.fillStyle = 'rgba(15,6,2,0.85)'; c.fillText(text, x + 3, y + 4);           // the cut
     const gold = c.createLinearGradient(0, y - 60, 0, y + 60);
@@ -1021,7 +1023,7 @@ function townProps(L, colliders, animated) {
     put(bench(), rr * Math.cos(a), rr * Math.sin(a), sz, a);   // (a bench's front is its +x: out to the view)
     colliders.push({ x: rr * Math.cos(a), y: rr * Math.sin(a), r: 1.0, zMin: sz - 1, zMax: sz + 1.2 });
   }
-  put(snowman(r), 24 * Math.cos(-1.2), 24 * Math.sin(-1.2), sz, 0.3);
+  put(snowman(r), 24 * Math.cos(-1.2), 24 * Math.sin(-1.2), sz, -1.2);   // (facing out, like the benches)
   colliders.push({ x: 24 * Math.cos(-1.2), y: 24 * Math.sin(-1.2), r: 0.8, zMin: sz - 1, zMax: sz + 3.5 });
   { const fx = 21 * Math.cos(2.1), fy = 21 * Math.sin(2.1), fir = [];
     [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y]) => { const c = new THREE.ConeGeometry(rad, h, 8); c.translate(0, y + h / 2, 0); fir.push(clean(tint(c, '#2f7d46'))); });
