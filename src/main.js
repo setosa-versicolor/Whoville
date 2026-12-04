@@ -256,7 +256,7 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
 let paused = true, playMode = null;
-let lairInside = false, lairFound = false, lairSnow;
+let lairInside = false, lairFound = false, lairSnow, lairDim = 0;
 let houseTags = null, sackTags = null;   // (menus up: Chuck waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
@@ -447,6 +447,9 @@ function frameBody() {
   if (L.lairGroup) {
     const inside = L.inLair(player.pos.x, player.pos.y), near = Math.hypot(player.pos.x - L.lair.x, player.pos.y - L.lair.y) < 16;
     L.lairGroup.userData.lairOn += ((near ? 1 : 0) - L.lairGroup.userData.lairOn) * Math.min(1, dt * 1.5);
+    // Under the rock the open sky's light fades (it otherwise tints every up-facing stone blue).
+    lairDim += ((inside ? 1 : 0) - lairDim) * Math.min(1, dt * 2);
+    hemi.intensity = MODES[mode].hemi[2] * (1 - 0.75 * lairDim);
     if (inside !== lairInside) { lairInside = inside; if (inside) { lairSnow = wind.snowOverride; wind.snowOverride = 0; if (!lairFound) { lairFound = true; toast('You found the lair! Home, sweet humbug.'); } } else wind.snowOverride = lairSnow; }
   }
   else player.updateCamera?.(dt);

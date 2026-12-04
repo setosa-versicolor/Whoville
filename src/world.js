@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { lairTextures, texMat } from './lairmats.js';
 import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util3d.js';
 import { singleHouse } from './houses.js';
 import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
@@ -1293,112 +1295,209 @@ function stoops(L) {
 }
 
 // Chuck's lair, at the very top of Mount Crumpit (an Easter egg for whoever climbs that far):
-// a hollow of lumpy, snow-capped rock with a crooked doorway facing down the trail, and inside,
-// by the light of one warm lantern, his grumpy little home. Built in a local frame: origin on the
-// floor at the lair's centre, +z toward the doorway (south), then placed in the world.
+// a hollow of weathered, snow-capped granite with a rough stone arch for a doorway facing down the
+// trail, and inside, by the light of one warm lantern, his grumpy little home. Built in a local
+// frame: origin on the floor at the lair's centre, +z toward the doorway (south), then placed in the
+// world. Surfaces are painted at load (lairmats.js): rock, planks, velvet, braids, patchwork, knit.
 function caveMouth(L, colliders = [], animated = []) {
   const A = L.lair, g = new THREE.Group();
   g.position.copy(V(A.x, A.y, A.z));
-  const r = rng('grinch-lair');
+  const r = rng('grinch-lair'), TX = lairTextures(), TAU = Math.PI * 2;
   const hash = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); };
-  const lumpy = (x, y, z) => { let n = 0, f = 1, a = 0.5; for (let o = 0; o < 3; o++) { const X = x * f, Y = y * f, Z = z * f; n += a * (hash(Math.floor(X), Math.floor(Y), Math.floor(Z)) - 0.5); f *= 2.1; a *= 0.5; } return n; };
+  // Smooth 3D value noise (the rock's shape), and a few octaves of it.
+  const vn = (x, y, z) => {
+    const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z), s = (t) => t * t * (3 - 2 * t), fx = s(x - X), fy = s(y - Y), fz = s(z - Z);
+    const l = (a, b, t) => a + (b - a) * t, h = (i, j, k) => hash(X + i, Y + j, Z + k);
+    return l(l(l(h(0, 0, 0), h(1, 0, 0), fx), l(h(0, 1, 0), h(1, 1, 0), fx), fy), l(l(h(0, 0, 1), h(1, 0, 1), fx), l(h(0, 1, 1), h(1, 1, 1), fx), fy), fz);
+  };
+  const fbm3 = (x, y, z, o = 4) => { let n = 0, a = 0.5, f = 1, t = 0; for (let k = 0; k < o; k++) { n += a * vn(x * f, y * f, z * f); t += a; a *= 0.5; f *= 2.03; } return n / t; };
   const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, ...o });
   const canvasMat = (w, h, draw, o = {}) => new THREE.MeshStandardMaterial({ map: canvasTexture(w, h, draw), roughness: 0.9, ...o });
+  const rockMat = texMat(TX.rock, { normal: 1.3, vertexColors: true, roughness: 0.93 });
+  const woodMat = (rep = [1, 1], o) => texMat(TX.wood, { repeat: rep, normal: 0.8, roughness: 0.8, ...o });
+  const add = (geo, m, x = 0, y = 0, z = 0, o = {}) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); if (o.ry) me.rotation.y = o.ry; if (o.rx) me.rotation.x = o.rx; if (o.rz) me.rotation.z = o.rz; me.castShadow = o.cast ?? true; me.receiveShadow = true; (o.to ?? g).add(me); return me; };
 
-  // ---- the rock: a lumpy dome, the doorway cut out of its front, snow on its top ----
-  {
-    const dome = new THREE.SphereGeometry(1, 56, 22, 0, Math.PI * 2, 0, Math.PI / 2).toNonIndexed();
-    const P = dome.attributes.position, keep = [];
-    const RX = (A.r + A.R) / 2, RY = A.hc + 0.55;
-    for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + lumpy(x * 3, y * 3, z * 3) * 0.22 * Math.min(1, y * 4 + 0.15);
-      P.setXYZ(i, x * RX * k, y * RY * k, z * RX * k);
-    }
+  // UVs for rock, one triangle at a time: projected along the face's main axis (no stretching on any side).
+  const boxUV = (geo, scale) => {
+    const P = geo.attributes.position, uv = new Float32Array(P.count * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
     for (let t = 0; t < P.count; t += 3) {
-      const cx = (P.getX(t) + P.getX(t + 1) + P.getX(t + 2)) / 3, cy = (P.getY(t) + P.getY(t + 1) + P.getY(t + 2)) / 3, cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3;
-      if (cz > 2 && (cx / A.door) ** 2 + (cy / A.doorH) ** 2 < 1) continue;   // the doorway
-      keep.push(t);
+      a.fromBufferAttribute(P, t); b.fromBufferAttribute(P, t + 1); c.fromBufferAttribute(P, t + 2);
+      n.subVectors(c, b).cross(a.clone().sub(b)); const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+      for (let v = 0; v < 3; v++) { const p = [a, b, c][v]; const [s, q] = ax >= ay && ax >= az ? [p.z, p.y] : ay >= az ? [p.x, p.z] : [p.x, p.y]; uv[(t + v) * 2] = s / scale; uv[(t + v) * 2 + 1] = q / scale; }
     }
-    const pos = new Float32Array(keep.length * 9);
-    keep.forEach((t, i) => { for (let v = 0; v < 3; v++) pos.set([P.getX(t + v), P.getY(t + v), P.getZ(t + v)], (i * 3 + v) * 3); });
-    const rock = new THREE.BufferGeometry(); rock.setAttribute('position', new THREE.BufferAttribute(pos, 3)); rock.computeVertexNormals();
-    const N = rock.attributes.normal, col = new Float32Array(pos.length), c = new THREE.Color();
-    for (let i = 0; i < pos.length / 3; i++) {
-      const y = pos[i * 3 + 1], up = N.getY(i), snow = up > 0.45 && y > 1.6 + hash(i, 1, 2) * 1.2;
-      c.set(snow ? '#f4f8ff' : hash(Math.floor(pos[i * 3] * 2), Math.floor(y * 2), Math.floor(pos[i * 3 + 2] * 2)) < 0.5 ? '#6f7686' : '#5f6574');
-      col.set([c.r, c.g, c.b], i * 3);
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  };
+  // Crevices darker than ridges: k (how far a vertex was pushed out) becomes a shade.
+  const shade = (geo, k, lo, hi, dark = 0.5) => {
+    const col = new Float32Array(geo.attributes.position.count * 3);
+    for (let i = 0; i < k.length; i++) { const s = dark + (1 - dark) * Math.min(1, Math.max(0, (k[i] - lo) / (hi - lo))); col[i * 3] = s; col[i * 3 + 1] = s; col[i * 3 + 2] = s * 1.02; }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  };
+  // Snow lying on the up-facing parts of a rock: those triangles, lifted off it, thinning to nothing at the edges.
+  const snowOn = (geo, test) => {
+    const P = geo.attributes.position, N = geo.attributes.normal, I = geo.index.array, on = [], used = new Map(), edge = new Set();
+    for (let t = 0; t < I.length; t += 3) {
+      const ok = [0, 1, 2].every((v) => test(P.getX(I[t + v]), P.getY(I[t + v]), P.getZ(I[t + v]), N.getY(I[t + v]), I[t + v]));
+      if (ok) on.push(t); else for (let v = 0; v < 3; v++) edge.add(I[t + v]);
     }
-    rock.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    const m = new THREE.Mesh(rock, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true, side: THREE.DoubleSide }));
-    m.castShadow = true; m.receiveShadow = true; g.add(m);
-    // Rough boulders round the foot, and an arch of rock framing the doorway.
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2 + r() * 0.2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.42) continue;
-      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7 + r() * 0.7, 0), mat('#656b7a', { flatShading: true }));
-      b.position.set(Math.cos(a) * (A.R + 0.2), 0.25, Math.sin(a) * (A.R + 0.2)); b.rotation.set(r() * 3, r() * 3, r() * 3); b.castShadow = true; g.add(b);
+    const pos = [], idx = [];
+    for (const t of on) for (let v = 0; v < 3; v++) {
+      const i = I[t + v];
+      if (!used.has(i)) { const d = edge.has(i) ? 0.02 : 0.1 + 0.1 * N.getY(i) + hash(i, 3, 1) * 0.05; used.set(i, pos.length / 3); pos.push(P.getX(i) + N.getX(i) * d, P.getY(i) + N.getY(i) * d, P.getZ(i) + N.getZ(i) * d); }
+      idx.push(used.get(i));
     }
-    const arch = [];
-    for (let k = 0; k <= 16; k++) { const t = (k / 16) * Math.PI; arch.push(new THREE.Vector3(Math.cos(t) * A.door, Math.sin(t) * A.doorH, A.r + 0.6 + 0.25 * Math.sin(t))); }
-    g.add(new THREE.Mesh(sweep(arch, 0.42, '#5a6070', { radial: 7, tubular: 24 }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true })));
-    // Icicles along the doorway's top.
-    for (let k = 0; k < 9; k++) { const t = 0.25 + (k / 8) * 0.5, len = 0.25 + r() * 0.5, ic = new THREE.Mesh(new THREE.ConeGeometry(0.06, len, 5), mat('#d6ecff', { roughness: 0.1 })); ic.rotation.x = Math.PI; ic.position.set(Math.cos(t * Math.PI) * A.door * 0.9, Math.sin(t * Math.PI) * A.doorH - 0.3 - len / 2, A.r + 0.9); g.add(ic); }
+    const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setIndex(idx); s.computeVertexNormals();
+    return s;
+  };
+
+  // ---- the rock: a craggy dome with ledges, the doorway cut out of its front ----
+  const RX = (A.r + A.R) / 2, RY = A.hc + 0.55;
+  {
+    let dome = new THREE.SphereGeometry(1, 128, 40, 0, TAU, 0, Math.PI / 2);
+    dome.deleteAttribute('uv'); dome.deleteAttribute('normal'); dome = mergeVertices(dome);
+    const P = dome.attributes.position, K = new Float32Array(P.count);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), m = Math.min(1, y * 4 + 0.12);
+      const big = fbm3(x * 1.8 + 3, y * 1.8, z * 1.8) - 0.5, fine = fbm3(x * 6, y * 6 + 7, z * 6, 3) - 0.5;
+      const band = y * RY * 1.4 + big * 1.6, ledge = Math.pow(Math.max(0, Math.sin(band * Math.PI)), 6);   // strata: lips of rock every so often
+      const k = 1 + (big * 0.36 + fine * 0.09 + ledge * 0.06) * m;
+      K[i] = k; P.setXYZ(i, x * RX * k, y < 1e-4 ? -0.8 : y * RY * (1 + (k - 1) * 0.7), z * RX * k);   // (the foot runs on underground, so no moonlight slips in under its shadow)
+    }
+    // The doorway.
+    const I = dome.index.array, keep = [];
+    for (let t = 0; t < I.length; t += 3) {
+      let cx = 0, cy = 0, cz = 0; for (let v = 0; v < 3; v++) { cx += P.getX(I[t + v]) / 3; cy += P.getY(I[t + v]) / 3; cz += P.getZ(I[t + v]) / 3; }
+      if (cz > 2 && (cx / A.door) ** 2 + (cy / A.doorH) ** 2 < 1) continue;
+      keep.push(I[t], I[t + 1], I[t + 2]);
+    }
+    dome.setIndex(keep); dome.computeVertexNormals();
+    // Snow on its shoulders and crown (outside only: the cap sits just beyond the rock).
+    const cap = snowOn(dome, (x, y, z, ny, i) => ny > 0.5 && y > 1.9 + hash(i, 9, 2) * 1.1);
+    add(cap, SNOW, 0, 0, 0, { cast: false });
+    // Textured like the boulders: each triangle projected along its main axis (no pinching at the crown).
+    const rock = dome.toNonIndexed(), Q = rock.attributes.position;
+    boxUV(rock, 2.6);
+    const Kn = new Float32Array(Q.count), idx = dome.index.array; for (let i = 0; i < idx.length; i++) Kn[i] = K[idx[i]];
+    shade(rock, Kn, 0.86, 1.14, 0.6);
+    { const C = rock.attributes.color; for (let i = 0; i < Q.count; i++) { const h = Math.min(1, Math.max(0, Q.getY(i) / 1.3)), ao = 0.25 + 0.75 * h * h * (3 - 2 * h); C.setXYZ(i, C.getX(i) * ao, C.getY(i) * ao, C.getZ(i) * ao); } }   // dark where it meets the floor (no sky glow along its foot)
+    const m = add(rock, rockMat.clone()); m.material.side = THREE.DoubleSide;
+  }
+
+  // ---- boulders round the foot, and stacked stones arching over the doorway ----
+  const stones = [], stoneSnow = [], mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const boulder = (rad, [sx, sy, sz], at, rot, seed, snowy = true) => {
+    let b = new THREE.IcosahedronGeometry(1, 3); b.deleteAttribute('uv'); b.deleteAttribute('normal'); b = mergeVertices(b);
+    const P = b.attributes.position, K = new Float32Array(P.count);
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      const k = 1 + (fbm3(x * 1.4 + seed, y * 1.4, z * 1.4) - 0.5) * 0.7 + (fbm3(x * 4 + seed, y * 4, z * 4, 3) - 0.5) * 0.18;
+      let yy = y * k; if (yy < -0.4) yy = -0.4 + (yy + 0.4) * 0.15;   // a flat-ish bottom to sit on
+      K[i] = k; P.setXYZ(i, x * k * rad * sx, yy * rad * sy, z * k * rad * sz);
+    }
+    b.computeVertexNormals();
+    mtx.compose(at, q.setFromEuler(e.set(...rot)), new THREE.Vector3(1, 1, 1)); b.applyMatrix4(mtx);
+    if (snowy) stoneSnow.push(snowOn(b, (x, y, z, ny) => ny > 0.62));
+    const nb = b.toNonIndexed(), idx = b.index.array, Kn = new Float32Array(nb.attributes.position.count); for (let i = 0; i < idx.length; i++) Kn[i] = K[idx[i]];
+    boxUV(nb, 3.4); shade(nb, Kn, 0.8, 1.2, 0.55); stones.push(nb);
+  };
+  for (let k = 0; k < 18; k++) {
+    const a = (k / 18) * TAU + r() * 0.2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.42) continue;
+    const s = 0.6 + r() * 0.75;
+    const sc = [1 + r() * 0.4, 0.7 + r() * 0.3, 1 + r() * 0.3], d = RX * 1.1 + s * Math.max(sc[0], sc[2]) * 1.3;   // (clear of the wall: none poking through inside)
+    boulder(s, sc, new THREE.Vector3(Math.cos(a) * d, s * 0.3, Math.sin(a) * d), [0, r() * TAU, 0], k * 3.1);
+  }
+  // The arch: stones following the doorway's curve, set into the rock face, a big one on top.
+  const faceZ = (x, y) => RX * Math.sqrt(Math.max(0.05, 1 - (y / RY) ** 2 - (x / RX) ** 2));
+  for (let k = 0; k <= 10; k++) {
+    const t = (k / 10) * Math.PI, x = Math.cos(t) * (A.door + 0.3), y = Math.sin(t) * (A.doorH + 0.28), big = k === 5;
+    const s = big ? 0.62 : 0.42 + r() * 0.1;
+    boulder(s, big ? [1.5, 0.85, 0.9] : [1.05, 0.8, 0.85], new THREE.Vector3(x, Math.max(s * 0.6, y), faceZ(x, y) + 0.05), [r() * 0.3, 0, t + Math.PI / 2], 50 + k * 1.7, y > 1.2);
+  }
+  // Rubble round the floor's edge, inside.
+  for (let k = 0; k < 26; k++) {
+    const a = (k / 26) * TAU + r() * 0.15; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.36) continue;
+    const s = 0.18 + r() * 0.26;
+    boulder(s, [1.2, 0.7, 1], new THREE.Vector3(Math.cos(a) * (A.r - 0.05 - r() * 0.3), s * 0.25, Math.sin(a) * (A.r - 0.05 - r() * 0.3)), [0, r() * TAU, 0], 90 + k, false);
+  }
+  add(mergeGeometries(stones), rockMat);
+  add(mergeGeometries(stoneSnow), SNOW, 0, 0, 0, { cast: false });
+  // Icicles along the arch's underside: clear, glinting ice.
+  const ice = mat('#cfe6ff', { roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.85 });
+  for (let k = 0; k < 13; k++) {
+    const t = 0.2 + (k / 12) * 0.6, len = 0.2 + r() * 0.55, x = Math.cos(t * Math.PI) * (A.door + 0.05), y = Math.sin(t * Math.PI) * A.doorH;
+    const ic = new THREE.LatheGeometry([new THREE.Vector2(0.0, -len), new THREE.Vector2(0.025, -len * 0.6), new THREE.Vector2(0.05, -len * 0.25), new THREE.Vector2(0.07, 0)], 7);
+    add(ic, ice, x, y + 0.02, faceZ(x, y) - 0.1, { cast: false });
   }
   // Walls you can't walk through (a ring of colliders, open at the doorway).
   for (let k = 0; k < 44; k++) {
-    const a = (k / 44) * Math.PI * 2, lx = Math.cos(a) * (A.r + 0.5), lz = Math.sin(a) * (A.r + 0.5);
+    const a = (k / 44) * TAU, lx = Math.cos(a) * (A.r + 0.5), lz = Math.sin(a) * (A.r + 0.5);
     if (lz > 0 && Math.abs(lx) < A.door) continue;
     colliders.push({ x: A.x + lx, y: A.y - lz, r: 0.75, zMin: A.z - 1, zMax: A.z + A.hc + 1 });
   }
 
   // ---- outside: a warning sign and a doormat ----
-  const sign = new THREE.Group(); sign.position.set(A.door + 1.4, 0, A.r + 2.2); sign.rotation.set(0, -0.35, 0.08); g.add(sign);
-  const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.5, 0.12), mat('#5b3d27')); post.position.y = 0.75; sign.add(post);
-  const board = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.55, 0.06), [mat('#7a5230'), mat('#7a5230'), mat('#7a5230'), mat('#7a5230'), canvasMat(256, 108, (c, w, h) => {
-    c.fillStyle = '#8a5d36'; c.fillRect(0, 0, w, h); c.fillStyle = '#2b160c'; c.font = 'bold 44px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.save(); c.translate(w / 2, h / 2); c.rotate(-0.04); c.fillText('KEEP OUT!', 0, -6); c.font = 'italic 20px Georgia, serif'; c.fillText('(this means YOU)', 0, 30); c.restore();
-  }), mat('#7a5230')]);
-  board.position.y = 1.25; sign.add(board);
-  const doormat = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), canvasMat(256, 144, (c, w, h) => {
-    c.fillStyle = '#6b5532'; c.fillRect(0, 0, w, h); c.strokeStyle = '#4a3a20'; c.lineWidth = 8; c.strokeRect(6, 6, w - 12, h - 12);
+  const woodImg = TX.wood.map.image;
+  const sign = new THREE.Group(); sign.position.set(A.door + 1.5, 0, A.r + 2.3); sign.rotation.set(0, -0.35, 0.08); g.add(sign);
+  add(new THREE.CylinderGeometry(0.06, 0.07, 1.6, 7), woodMat([0.3, 1]), 0, 0.8, 0, { to: sign });
+  const signFace = canvasMat(256, 112, (c, w, h) => {
+    c.drawImage(woodImg, 0, 0, w, h); c.fillStyle = 'rgba(40,20,8,0.15)'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#1e0f06'; c.font = 'bold 44px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.save(); c.translate(w / 2, h / 2); c.rotate(-0.04); c.fillText('KEEP OUT!', 0, -8); c.font = 'italic 20px Georgia, serif'; c.fillText('(this means YOU)', 0, 30); c.restore();
+  }, { normalMap: TX.wood.normalMap, normalScale: new THREE.Vector2(0.6, 0.6) });
+  const wm = woodMat(), board = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.55, 0.07, 2, 0.02), [wm, wm, wm, wm, signFace, wm]);
+  board.position.y = 1.3; board.castShadow = true; sign.add(board);
+  for (const sx of [-0.55, 0.55]) add(new THREE.CylinderGeometry(0.02, 0.02, 0.02, 6), mat('#3a3a3a', { metalness: 0.7, roughness: 0.4 }), sx, 1.3, 0.04, { rx: Math.PI / 2, to: sign, cast: false });   // nails
+  const doormat = new THREE.Mesh(new RoundedBoxGeometry(1.6, 0.04, 0.9, 2, 0.015), canvasMat(256, 144, (c, w, h) => {
+    c.fillStyle = '#7a6236'; c.fillRect(0, 0, w, h);
+    for (let k = 0; k < 2600; k++) { const x = r() * w, y = r() * h, a = r() * Math.PI; c.strokeStyle = `rgba(${40 + r() * 60},${30 + r() * 40},${10 + r() * 20},0.5)`; c.lineWidth = 1; c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 4, y + Math.sin(a) * 4); c.stroke(); }   // coir bristles
+    c.strokeStyle = '#3e2f16'; c.lineWidth = 8; c.strokeRect(8, 8, w - 16, h - 16);
     c.fillStyle = '#2a1c0c'; c.font = 'bold 46px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('GO AWAY', w / 2, h / 2 + 3);
-  }));
-  doormat.rotation.x = -Math.PI / 2; doormat.position.set(0, 0.07, A.r + 1.1); g.add(doormat);
+  }, { roughness: 1 }));
+  doormat.position.set(0, 0.09, A.r + 1.1); doormat.rotation.y = 0.05; doormat.receiveShadow = true; g.add(doormat);
 
   // ---- inside ----
-  // A plank floor and a round, braided rag rug.
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(A.r + 0.4, 40), canvasMat(512, 512, (c, w) => {
-    for (let k = 0; k < 16; k++) { c.fillStyle = k % 2 ? '#6b4a2e' : '#5e4128'; c.fillRect(0, (k * w) / 16, w, w / 16); c.fillStyle = 'rgba(30,15,5,0.5)'; c.fillRect(0, ((k + 1) * w) / 16 - 2, w, 2); }
-  }));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = 0.06; floor.receiveShadow = true; g.add(floor);
-  const rug = new THREE.Mesh(new THREE.CircleGeometry(2.1, 40), canvasMat(256, 256, (c, w) => {
-    const cols = ['#7a2d2a', '#d8b04a', '#4a2e6b', '#2f6b33'];
-    for (let k = 12; k > 0; k--) { c.fillStyle = cols[k % 4]; c.beginPath(); c.arc(w / 2, w / 2, (k / 12) * (w / 2), 0, Math.PI * 2); c.fill(); }
-  }));
-  rug.rotation.x = -Math.PI / 2; rug.position.set(0.3, 0.08, 0.6); g.add(rug);
-  // His lumpy armchair, patched, facing the doorway (the view down to Hooville).
+  // Worn floorboards, and a braided rag rug.
+  const floor = add(new THREE.CircleGeometry(RX + 0.8, 64), texMat(TX.planks, { repeat: [2.2, 2.2], normal: 1, roughness: 0.82 }), 0, 0.06, 0, { rx: -Math.PI / 2, cast: false });
+  add(new THREE.CylinderGeometry(2.1, 2.12, 0.04, 64), texMat(TX.rug, { normal: 1.3, roughness: 1, color: '#e0d4c8' }), 0.3, 0.08, 0.6, { cast: false });
+  // His lumpy armchair: plum velvet gone shiny with wear, a mustard patch, a spring poking out.
   const chair = new THREE.Group(); chair.position.set(-1.6, 0, -2.4); chair.rotation.y = 0.5; g.add(chair);
-  const plum = mat('#5a2a5e', { roughness: 0.95 }), mustard = mat('#c9952e', { roughness: 0.95 });
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.5, 1.1), plum); seat.position.y = 0.45; chair.add(seat);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.5, 0.35), plum); back.position.set(0, 1.1, -0.55); back.rotation.x = -0.12; chair.add(back);
-  for (const sx of [-1, 1]) { const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 0.8, 4, 8), plum); arm.rotation.x = Math.PI / 2; arm.position.set(sx * 0.68, 0.85, -0.05); chair.add(arm); }
-  const patch = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.02), mustard); patch.position.set(0.25, 1.25, -0.36); patch.rotation.set(-0.12, 0, 0.3); chair.add(patch);
-  const spring = []; for (let k = 0; k <= 20; k++) { const t = k / 20; spring.push(new THREE.Vector3(-0.35 + Math.cos(t * 30) * 0.06, 0.72 + t * 0.22, 0.1 + Math.sin(t * 30) * 0.06)); }
-  chair.add(new THREE.Mesh(sweep(spring, 0.012, '#c0c0c8', { radial: 4, tubular: 40 }), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.3 })));   // a spring poking out
+  const velvet = texMat(TX.velvet, { repeat: [1.5, 1.5], normal: 0.9, roughness: 0.75 });
+  add(new RoundedBoxGeometry(1.3, 0.45, 1.1, 3, 0.1), velvet, 0, 0.42, 0, { to: chair });
+  add(new RoundedBoxGeometry(1.08, 0.2, 0.9, 3, 0.09), velvet, 0, 0.72, 0.06, { to: chair, rx: -0.04 });                // the cushion, sagging
+  add(new RoundedBoxGeometry(1.4, 1.5, 0.35, 3, 0.15), velvet, 0, 1.1, -0.55, { to: chair, rx: -0.12 });
+  for (const sx of [-1, 1]) add(new RoundedBoxGeometry(0.3, 0.42, 1.12, 3, 0.13), velvet, sx * 0.66, 0.78, 0, { to: chair });
+  for (let k = 0; k < 6; k++) add(new THREE.SphereGeometry(0.035, 8, 6), mat('#2a1030', { roughness: 0.5 }), -0.4 + (k % 3) * 0.4, 0.95 + Math.floor(k / 3) * 0.42, -0.36 + Math.floor(k / 3) * 0.05, { to: chair, cast: false });   // tufting buttons
+  for (const [fx, fz] of [[-0.55, 0.45], [0.55, 0.45], [-0.55, -0.6], [0.55, -0.6]]) add(new THREE.CylinderGeometry(0.06, 0.04, 0.2, 8), woodMat([0.2, 0.3]), fx, 0.1, fz, { to: chair });
+  add(new RoundedBoxGeometry(0.42, 0.36, 0.03, 2, 0.01), texMat(TX.quilt, { repeat: [0.17, 0.17], normal: 1.5 }), 0.25, 1.25, -0.36, { to: chair, rx: -0.12, rz: 0.3, cast: false });
+  const spring = []; for (let k = 0; k <= 20; k++) { const t = k / 20; spring.push(new THREE.Vector3(-0.35 + Math.cos(t * 30) * 0.06, 0.8 + t * 0.22, 0.1 + Math.sin(t * 30) * 0.06)); }
+  chair.add(new THREE.Mesh(sweep(spring, 0.012, '#c0c0c8', { radial: 4, tubular: 40 }), new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.8, roughness: 0.3 })));
   // A rickety table with a mug of something murky and a pair of binoculars (for spying on townsfolk).
   const table = new THREE.Group(); table.position.set(0.9, 0, -2.0); g.add(table);
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.07, 14), mat('#7a5230')); top.position.y = 0.8; top.rotation.z = 0.04; table.add(top);
-  for (let k = 0; k < 3; k++) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.8, 5), mat('#5b3d27')); const a = (k / 3) * Math.PI * 2; leg.position.set(Math.cos(a) * 0.4, 0.4, Math.sin(a) * 0.4); leg.rotation.z = (k === 1 ? 0.12 : -0.05); table.add(leg); }
-  const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.18, 10), mat('#3f8f3a')); mug.position.set(-0.2, 0.93, 0.1); table.add(mug);
-  const goo = new THREE.Mesh(new THREE.CircleGeometry(0.08, 10), mat('#6b7a1a', { roughness: 0.2 })); goo.rotation.x = -Math.PI / 2; goo.position.set(-0.2, 1.015, 0.1); table.add(goo);
-  for (const sx of [-1, 1]) { const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.22, 10), mat('#222', { metalness: 0.5, roughness: 0.4 })); lens.rotation.z = Math.PI / 2; lens.position.set(0.2, 0.9, 0.1 + sx * 0.08); lens.rotation.y = 0.4; table.add(lens); }
+  add(new THREE.CylinderGeometry(0.6, 0.62, 0.07, 28), woodMat([1, 1]), 0, 0.8, 0, { to: table, rz: 0.04 });
+  for (let k = 0; k < 3; k++) { const a = (k / 3) * TAU; add(new THREE.CylinderGeometry(0.035, 0.05, 0.8, 8), woodMat([0.2, 1]), Math.cos(a) * 0.4, 0.4, Math.sin(a) * 0.4, { to: table, rz: k === 1 ? 0.12 : -0.05 }); }
+  const glaze = mat('#3f8f3a', { roughness: 0.3 });
+  add(new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.075, 0), new THREE.Vector2(0.085, 0.02), new THREE.Vector2(0.09, 0.17), new THREE.Vector2(0.095, 0.18), new THREE.Vector2(0.082, 0.18), new THREE.Vector2(0.078, 0.03)], 16), glaze, -0.2, 0.835, 0.1, { to: table });
+  add(new THREE.TorusGeometry(0.05, 0.013, 6, 12, Math.PI * 1.3), glaze, -0.11, 0.93, 0.1, { to: table, rz: -Math.PI * 0.65 });
+  add(new THREE.CircleGeometry(0.08, 14), mat('#5e6a14', { roughness: 0.15 }), -0.2, 0.995, 0.1, { to: table, rx: -Math.PI / 2, cast: false });
+  const binoc = new THREE.Group(); binoc.position.set(0.2, 0.9, 0.1); binoc.rotation.y = 0.4; table.add(binoc);
+  for (const sx of [-1, 1]) {
+    add(new THREE.CylinderGeometry(0.055, 0.065, 0.22, 14), mat('#1f2022', { metalness: 0.4, roughness: 0.45 }), 0, 0, sx * 0.075, { to: binoc, rz: Math.PI / 2 });
+    add(new THREE.CircleGeometry(0.05, 14), mat('#5d7f9a', { metalness: 0.9, roughness: 0.05 }), 0.111, 0, sx * 0.075, { to: binoc, ry: Math.PI / 2, cast: false });
+  }
+  add(new THREE.BoxGeometry(0.08, 0.03, 0.08), mat('#1f2022'), 0, 0.03, 0, { to: binoc });
   // The lantern: hung from the ceiling on a chain, the one warm light up here.
   const lan = new THREE.Group(); lan.position.set(0, A.hc - 1.6, -0.4); g.add(lan);
-  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.2, 4), mat('#2a2826')); chain.position.y = 0.85; lan.add(chain);
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.36, 8), new THREE.MeshBasicMaterial({ color: '#ffcf7a' })); lan.add(glass);
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.22, 8), mat('#2a2826')); cap.position.y = 0.29; lan.add(cap);
+  const iron = mat('#2a2826', { metalness: 0.6, roughness: 0.5 });
+  add(new THREE.CylinderGeometry(0.012, 0.012, 1.2, 4), iron, 0, 0.85, 0, { to: lan, cast: false });
+  add(new THREE.CylinderGeometry(0.15, 0.19, 0.34, 10), new THREE.MeshBasicMaterial({ color: '#ffcf7a' }), 0, 0, 0, { to: lan, cast: false });
+  add(new THREE.ConeGeometry(0.035, 0.12, 8), new THREE.MeshBasicMaterial({ color: '#fff3c0' }), 0, -0.04, 0, { to: lan, cast: false });   // the flame
+  for (let k = 0; k < 4; k++) { const a = (k / 4) * TAU + Math.PI / 4; add(new THREE.BoxGeometry(0.022, 0.38, 0.022), iron, Math.cos(a) * 0.185, 0, Math.sin(a) * 0.185, { to: lan, cast: false }); }
+  for (const [y, rr] of [[-0.19, 0.21], [0.18, 0.17]]) add(new THREE.TorusGeometry(rr, 0.016, 5, 20), iron, 0, y, 0, { to: lan, rx: Math.PI / 2, cast: false });
+  add(new THREE.ConeGeometry(0.25, 0.2, 10), iron, 0, 0.3, 0, { to: lan, cast: false });
+  add(new THREE.TorusGeometry(0.05, 0.012, 5, 12), iron, 0, 0.43, 0, { to: lan, cast: false });
   const light = new THREE.PointLight('#ffb25e', 0, 13, 1.4); light.position.copy(lan.position).add(new THREE.Vector3(0, -0.1, 0)); g.add(light);
   g.userData.lairLight = light;
-  animated.push((t) => { lan.rotation.z = Math.sin(t * 0.9) * 0.04; light.intensity = g.userData.lairOn * (14 + Math.sin(t * 11) * Math.sin(t * 4.3) * 1.2); });
+  animated.push((t) => { lan.rotation.z = Math.sin(t * 0.9) * 0.04; light.intensity = g.userData.lairOn * (22 + Math.sin(t * 11) * Math.sin(t * 4.3) * 1.8); });
   g.userData.lairOn = 0;
   // A wall calendar, every December day crossed off up to the 24th.
   const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 1.1), canvasMat(256, 320, (c, w, h) => {
@@ -1408,40 +1507,70 @@ function caveMouth(L, colliders = [], animated = []) {
     for (let d = 1; d <= 31; d++) { const col = (d - 1) % 7, row = Math.floor((d - 1) / 7), x = 18 + col * 34, y = 92 + row * 48; c.fillStyle = '#333'; c.fillText(String(d), x + 10, y + 6);
       if (d < 25) { c.strokeStyle = '#b8262a'; c.lineWidth = 3; c.beginPath(); c.moveTo(x, y - 10); c.lineTo(x + 22, y + 14); c.moveTo(x + 22, y - 10); c.lineTo(x, y + 14); c.stroke(); }
       if (d === 25) { c.strokeStyle = '#2f6b33'; c.lineWidth = 3; c.beginPath(); c.arc(x + 10, y + 1, 16, 0, Math.PI * 2); c.stroke(); c.fillStyle = '#2f6b33'; c.font = 'bold 13px system-ui'; c.fillText('UGH', x + 10, y + 30); c.font = '16px system-ui, sans-serif'; } }
+    c.fillStyle = 'rgba(90,60,20,0.12)'; c.beginPath(); c.arc(w * 0.8, h * 0.85, 30, 0, Math.PI * 2); c.fill();   // a mug ring
   }));
   cal.position.set(-3.6, 2.0, -4.2); cal.lookAt(0, 2.0, 0); g.add(cal);
-  // A crooked BAH HUMBUG sampler over the chair.
-  const sampler = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), canvasMat(320, 160, (c, w, h) => {
-    c.fillStyle = '#efe4cc'; c.fillRect(0, 0, w, h); c.strokeStyle = '#2f6b33'; c.lineWidth = 12; c.strokeRect(6, 6, w - 12, h - 12);
+  // A crooked BAH HUMBUG sampler over the chair, in a rough wooden frame.
+  const sampler = new THREE.Group(); sampler.position.set(2.0, 1.7, -4.6); sampler.lookAt(0, 1.7, 0); sampler.rotateZ(0.12); g.add(sampler);
+  sampler.add(new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), canvasMat(320, 160, (c, w, h) => {
+    c.fillStyle = '#efe4cc'; c.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 3) { c.fillStyle = 'rgba(120,100,70,0.08)'; c.fillRect(0, y, w, 1); }   // linen
+    c.strokeStyle = '#2f6b33'; c.lineWidth = 6; c.setLineDash([6, 4]); c.strokeRect(14, 14, w - 28, h - 28); c.setLineDash([]);
     c.fillStyle = '#7a2d2a'; c.font = 'bold 46px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('BAH', w / 2, h / 2 - 22); c.fillText('HUMBUG', w / 2, h / 2 + 26);
-  }));
-  sampler.position.set(2.0, 1.7, -4.6); sampler.lookAt(0, 1.7, 0); sampler.rotateZ(0.12); g.add(sampler);
+  }, { roughness: 1 })));
+  for (const [x, y, w, h] of [[0, 0.44, 1.76, 0.08], [0, -0.44, 1.76, 0.08], [0.84, 0, 0.08, 0.8], [-0.84, 0, 0.08, 0.8]]) add(new THREE.BoxGeometry(w, h, 0.05), woodMat([w, h]), x, y, 0.01, { to: sampler, cast: false });
   // A heap of tangled, stolen string lights, still glowing.
   const tangle = [];
-  { let p = new THREE.Vector3(2.6, 0.3, -3.0); for (let k = 0; k < 90; k++) { p = p.clone().add(new THREE.Vector3((r() - 0.5) * 0.35, (r() - 0.45) * 0.18, (r() - 0.5) * 0.35)); p.y = Math.max(0.12, Math.min(0.75, p.y)); p.x = 2.6 + Math.max(-0.7, Math.min(0.7, p.x - 2.6)); p.z = -3.0 + Math.max(-0.7, Math.min(0.7, p.z + 3.0)); tangle.push(p); } }
-  g.add(new THREE.Mesh(sweep(tangle, 0.02, '#2a4a2a', { radial: 4, tubular: 260 }), new THREE.MeshStandardMaterial({ vertexColors: true })));
+  { let p = new THREE.Vector3(2.6, 0.3, -3.0); for (let k = 0; k < 90; k++) { p = p.clone().add(new THREE.Vector3((r() - 0.5) * 0.35, (r() - 0.45) * 0.18, (r() - 0.5) * 0.35)); p.y = Math.max(0.12, Math.min(0.75, p.y)); p.x = 2.6 + Math.max(-0.7, Math.min(0.7, p.x - 2.6)); p.z = -3.0 + Math.max(-0.6, Math.min(0.6, p.z + 3.0)); tangle.push(p); } }
+  g.add(new THREE.Mesh(sweep(tangle, 0.02, '#2a4a2a', { radial: 4, tubular: 260 }), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 })));
   const BUL = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585'], bulbs = [];
-  tangle.forEach((p, k) => { if (k % 4) return; const b = new THREE.OctahedronGeometry(0.06); b.translate(p.x, p.y, p.z); bulbs.push(clean(tint(b, BUL[k % 5]))); });
+  tangle.forEach((p, k) => { if (k % 4) return; const b = new THREE.SphereGeometry(0.045, 8, 6); b.scale(1, 1.4, 1); b.translate(p.x, p.y, p.z); bulbs.push(clean(tint(b, BUL[k % 5]))); });
   g.add(new THREE.Mesh(mergeGeometries(bulbs), new THREE.MeshBasicMaterial({ vertexColors: true })));
-  // A clothesline of mismatched socks across the back.
+  // A clothesline of mismatched socks across the back: knitted tube socks with striped cuffs.
   const line = [new THREE.Vector3(-3.8, 3.0, -2.6), new THREE.Vector3(0, 2.75, -3.6), new THREE.Vector3(3.6, 3.0, -2.4)];
   g.add(new THREE.Mesh(sweep(new THREE.CatmullRomCurve3(line).getPoints(20), 0.012, '#c9c0a8', { radial: 3, tubular: 20 }), new THREE.MeshStandardMaterial({ vertexColors: true })));
   const SOCK = ['#c8423a', '#2f6b33', '#d8b04a', '#4a2e6b', '#3fa7a0'], curve = new THREE.CatmullRomCurve3(line);
+  const sockPath = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -0.3, 0), new THREE.Vector3(0.02, -0.46, 0), new THREE.Vector3(0.12, -0.53, 0), new THREE.Vector3(0.26, -0.53, 0)]);
+  const sockGeo = new THREE.TubeGeometry(sockPath, 20, 0.07, 10, false);
   for (let k = 1; k < 6; k++) {
     const p = curve.getPoint(k / 6), sock = new THREE.Group(); sock.position.copy(p); sock.rotation.y = Math.atan2(-p.x, -p.z) + Math.PI; g.add(sock);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.05), mat(SOCK[k % 5])); leg.position.y = -0.22; sock.add(leg);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.05), mat(SOCK[(k + 2) % 5])); foot.position.set(0.06, -0.47, 0); sock.add(foot);
+    add(sockGeo, texMat(TX.knit, { repeat: [3, 1], normal: 1.2, color: SOCK[k % 5], roughness: 1 }), 0, -0.02, 0, { to: sock });
+    add(new THREE.TorusGeometry(0.07, 0.022, 6, 14), mat(SOCK[(k + 2) % 5], { roughness: 1 }), 0, -0.04, 0, { to: sock, rx: Math.PI / 2 });
+    add(new THREE.TorusGeometry(0.07, 0.022, 6, 14), mat(SOCK[(k + 2) % 5], { roughness: 1 }), 0, -0.1, 0, { to: sock, rx: Math.PI / 2 });
+    add(new THREE.BoxGeometry(0.04, 0.06, 0.03), woodMat([0.1, 0.1]), 0, 0.02, 0, { to: sock, cast: false });   // a peg
     animated.push((t) => { sock.rotation.z = Math.sin(t * 1.3 + k) * 0.06; });
   }
-  // His bed: a lumpy straw mattress with a patchwork quilt, in a nook.
+  // His bed: a pallet, a lumpy ticking mattress, a patchwork quilt thrown over it.
   const bed = new THREE.Group(); bed.position.set(3.4, 0, 0.6); bed.rotation.y = -1.2; g.add(bed);
-  const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.35, 1.1), mat('#b89a5a')); mattress.position.y = 0.2; bed.add(mattress);
-  const quilt = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.15), canvasMat(128, 96, (c, w, h) => { const cols = ['#7a2d2a', '#d8b04a', '#4a2e6b', '#2f6b33', '#3c6fa8']; for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) { c.fillStyle = cols[(x * 3 + y * 2) % 5]; c.fillRect(x * w / 6, y * h / 4, w / 6, h / 4); } }));
-  quilt.position.set(0.25, 0.42, 0); bed.add(quilt);
-  const pillow = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 6), mat('#e8e0cc')); pillow.scale.set(1, 0.45, 1.3); pillow.position.set(-0.7, 0.45, 0); bed.add(pillow);
-  // A pile of stolen presents, still wrapped, by the door.
-  const GIFT = ['#e2504f', '#3fa7a0', '#f2c14e', '#8a5a9e', '#3c6fa8'];
-  for (let k = 0; k < 7; k++) { const s2 = 0.3 + r() * 0.25, b = new THREE.Mesh(new THREE.BoxGeometry(s2, s2 * 0.8, s2), mat(GIFT[k % 5])); b.position.set(-3.2 + (k % 3) * 0.42 + r() * 0.1, s2 * 0.4 + Math.floor(k / 3) * 0.35, 1.8 + r() * 0.3); b.rotation.y = r(); g.add(b); }
+  add(new RoundedBoxGeometry(2.15, 0.16, 1.25, 2, 0.03), woodMat([2, 1]), 0, 0.08, 0, { to: bed });
+  add(new RoundedBoxGeometry(2.0, 0.3, 1.1, 3, 0.12), texMat(TX.ticking, { repeat: [3, 2], normal: 0.6, roughness: 1 }), 0, 0.31, 0, { to: bed });
+  {
+    const qg = new THREE.PlaneGeometry(1.55, 1.7, 30, 30), Pq = qg.attributes.position;
+    for (let i = 0; i < Pq.count; i++) {
+      const x = Pq.getX(i), w = Pq.getY(i), aw = Math.abs(w), top = 0.49;
+      let y = top + Math.sin(x * 5 + w * 3) * 0.015 + Math.sin(x * 11) * 0.008, z = w;
+      if (aw > 0.56) { z = Math.sign(w) * (0.57 + (aw - 0.56) * 0.1); y = top - (aw - 0.56) * 1.0 + Math.sin(x * 7) * 0.02; }
+      Pq.setXYZ(i, x, y, z);
+    }
+    qg.computeVertexNormals();
+    const qm = texMat(TX.quilt, { repeat: [1.3, 1.4], normal: 1.4, roughness: 1, side: THREE.DoubleSide });
+    add(qg, qm, 0.22, 0, 0, { to: bed });
+  }
+  const pm = texMat(TX.ticking, { repeat: [2, 1], normal: 0.5, color: '#eee4cc', roughness: 1 }); pm.map = null;   // (plain linen: just the weave)
+  add(new RoundedBoxGeometry(0.5, 0.2, 0.85, 4, 0.09), pm, -0.72, 0.56, 0, { to: bed, rz: 0.15 });
+  // A pile of stolen presents, still wrapped and ribboned, by the door.
+  const GIFT = [['#e2504f', '#f2c14e'], ['#3fa7a0', '#e2504f'], ['#f2c14e', '#3c6fa8'], ['#8a5a9e', '#f2c14e'], ['#3c6fa8', '#ffffff']];
+  const wraps = GIFT.map(([p, rb]) => canvasMat(64, 64, (c, w, h) => {
+    c.fillStyle = p; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(255,255,255,0.25)'; for (let k = 0; k < 6; k++) for (let j = 0; j < 6; j++) if ((k + j) % 2 === 0) { c.beginPath(); c.arc(k * 11 + 5, j * 11 + 5, 2, 0, TAU); c.fill(); }
+    c.fillStyle = rb; c.fillRect(w / 2 - 5, 0, 10, h);
+  }, { roughness: 0.55 }));
+  for (let k = 0; k < 7; k++) {
+    const s2 = 0.3 + r() * 0.25, gi = k % 5, x = -3.2 + (k % 3) * 0.42 + r() * 0.1, y = s2 * 0.4 + Math.floor(k / 3) * 0.35, z = 1.8 + r() * 0.3, ry = r();
+    const box = add(new RoundedBoxGeometry(s2, s2 * 0.8, s2, 2, 0.02), wraps[gi], x, y, z, { ry });
+    const bow = new THREE.Group(); bow.position.set(0, s2 * 0.4, 0); box.add(bow);
+    for (const sx of [-1, 1]) add(new THREE.TorusGeometry(0.05, 0.016, 6, 12), mat(GIFT[gi][1], { roughness: 0.4 }), sx * 0.045, 0.035, 0, { to: bow, ry: Math.PI / 2, rz: sx * 0.5, cast: false });
+  }
   return g;
 }
 
