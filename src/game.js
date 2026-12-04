@@ -19,7 +19,7 @@ import { V } from './util3d.js';
 export const LEVELS = [
   { id: 1, name: 'Warm-Up', street: 'oak', villagers: 0, cops: false, blurb: 'Everyone on Oak Street is fast asleep. Sneak down it and pilfer 3 houses.', goals: { pilfer: 3 }, time: 90 },
   { id: 2, name: 'Special Delivery', street: 'oak', villagers: 0, cops: false, blurb: 'Pilfer every house on Oak Street, then get the sacks into your sled.', goals: { pilfer: 4, deliver: 4 }, time: 180 },
-  { id: 3, name: 'Nosy Neighbours', street: 's4', villagers: 7, cops: false, maxSeen: 3, blurb: 'A few night owls are out on Wobble Way. No constable tonight, but if they spot your sacks 3 times the whole street wakes up. Keep out of sight!', goals: { pilfer: 5, deliver: 5 }, time: 360 },
+  { id: 3, name: 'Nosy Neighbours', street: 's4', villagers: 7, cops: false, maxSeen: 3, sled: (L) => L.grotto?.sled, blurb: 'A few night owls are out on Wobble Way. No constable tonight, but if they spot your sacks 3 times the whole street wakes up. Keep out of sight! Your sled is waiting in Wobble Hollow, the cave halfway along.', goals: { pilfer: 5, deliver: 5 }, time: 360 },
   { id: 4, name: 'Heavy Load', street: 'hem', villagers: 0, blurb: 'Pilfer Hem Lane and deliver 8 sacks, at least 5 in one wobbly trip. The streets are empty, but a constable walks the beat: don’t let him see your sacks!', goals: { pilfer: 8, deliver: 8, trip: 5 }, time: 360 },
   { id: 5, name: 'Long Night', street: 's10', blurb: 'Townsfolk and the constable both. Clean out all of Twiddle Row and deliver every sack before dawn.', goals: { pilfer: 10, deliver: 10 }, time: 480 },
   { id: 6, name: 'The Pie Heist', mission: 'bakery', blurb: 'Creep into the Tiered Bakery, swipe the Grand Holiday Pie from under the dozing baker’s nose, and get it to your getaway sled.', goals: { deliver: 1 }, time: 300 },
@@ -59,12 +59,14 @@ export class Game {
     this.targets = this.targetsFor(lv);
     this.safe0 = this.heist.safe;
     this.mission = lv.mission ? this.missions?.get(lv.mission) : null;
+    // The getaway sled: the level's own spot near its street, or back home (missions park their own).
+    const sl = lv.sled?.(this.L); this.heist.moveSled(...(sl ?? []));
     if (this.mission) { this.mission.start(lv); return; }
     // Start at the end of the street, facing along it.
     const st = this.L.streetById[lv.street], p = st.pts[0], q = st.pts[Math.min(4, st.pts.length - 1)];
     this.player.spawn(p[0], p[1], (Math.atan2(q[1] - p[1], q[0] - p[0]) * 180) / Math.PI);
   }
-  stop() { this.mission?.stop(); this.mission = null; this.level = null; if (this.folk) this.folk.rules = { villagers: null, cops: true }; }
+  stop() { this.mission?.stop(); this.mission = null; if (this.level?.sled) this.heist.moveSled(); this.level = null; if (this.folk) this.folk.rules = { villagers: null, cops: true }; }
   // A townsperson saw the sacks: counts against maxSeen. Returns the count so far.
   spotted() { if (this.level && !this.done) this.seen++; return this.seen; }
 

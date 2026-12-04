@@ -180,6 +180,7 @@ export class Player {
     if (this.indoors) return this.indoors.blocks(x, y, z);
     if (z < this.L.terrainHeight(x, y) + 0.5) return true;
     if (this.L.lairRock?.(x, y, z)) return true;
+    const sb = this.L.solidsAt(x, y); if (sb) for (const b of sb) if (b.overhead && z > b.low - 0.4 && z < b.top + 0.3) return true;   // (a rock roof)
     for (const c of this.colliders) if (z > c.zMin && z < c.zMax && Math.hypot(x - c.x, y - c.y) < c.r) return true;
     for (const h of this.houses) {
       if (Math.abs(h.x - x) > 9 || Math.abs(h.y - y) > 9) continue;

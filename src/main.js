@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildLayout } from './layout.js';
 import { buildWorld } from './world.js';
 import { buildHouses } from './houses.js';
+import { buildGrotto } from './grotto.js';
 import { Player } from './chuck.js';
 import { V } from './util3d.js';
 import { Wind } from './snow/wind.js';
@@ -89,6 +90,7 @@ window.__nightLights = nightLights;
 await loadStep('Building 223 houses…', 0.35);
 houses = await buildHouses(L, { lite, renderer, impostors: GPU ? 'gpu' : true });
 scene.add(world, houses.group);
+const grotto = buildGrotto(L); if (grotto) scene.add(grotto);   // (after the houses: its roof clears the tallest)
 
 // Moon and stars for the night sky.
 const moon = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 16), new THREE.MeshBasicMaterial({ color: '#fff8e0', fog: false }));
@@ -642,7 +644,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
   if (mode !== 'night') { mode = 'night'; applyMode(); }
 } });
 game.missions = missions; game.folk = folk; missions.ctx.game = game;
-const overlays = ['menu', 'levels', 'intro', 'result'];
+const overlays = ['menu', 'levels', 'intro', 'result', 'brief'];
 const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function syncTopbar() {
@@ -674,12 +676,15 @@ function openLevels() {
   for (const b of $('levelList').querySelectorAll('[data-level]')) tap(b, () => startLevel(+b.dataset.level));
   show('levels');
 }
-function startLevel(id) {
+// The level's briefing stays up (and the clock waits) until you tap OK. quiet skips it (for tests).
+function startLevel(id, quiet) {
   story.stop();
   const lv = LEVELS.find((l) => l.id === id); if (!lv || lv.soon) return;
   playMode = 'game'; minimap.classList.remove('on'); syncTopbar();
-  game.start(lv); updateHud(); show(null);
-  toast(lv.blurb);
+  game.start(lv); updateHud();
+  if (quiet) { show(null); return; }
+  $('briefTitle').textContent = `Level ${lv.id}: ${lv.name}`; $('briefText').textContent = lv.blurb;
+  show('brief');
 }
 function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
@@ -695,6 +700,8 @@ tap($('pickFree'), startFree);
 tap($('pickGame'), openLevels);
 tap($('levelsBack'), openMenu);
 tap($('introOk'), () => { try { localStorage.setItem('hooville.intro', '1'); } catch { /* private mode */ } playMode ? show(null) : openMenu(); });
+tap($('briefOk'), () => show(null));
+addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && $('brief').classList.contains('on')) { e.preventDefault(); show(null); } });
 tap($('resRetry'), () => startLevel(game.level.id));
 tap($('resNext'), () => startLevel(game.level.id + 1));
 tap($('resMenu'), () => { game.stop(); playMode = null; syncTopbar(); openLevels(); });

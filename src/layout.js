@@ -224,6 +224,27 @@ export function buildLayout(town) {
     }
   });
 
+  // ---------- the Wobble Way terraces (the west face, above the Hill Gate) ----------
+  // Planned rather than grown: Wobble Way runs along the contour the whole way from Tinsel Turn to
+  // Wobble Court, a through street with a row of houses facing it on either side; Wobble Steps
+  // climb to it from Hem Lane; and where the hill rises sheer behind it, Wobble Hollow is carved
+  // into the rock: a little yard of houses under an overhang. Nothing else is scattered over the
+  // slope (see placeLots), so every door here opens onto a street, a yard or a stair.
+  {
+    const wob = streets.find((t) => t.name === 'Wobble Way'), tin = streets.find((t) => t.name === 'Tinsel Turn');
+    if (wob && tin && Math.hypot(wob.pts[0][0] - tin.pts[0][0], wob.pts[0][1] - tin.pts[0][1]) < 70) {
+      // Round the hill on the contour from Tinsel Turn's start to Wobble Way's.
+      const [ax, ay] = tin.pts[0], [bx, by] = wob.pts[0];
+      const ra = Math.hypot(ax, ay), rb = Math.hypot(bx, by), ba = Math.atan2(ay, ax), bb = ba + norm(Math.atan2(by, bx) - ba), link = [];
+      for (let t = 0; t < 1; t += 0.05) { const e = t * t * (3 - 2 * t), r = ra + (rb - ra) * e + 3 * Math.sin(Math.PI * t), b = ba + (bb - ba) * t; link.push([r * Math.cos(b), r * Math.sin(b)]); }
+      wob.pts = [...link, ...wob.pts];
+      wob.joins = tin.id;
+      L.wobble = { street: wob.id, district: (x, y) => { const r = Math.hypot(x, y), b = norm(Math.atan2(y, x) - Math.PI); return r > 104 && r < 166 && b > -0.55 && b < 0.62; } };
+      // Wobble Hollow: a pocket in the sheer bank between Wobble Way and Corkscrew Way above.
+      L.grotto = { name: 'Wobble Hollow', x0: -126, x1: -113, y0: 19, y1: 43 };
+    }
+  }
+
   // The summit and the Hill Gate flatten benches into the hill; other squares and courts sit at
   // the natural level, and the streets ease into them (below).
   for (const p of plazas) {
@@ -477,6 +498,26 @@ export function buildLayout(town) {
     }
   }
 
+  // Wobble Steps: from Hem Lane up to Wobble Way, straight up the slope.
+  if (L.wobble) {
+    // (and a stair down from its southern bend to Corkscrew Way, where Tinsel Turn's used to be)
+    const wb = streets.find((t) => t.id === L.wobble.street);
+    for (let i = 8; i < 50 && !L.wobble.down; i += 3) {
+      const [x, y] = wb.pts[i], below = loopBelow(x, y);
+      if (!below) continue;
+      const top = { x, y, z: wb.z[i], s: wb }, rb = Math.hypot(below.x, below.y), b0 = Math.atan2(below.y, below.x);
+      for (const dd of [0, 8, -8, 16, -16]) {
+        const lo = nearestOn(corkscrew, rb * Math.cos(b0 + dd * DEG), rb * Math.sin(b0 + dd * DEG));
+        if (lo.d < 8 && (L.wobble.down = addStraight(lo, top, wb.name, 14))) break;
+      }
+    }
+    const wob = L.streetById?.[L.wobble.street] ?? streets.find((t) => t.id === L.wobble.street), hem = streets.find((t) => t.id === 'hem');
+    for (const yy of [12, 6, 18, 0, 24]) {
+      const hi = nearestOn(wob, -138, yy), lo = nearestOn(hem, -171, yy);
+      const st = addStraight(lo, hi, 'Wobble Steps', 12);
+      if (st) { st.name = 'Wobble Steps'; L.wobble.steps = st; break; }
+    }
+  }
   if (!stairs.some((q) => q.kind === 'straight' && q.pts.some((p, i) => stairs.some((o) => o !== q && o.kind === 'straight' && o.pts.some((e) => Math.hypot(e[0] - p[0], e[1] - p[1]) < 2 && Math.abs(e[2] - p[2]) > 3.4)))))   // An over-and-under: a Corkscrew Way stair that leaps over a lane's stair on an arch. Search
   // for loop-to-loop flights whose line crosses a lane stair, and keep the first one the rules
   // accept (headroom, angle, clear of both stairs' ends).
@@ -555,6 +596,12 @@ export function buildLayout(town) {
       for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2; offer(p.x + rr * Math.cos(a), p.y + rr * Math.sin(a), plat + 1 + BANK, 10000 + pi, (d) => d - 4, p.z, plat); }
     }
   });
+  // Wobble Hollow: a flat-floored pocket dug back into the bank at Wobble Way's level.
+  if (L.grotto) {
+    const g = L.grotto, wob = streets.find((t) => t.id === L.wobble.street);
+    g.z = nearestOn(wob, (g.x0 + g.x1) / 2 - 14, (g.y0 + g.y1) / 2).z;
+    for (let y = g.y0; y <= g.y1; y += 1) for (let x = g.x0 - 3; x <= g.x1; x += 1) offer(x, y, 1.2 + 2.5, 30000, (d) => d, g.z, 1.2);
+  }
   // Where one stair leaps over another, its steps there fly (a deck on a little stone arch)
   // instead of being carved into the ground.
   const straights = stairs.filter((st) => st.kind === 'straight');
@@ -733,7 +780,7 @@ export function buildLayout(town) {
     if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
     else if (L.onIce(x, y)) best = Math.max(best, L.ICE_Z);
     const sb = L.solidsAt(x, y);
-    if (sb) for (const b of sb) if (!b.wall) best = Math.max(best, b.top);
+    if (sb) for (const b of sb) if (!b.wall && !b.overhead) best = Math.max(best, b.top);   // (a rock roof overhead: the floor under it)
     return best;
   };
   // How deep the snow lies (m): packed on streets, plazas and stairs, thin on decks and walls,
@@ -878,6 +925,20 @@ function placeLots(L) {
     }
   }
 
+  // Wobble Hollow's houses: two along the back of the pocket and one either side, all facing
+  // into the little yard (and out to Wobble Way, which it opens onto).
+  const G = L.grotto, inMouth = (lot) => G && lot.x > G.x0 - 10 && lot.x < G.x1 + 2 && lot.y > G.y0 - 4 && lot.y < G.y1 + 4;
+  if (G) {
+    const wob = L.streetById[L.wobble.street], my = (G.y0 + G.y1) / 2;
+    G.lots = [];
+    for (const lot of [
+      { x: G.x1 - 1.2 - 2.75, y: my - 5, facing: Math.PI, w: 7, d: 5.5, id: 'grotto-back-s' },
+      { x: G.x1 - 1.2 - 2.75, y: my + 5, facing: Math.PI, w: 7, d: 5.5, id: 'grotto-back-n' },
+      { x: G.x0 + 0.4, y: G.y1 - 1.3 - 2.5, facing: -Math.PI / 2, w: 5.5, d: 5, id: 'grotto-side-n' },
+      { x: G.x0 + 0.4, y: G.y0 + 1.3 + 2.5, facing: Math.PI / 2, w: 5.5, d: 5, id: 'grotto-side-s' },
+    ]) { lot.z = G.z; lot.grotto = true; if (valid(lot, wob)) G.lots.push(place(lot, wob, 'lot')); }
+    G.sled = [G.x0 - 4, my, Math.PI / 2];
+  }
   // Squares and courts first: buildings ring them, shoulder to shoulder, facing in, leaving
   // gaps where streets and stairs come in.
   for (const p of L.plazas) {
@@ -894,7 +955,7 @@ function placeLots(L) {
       // Market shops may perch a little above the square (a stoop up to the door) or stand on
       // deep foundations where the ground drops away behind them.
       const perch = () => { if (!p.market) return false; const q = { ...lot, z: -99 }; if (!valid(q, own, true) || q.z - p.z > 2.2 || q.z < p.z - 0.05) return false; Object.assign(lot, q); return true; };
-      if (own && (valid(lot, own) || perch())) { place(lot, own, 'lot'); a += (w + 0.6 + r() * 0.8) / rr; } else a += 1.5 / rr;
+      if (own && !inMouth(lot) && (valid(lot, own) || perch())) { place(lot, own, 'lot'); a += (w + 0.6 + r() * 0.8) / rr; } else a += 1.5 / rr;
     }
   }
   for (const s of L.streets) {
@@ -913,12 +974,13 @@ function placeLots(L) {
         const lot = { x: x + nx * set, y: y + ny * set, z: s.z[i], facing: Math.atan2(-ny, -nx), w, d: depth };
         lot.id = `${s.id}-${side > 0 ? 'a' : 'b'}${i}`;
         const perched = () => { const p = { ...lot, z: -99 }; if (!valid(p, s, true) || p.z - s.z[i] > 9 || p.z < s.z[i]) return null; Object.assign(lot, p); return lot; };
+        if (inMouth(lot)) { d += 1.5; continue; }   // (Wobble Hollow opens onto the street here)
         if (valid(lot, s) || (s.upSide?.[i] === side && perched())) {
           place(lot, s, 'lot'); d += w + gap;
           // Downhill of a hill street, more houses step down the slope behind the front row
           // (staggered, facing the view), until the next street's shelf.
           // Uphill, they climb above it on their own foundations, facing down toward the street.
-          if (s.upSide[i]) {
+          if (s.upSide[i] && !L.wobble?.district(x, y)) {
             const down = s.upSide[i] === -side;
             let back = set + depth / 2;
             for (let row = 1; row <= (down ? 4 : 3); row++) {
@@ -945,6 +1007,7 @@ function placeLots(L) {
       const x = gx + (r() - 0.5) * 3, y = gy + (r() - 0.5) * 3, rad = Math.hypot(x, y);
       if (rad > R - 2 || rad < L.summit.r + 6) continue;
       if (L.terrainHeight(x, y) < 2) continue;
+      if (L.wobble?.district(x, y)) continue;   // (the Wobble Way terraces are planned)
       // Downhill direction from the natural ground's slope.
       const gxz = L.baseHeight(x + 2, y) - L.baseHeight(x - 2, y), gyz = L.baseHeight(x, y + 2) - L.baseHeight(x, y - 2);
       if (Math.hypot(gxz, gyz) < 0.2) continue;
@@ -954,6 +1017,33 @@ function placeLots(L) {
       if (!ns || ns.d < ns.s.halfW + 4.5) continue;
       if (valid(lot, null, true)) place(lot, ns.s, 'lot');
     }
+  }
+  // Every front door needs somewhere to open onto: not the back wall of the house in front (unless
+  // this one stands high enough to look out over its roof), and not an earth bank. A house whose
+  // door would be blocked turns round if its back is open (and the ground meets it there);
+  // otherwise it isn't built.
+  {
+    const frontZone = (lot, f) => ({ x: lot.x + Math.cos(f) * (lot.d / 2 + 2.7), y: lot.y + Math.sin(f) * (lot.d / 2 + 2.7), facing: f, d: 4.6, w: lot.w * 0.8 });
+    const near = (lot) => { const out = [], cx = Math.floor(lot.x / LCELL), cy = Math.floor(lot.y / LCELL); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of lotHash.get(`${cx + a},${cy + b}`) ?? []) if (o !== lot && !o.gone) out.push(o); return out; };
+    const openTo = (lot, f) => {
+      const z = frontZone(lot, f);
+      if (near(lot).some((o) => o.z + 5.5 > lot.z && lotsOverlap(z, o, 0))) return false;
+      for (const dd of [1.5, 3.5]) for (const v of [-0.3, 0, 0.3]) {
+        const x = lot.x + Math.cos(f) * (lot.d / 2 + dd) - Math.sin(f) * v * lot.w, y = lot.y + Math.sin(f) * (lot.d / 2 + dd) + Math.cos(f) * v * lot.w;
+        const t = L.terrainHeight(x, y);
+        if (t > lot.z + 2.2 + dd * 0.15) return false;                         // a bank or wall in its face
+        if (dd === 1.5 && v === 0 && lot.z - t > 6) return false;              // or a sheer drop from the doorstep
+      }
+      return true;
+    };
+    for (const lot of all) {
+      if (lot.unique || lot.marquee || lot.market || lot.grotto || /-ring/.test(lot.id) || openTo(lot, lot.facing)) continue;
+      if (openTo(lot, lot.facing + Math.PI)) { lot.facing += Math.PI; lot.stoop = Math.max(0, lot.z - L.terrainHeight(lot.x + Math.cos(lot.facing) * (lot.d / 2 + 0.8), lot.y + Math.sin(lot.facing) * (lot.d / 2 + 0.8))); lot.turned = true; }
+      else lot.gone = true;
+    }
+    const kept = all.filter((l) => !l.gone);
+    L.lotStats = { dropped: all.length - kept.length, turned: kept.filter((l) => l.turned).length };
+    all.length = 0; all.push(...kept);
   }
   // 223 homes, spread evenly through the town (in street order); the rest are shops.
   // Marquee lots keep their own kind; the rest of the 223 are picked evenly from the others.
