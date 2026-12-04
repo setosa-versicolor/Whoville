@@ -1095,7 +1095,12 @@ function buildFootpaths(L, lots) {
     }
   }
   for (const pz of L.plazas) for (let y = Math.floor(pz.y - pz.r); y <= pz.y + pz.r; y++) for (let x = Math.floor(pz.x - pz.r); x <= pz.x + pz.r; x++) if (Math.hypot(x - pz.x, y - pz.y) < pz.r - 0.5) { const i2 = ix(x), j2 = iy(y); if (i2 >= 0 && j2 >= 0 && i2 < NX && j2 < NY) goal[j2 * NX + i2] = 1; }
-  for (let k = 0; k < N; k++) if (stairCell(k)) goal[k] = 1;
+  // (Only swept cells you can step on and off: not a ledge's rim, with a drop beside it.)
+  for (let k = NX + 1; k < N - NX - 1; k++) if (stairCell(k)) {
+    const h = H[k]; let ok = true;
+    for (const o of [1, -1, NX, -NX]) if (stairCell(k + o) && Math.abs(H[k + o] - h) > 0.95) { ok = false; break; }
+    if (ok) goal[k] = 1;
+  }
   const isGoal = (k) => goal[k] === 1 || path[k] === 1;
   // Does this house already open onto a street (or square) at about its doorstep's level?
   const served = (l, fx, fy) => {
@@ -1110,8 +1115,19 @@ function buildFootpaths(L, lots) {
   const todo = []; let failed = 0;
   for (const l of lots) {
     if (l.gone || l.unique || l.marquee || l.market || l.grotto || /-ring/.test(l.id)) continue;
-    const c = Math.cos(l.facing), s = Math.sin(l.facing), dd = l.d / 2 + 2.2, fx = l.x + c * dd, fy = l.y + s * dd;
+    const c = Math.cos(l.facing), s = Math.sin(l.facing), dd = l.d / 2 + 2.2;
+    let fx = l.x + c * dd, fy = l.y + s * dd;
     if (served(l, l.x + c * (l.d / 2 + 0.8), l.y + s * (l.d / 2 + 0.8))) continue;
+    // A door up a stoop: its steps run along the front to one side (world.js stoops), so the path
+    // starts at their foot. (u out from the front, v along it, as there.)
+    if (l.stoop > 0.4) {
+      const Wp = (u, v) => [l.x + c * u + s * v, l.y + s * u - c * v], gAt = (u, v) => L.terrainHeight(...Wp(u, v));
+      const side = l.stoopSide = gAt(l.d / 2 + 0.7, l.w / 2) < gAt(l.d / 2 + 0.7, -l.w / 2) ? 1 : -1;
+      const n = Math.ceil(l.stoop / 0.24), rise = l.stoop / n; let k = 1;
+      for (; k <= 34; k++) if (-0.02 - k * rise - (gAt(l.d / 2 + 0.65, side * (0.75 + (k - 0.5) * 0.34)) - l.z) < 0.04 && k > n) break;
+      if (k > 34) { l.gone = true; failed++; continue; }   // (the ground falls away faster than steps can follow)
+      [fx, fy] = Wp(l.d / 2 + 0.65, side * (0.75 + (k - 0.5) * 0.34 + 0.9));
+    }
     // Off the street, its door must look out over open ground, not into a bank.
     const gx = l.x + c * (l.d / 2 + 1), gy = l.y + s * (l.d / 2 + 1), g0 = L.terrainHeight(gx, gy);
     let rise = 0; for (let t = 0.5; t <= 4; t += 0.5) rise = Math.max(rise, L.terrainHeight(gx + c * t, gy + s * t) - g0);
@@ -1202,7 +1218,7 @@ function buildFootpaths(L, lots) {
   // Doorsteps meet the re-graded ground.
   for (const l of lots) if (l.stoop != null) l.stoop = Math.max(0, l.z - L.terrainHeight(l.x + Math.cos(l.facing) * (l.d / 2 + 0.8), l.y + Math.sin(l.facing) * (l.d / 2 + 0.8)));
   // A street-row house perched so high above its street that its steps would spill out across the road: leave it out.
-  for (const l of lots) if (l.front && !l.marquee && l.stoop > 5.4) l.gone = true;
+  for (const l of lots) if (!l.marquee && !l.unique && l.stoop > (l.front ? 5.4 : 6.5)) l.gone = true;   // (and one set back too high for any)
   L.nearPath = (x, y, d) => { const r = Math.ceil(d); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const i = ix(x) + a, j = iy(y) + b; if (i >= 0 && j >= 0 && i < NX && j < NY && path[j * NX + i] && a * a + b * b <= d * d) return true; } return false; };
   L.pathStats = { paths: L.footpaths.length, failed, cells: path.reduce((a, b) => a + b, 0) };
   const kept = lots.filter((l) => !l.gone); lots.length = 0; lots.push(...kept);

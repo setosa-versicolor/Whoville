@@ -1270,7 +1270,7 @@ function stoops(L) {
     const W = (u, v) => [l.x + c * u + sn * v, l.y + sn * u - c * v];
     const groundAt = (u, v) => L.terrainHeight(...W(u, v));
     // Run the steps toward whichever end of the front the ground is lower.
-    const side = groundAt(l.d / 2 + 0.7, l.w / 2) < groundAt(l.d / 2 + 0.7, -l.w / 2) ? 1 : -1;
+    const side = l.stoopSide ?? (groundAt(l.d / 2 + 0.7, l.w / 2) < groundAt(l.d / 2 + 0.7, -l.w / 2) ? 1 : -1);   // (the side its footpath meets: layout.js)
     m.compose(V(l.x, l.y, l.z), q.setFromAxisAngle(up, l.facing), new THREE.Vector3(1, 1, 1));
     const piece = (u, v, top, lu, lv, k) => {
       const low = Math.min(top - 0.25, Math.min(groundAt(u - lu / 2, v), groundAt(u + lu / 2, v), groundAt(u, v - lv / 2), groundAt(u, v + lv / 2)) - l.z - 0.3), h = top - 0.06 - low;
