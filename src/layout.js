@@ -330,6 +330,36 @@ export function buildLayout(town) {
   const oak = town.streets.find((s) => s.id === 'oak');
   if (oak) addStreet({ id: 'oak', name: 'Oak Street', kind: 'street', pts: oak.path.map((p) => [p[0], p[1]]), width: 6.5, platform: 10 });
 
+  // No street just stops in the snow: an end that meets no other street or square opens into a
+  // little court (benches, a snowman and a lit fir: world.js), if there's room for one.
+  {
+    const segD = (pts, x, y) => { let d = 1e9; for (let i = 1; i < pts.length; i++) { const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1e-6), 0, 1); d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return d; };
+    const R = 9;
+    for (const st of [...streets]) {
+      if (st === corkscrew || st === zigzag || st.hillLane) continue;
+      for (const atStart of [true, false]) {
+        const P = st.pts, e = atStart ? P[0] : P.at(-1);
+        // (the neighbour at least a few metres back, for its heading)
+        let q = atStart ? 1 : P.length - 2; while (q > 0 && q < P.length - 1 && Math.hypot(P[q][0] - e[0], P[q][1] - e[1]) < 3) q += atStart ? 1 : -1;
+        const ul = Math.hypot(e[0] - P[q][0], e[1] - P[q][1]) || 1, ux = (e[0] - P[q][0]) / ul, uy = (e[1] - P[q][1]) / ul;
+        if (streets.some((o) => o !== st && segD(o.pts, e[0], e[1]) < (o.width ?? 7) / 2 + 4)) continue;
+        if (plazas.some((p) => Math.hypot(p.x - e[0], p.y - e[1]) < p.r + 4)) continue;
+        if (L.inRiver(e[0], e[1]) || L.onBridge(e[0], e[1])) continue;
+        // The court just beyond the end (or round it, if that's crowded).
+        for (const off of [6, 3, 0]) {
+          const cx = e[0] + ux * off, cy = e[1] + uy * off;
+          let ok = true;
+          for (let k = 0; k < 12 && ok; k++) { const a = (k / 12) * Math.PI * 2; if (L.inRiver(cx + Math.cos(a) * (R + 2), cy + Math.sin(a) * (R + 2))) ok = false; }
+          if (ok && streets.some((o) => o !== st && segD(o.pts, cx, cy) < R + (o.width ?? 7) / 2 + 3)) ok = false;
+          if (ok && plazas.some((p) => Math.hypot(p.x - cx, p.y - cy) < p.r + R + 3)) ok = false;
+          if (!ok) continue;
+          plazas.push({ id: `court-${st.id}${atStart ? '-start' : ''}`, name: courtName(st.name), x: cx, y: cy, r: R, kind: 'court', street: st, atStart });
+          break;
+        }
+      }
+    }
+  }
+
   // ---------- heights along streets ----------
   // Streets set their own levels and the ground is carved to them. Each follows the lie of the
   // land, but its grade is capped so it stays walkable: Corkscrew Way climbs steadily all the
@@ -400,7 +430,7 @@ export function buildLayout(town) {
   }
   // Courts and other plazas sit level with the street that ends in them; streets ease into
   // plazas they pass.
-  for (const p of plazas) if (p.kind === 'court') { const st = streets.find((s) => s.id === p.id.slice(6)); if (st) p.z = st.z.at(-1); }
+  for (const p of plazas) if (p.kind === 'court') { const st = p.street ?? streets.find((s) => s.id === p.id.slice(6)); if (st) p.z = p.atStart ? st.z[0] : st.z.at(-1); }
   for (const p of plazas) p.z ??= Math.max(0, L.baseHeight(p.x, p.y));
   for (const s of streets) {
     if (s === corkscrew || s === zigzag) continue;

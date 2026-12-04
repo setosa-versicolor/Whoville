@@ -335,6 +335,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
       if (cu) {
         cu.uLight.value.set(on ? (cu.uGlow ? '#8d97bd' : '#5f6684') : '#ffffff');
         cu.uLift.value = on ? (cu.uGlow ? 0.22 : 0.13) : 0;
+        if (cu.uSnow) { cu.uSnow.value.set(on ? '#3c4c86' : '#ffffff'); cu.uNight.value = on ? 1 : 0; }
         cu.uHazeColor.value.set(on ? '#121c3a' : '#cfe0f0');
         if (cu.uGlow) cu.uGlow.value = on ? 3.2 : 1.6;   // lit windows bloom from afar
       }
