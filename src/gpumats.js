@@ -7,6 +7,7 @@ import {
   mix, smoothstep, floor, fract, sin, dot, abs, min, max, clamp, exp, step, length, normalize, mx_noise_float, bumpMap, materialColor,
 } from 'three/tsl';
 import { SNOW_UNIFORMS } from './snow/look.js';
+import { uv as uvT, normalMap as normalMapT } from 'three/tsl';
 
 // ---------- shared helpers ----------
 export const hash2 = Fn(([p]) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)));
@@ -380,6 +381,14 @@ export function skinSnowNodeMaterial(src) {
   copyBasics(m, src);
   const cover = reference('value', 'float', src.userData.skinSnow);
   const pk = fract(sin(dot(floor(positionGeometry.mul(14)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
-  m.colorNode = mix(materialColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, cover.mul(0.9)).mul(0.9));
+  // (Chuck's skin has his undercoat: a fur map and its normal map.)
+  let base = materialColor.rgb;
+  if (src.map) {
+    const uvR = uvT().mul(vec2(src.map.repeat.x, src.map.repeat.y));
+    m.map = null;   // (applied here, with its repeat)
+    base = base.mul(texture(src.map, uvR).rgb);
+    if (src.normalMap) m.normalNode = normalMapT(texture(src.normalMap, uvR), vec2(src.normalScale.x, src.normalScale.y));
+  }
+  m.colorNode = mix(base, vec3(0.96, 0.98, 1.0), step(pk.add(0.002), cover.mul(0.9)).mul(0.9));   // (+: a cell hashing to exactly 0 was always white)
   return m;
 }

@@ -23,13 +23,63 @@ function capsule(r, len, color) {
   return new THREE.Mesh(g, color instanceof THREE.Material ? color : mat(color));
 }
 
+// A limb that tapers from its joint (radius r0) to its far end (r1), with a slight swell of
+// muscle a third of the way down; it hangs down from its joint like capsule() (same extent).
+function limb(r0, r1, len, material, swell = 0.12) {
+  const pts = [], N = 7, M = 12;
+  for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + (i / N) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.cos(a) * r1, -len - 0.3 * r1 + Math.sin(a) * r1)); }
+  for (let i = 1; i < M; i++) {
+    const t = i / M, r = r1 + (r0 - r1) * Math.pow(t, 0.8) + Math.sin(Math.PI * Math.min(1, t * 1.4)) * swell * r0;
+    pts.push(new THREE.Vector2(r, -len - 0.3 * r1 + t * (len - 0.3 * r0 + 0.3 * r1)));
+  }
+  for (let i = 0; i <= N; i++) { const a = (i / N) * (Math.PI / 2); pts.push(new THREE.Vector2(Math.max(1e-4, Math.cos(a) * r0), -0.3 * r0 + Math.sin(a) * r0)); }
+  const g = new THREE.LatheGeometry(pts, 16);
+  return new THREE.Mesh(g, material instanceof THREE.Material ? material : mat(material));
+}
+
+// The undercoat: under the long strands his skin is itself dense fine fur, so nothing smooth
+// shows between them. Streaks of hair running along the part (down the body, down the limbs),
+// as a colour map (light tips, dark gaps) and a normal map from the same strokes.
+function undercoat() {
+  const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgb(150,150,150)'; g.fillRect(0, 0, W, H);
+  let seed = 9871; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.lineCap = 'round';
+  for (let k = 0; k < 5200; k++) {
+    const x = r() * W, y = r() * H, len = 14 + r() * 40, lean = (r() - 0.5) * 8, v = 120 + r() * 135 | 0;
+    g.strokeStyle = `rgb(${v},${v},${v})`; g.lineWidth = 0.8 + r() * 1.6;
+    for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) {
+      const x0 = x + ox, y0 = y + oy;
+      if (x0 < -50 || x0 > W + 50 || y0 < -60 || y0 > H + 60) continue;
+      g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(x0 + lean * 0.3, y0 + len * 0.5, x0 + lean, y0 + len); g.stroke();
+    }
+  }
+  const img = g.getImageData(0, 0, W, H).data, hgt = (x, y) => img[(((y + H) % H) * W + ((x + W) % W)) * 4] / 255;
+  const nc = document.createElement('canvas'); nc.width = W; nc.height = H;
+  const ng = nc.getContext('2d'), nd = ng.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * 2.2, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * 2.2, l = Math.hypot(dx, dy, 1), i = (y * W + x) * 4;
+    nd.data[i] = (-dx / l * 0.5 + 0.5) * 255; nd.data[i + 1] = (dy / l * 0.5 + 0.5) * 255; nd.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; nd.data[i + 3] = 255;
+  }
+  ng.putImageData(nd, 0, 0);
+  // Colour: lift the mid-greys so it darkens the green only in the gaps between hairs.
+  const cd = g.getImageData(0, 0, W, H);
+  for (let i = 0; i < cd.data.length; i += 4) { const v = 0.62 + 0.38 * (cd.data[i] / 255); cd.data[i] = cd.data[i + 1] = cd.data[i + 2] = v * 255; }
+  g.putImageData(cd, 0, 0);
+  const map = new THREE.CanvasTexture(c), normal = new THREE.CanvasTexture(nc);
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 3); t.anisotropy = 8; }
+  return { map, normal };
+}
+
 // ---------- fur ----------
 // One strand: a thin tapering blade with a slight curl, length 1 along +y.
 function strandGeometry() {
   const segs = 4, pos = [], col = [], t = [], idx = [];
   const root = new THREE.Color('#2f5a19'), tip = new THREE.Color('#a6d65a');
   for (let i = 0; i <= segs; i++) {
-    const v = i / segs, w = 0.07 * (1 - v * 0.92), curl = 0.18 * v * v;
+    const v = i / segs, w = 0.085 * (1 - v * 0.9), curl = 0.2 * v * v;
     for (const s of [-1, 1]) {
       pos.push(s * w, v, curl);
       const c = root.clone().lerp(tip, Math.pow(v, 0.8));
@@ -97,30 +147,47 @@ function furMaterial(uniforms) {
   return m;
 }
 
-// Grow `count` strands over a part's surface (geometry already in the parent's space).
-function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand }) {
+// Grow `count` strands over a part's surface (geometry already in the parent's space). They
+// grow in locks: a few strands from around one spot, combed the same way with their tips drawn
+// together, each lock its own shade (some yellower, some bluer), so the coat reads as shaggy
+// tufts rather than an even lawn.
+function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand, lock = 5, tint = 1 }) {
   const sampler = new MeshSurfaceSampler(new THREE.Mesh(geom)).build();
   const inst = new THREE.InstancedMesh(strand, material, count);
-  const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3();
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3(), lockDir = new THREE.Vector3();
+  const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), at = new THREE.Vector3();
   const q = new THREE.Quaternion(), tw = new THREE.Quaternion(), m = new THREE.Matrix4();
-  const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0);
+  const up = new THREE.Vector3(0, 1, 0), down = new THREE.Vector3(0, -1, 0), col = new THREE.Color();
   let placed = 0, tries = 0;
   while (placed < count && tries++ < count * 20) {
     sampler.sample(p, n);
     if (skip && skip(p, n)) continue;
     // Fur lies down along the body rather than sticking straight out.
-    dir.copy(n).multiplyScalar(1 - lie).addScaledVector(down, lie);
-    dir.x += (rand() - 0.5) * 0.45; dir.z += (rand() - 0.5) * 0.45; dir.y += (rand() - 0.5) * 0.2;
-    dir.normalize();
-    q.setFromUnitVectors(up, dir);
-    tw.setFromAxisAngle(dir, rand() * Math.PI * 2);
-    q.premultiply(tw);
-    const L = len[0] + rand() * (len[1] - len[0]);
-    m.compose(p.clone().addScaledVector(n, -0.005), q, new THREE.Vector3(L, L, L));
-    inst.setMatrixAt(placed, m);
-    const shade = 0.85 + rand() * 0.3;
-    inst.setColorAt(placed, new THREE.Color(shade, shade, shade * 0.95));
-    placed++;
+    lockDir.copy(n).multiplyScalar(1 - lie).addScaledVector(down, lie);
+    lockDir.x += (rand() - 0.5) * 0.5; lockDir.z += (rand() - 0.5) * 0.5; lockDir.y += (rand() - 0.5) * 0.2;
+    lockDir.normalize();
+    // Across the surface, for spreading the lock's roots.
+    t1.crossVectors(n, Math.abs(n.y) < 0.9 ? up : new THREE.Vector3(1, 0, 0)).normalize(); t2.crossVectors(n, t1);
+    const L0 = len[0] + rand() * (len[1] - len[0]), k = Math.min(count - placed, 2 + Math.floor(rand() * (lock - 1)));
+    const hue = rand(), lit = (0.8 + rand() * 0.38) * tint;
+    col.setRGB(lit * (0.92 + hue * 0.2), lit * (0.97 + rand() * 0.08), lit * (1.02 - hue * 0.22));
+    const spread = 0.012 + L0 * 0.16;
+    for (let j = 0; j < k; j++) {
+      const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * spread;
+      at.copy(p).addScaledVector(t1, Math.cos(a) * rr).addScaledVector(t2, Math.sin(a) * rr).addScaledVector(n, -0.006);
+      // Tips lean in toward the middle of the lock.
+      dir.copy(lockDir).addScaledVector(t1, -Math.cos(a) * rr * 3).addScaledVector(t2, -Math.sin(a) * rr * 3);
+      dir.x += (rand() - 0.5) * 0.12; dir.z += (rand() - 0.5) * 0.12; dir.normalize();
+      q.setFromUnitVectors(up, dir);
+      tw.setFromAxisAngle(dir, rand() * Math.PI * 2);
+      q.premultiply(tw);
+      const L = L0 * (0.78 + rand() * 0.34);
+      m.compose(at, q, new THREE.Vector3(L, L, L));
+      inst.setMatrixAt(placed, m);
+      const jit = 0.92 + rand() * 0.16;
+      inst.setColorAt(placed, new THREE.Color(col.r * jit, col.g * jit, col.b * jit));
+      placed++;
+    }
   }
   inst.count = placed;
   inst.frustumCulled = false;
@@ -247,7 +314,8 @@ export class CharacterRig {
     this.coverU = { value: 0 }; this.cover = 0;
     this.snow = 0; this.shakeT = 0;
     const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
-    const skin = mat(SKIN), dark = mat(DARK);
+    const coat = undercoat();
+    const skin = mat(SKIN, { map: coat.map, normalMap: coat.normal, normalScale: new THREE.Vector2(0.9, 0.9) }), dark = mat(DARK);
     const headFurMat = furMaterial(this.headU);
     this.skinMats = [skin, dark, furMat, headFurMat];
     const furOpts = { material: furMat, strand }, headFurOpts = { material: headFurMat, strand };
@@ -267,7 +335,8 @@ export class CharacterRig {
     const skullGeo = new THREE.SphereGeometry(0.27, 24, 18); skullGeo.scale(1, 1.08, 1.02); skullGeo.translate(0, 0.22, 0);
     head.add(new THREE.Mesh(skullGeo, skin));
     const muzzleGeo = new THREE.SphereGeometry(0.17, 20, 14); muzzleGeo.scale(1.25, 0.72, 1); muzzleGeo.translate(0, 0.13, 0.19);
-    head.add(new THREE.Mesh(muzzleGeo, mat('#6fae42')));
+    const muzzleMat = this.muzzleMat = mat('#6fae42', { map: coat.map, normalMap: coat.normal, normalScale: new THREE.Vector2(0.5, 0.5) });   // (short fine fur)
+    head.add(new THREE.Mesh(muzzleGeo, muzzleMat)); this.skinMats.push(muzzleMat);
     // A big lumpy potato nose, ruddy from the cold.
     const noseMat = mat('#94604c', { roughness: 0.55 });
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), noseMat); nose.scale.set(1.25, 0.92, 1); nose.position.set(0, 0.195, 0.345); head.add(nose);
@@ -298,6 +367,8 @@ export class CharacterRig {
       // Bushy brows: one scowling, the other cocked up in disbelief.
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.1, 4, 8), dark);
       brow.position.set(s * 0.105, s < 0 ? 0.405 : 0.385, 0.25); brow.rotation.z = Math.PI / 2 + s * (s < 0 ? 0.1 : 0.3); head.add(brow);
+      // ...bushy: tufts of darker hair sprouting off them.
+      grow(brow, brow.geometry, Math.round(46 * furScale), { ...headFurOpts, len: [0.035, 0.06], lie: 0.15, lock: 4, tint: 0.62 });
       const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
       // Each ear hangs from a pivot at its root, so it can flop on springs (see secondary()).
       const pivot = new THREE.Group(); pivot.position.set(s * 0.22, 0.36, -0.02); head.add(pivot);
@@ -309,7 +380,7 @@ export class CharacterRig {
     // Fur on the head, but not over the face; a long shaggy mop on top.
     const faceSkip = (p, n) => n.z > 0.35 && p.y < 0.42;
     grow(head, skullGeo, Math.round(700 * furScale), { ...headFurOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip });
-    grow(head, skullGeo, Math.round(220 * furScale), { ...headFurOpts, len: [0.16, 0.29], lie: 0.25, skip: (p, n) => n.y < 0.62 || n.z > 0.35 });
+    grow(head, skullGeo, Math.round(240 * furScale), { ...headFurOpts, len: [0.17, 0.3], lie: 0.5, lock: 7, skip: (p, n) => n.y < 0.58 || n.z > 0.4 });
 
     // Scarf: a thick knitted ring around the neck, and two tails knotted at the front-left.
     const knit = knitTexture(); knit.wrapS = knit.wrapT = THREE.RepeatWrapping;
@@ -333,12 +404,14 @@ export class CharacterRig {
     // Long arms with elbows and three-fingered hands.
     this.arms = [-1, 1].map((s) => {
       const shoulder = new THREE.Group(); shoulder.position.set(s * 0.34, 0.7, 0); torso.add(shoulder);
-      const upper = capsule(0.066, 0.4, skin); shoulder.add(upper);
+      const upper = limb(0.074, 0.058, 0.4, skin); shoulder.add(upper);
       const upperGeo = upper.geometry;
       grow(shoulder, upperGeo, Math.round(330 * furScale), { ...furOpts, len: [0.055, 0.095], lie: 0.65 });
       const elbow = new THREE.Group(); elbow.position.y = -0.48; shoulder.add(elbow);
-      const fore = capsule(0.056, 0.38, skin); elbow.add(fore);
+      const fore = limb(0.06, 0.045, 0.38, skin, 0.16); elbow.add(fore);
       grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.65 });
+      // A shaggy cuff hanging round the wrist.
+      grow(elbow, fore.geometry, Math.round(90 * furScale), { ...furOpts, len: [0.06, 0.1], lie: 0.8, skip: (p) => p.y > -0.32 });
       const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
       // Each finger has a knuckle, so the hand can hang loose, ball into a fist or splay out.
@@ -359,11 +432,13 @@ export class CharacterRig {
     // Bowed legs with knees and long flat feet.
     this.legs = [-1, 1].map((s) => {
       const hip = new THREE.Group(); hip.position.set(s * 0.17, 0, 0); hip.rotation.order = 'ZXY'; hips.add(hip);
-      const thigh = capsule(0.085, 0.36, skin); hip.add(thigh);
+      const thigh = limb(0.1, 0.07, 0.36, skin); hip.add(thigh);
       grow(hip, thigh.geometry, Math.round(330 * furScale), { ...furOpts, len: [0.055, 0.095], lie: 0.69 });
       const knee = new THREE.Group(); knee.position.y = -0.46; hip.add(knee);
-      const shin = capsule(0.065, 0.36, skin); knee.add(shin);
+      const shin = limb(0.072, 0.052, 0.36, skin, 0.18); knee.add(shin);
       grow(knee, shin.geometry, Math.round(240 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.69 });
+      // ...and round the ankle, falling over the top of the foot.
+      grow(knee, shin.geometry, Math.round(120 * furScale), { ...furOpts, len: [0.07, 0.12], lie: 0.82, skip: (p) => p.y > -0.3 });
       const ankle = new THREE.Group(); ankle.position.y = -0.45; knee.add(ankle);
       const footGeo = new THREE.SphereGeometry(0.1, 14, 10); footGeo.scale(1.15, 0.6, 2.4); footGeo.translate(0, -0.02, 0.12);
       ankle.add(new THREE.Mesh(footGeo, dark));
@@ -387,12 +462,12 @@ export class CharacterRig {
     this.sackGeo = sackGeometry(); this.sackMeshes = [];
     this.sway = { x: 0, z: 0, vx: 0, vz: 0 };
     // Snow coat on skin (face, hands, feet): patches of white that fade with the fur's.
-    for (const m of [skin, dark]) {
+    for (const m of [skin, dark, this.muzzleMat]) {
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uCover = this.coverU;
         sh.vertexShader = 'varying vec3 vLocalP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLocalP = position;');
         sh.fragmentShader = 'uniform float uCover;\nvarying vec3 vLocalP;\n' + sh.fragmentShader.replace('#include <color_fragment>',
-          '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk, uCover * 0.9) * 0.9);');
+          '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk + 0.002, uCover * 0.9) * 0.9);');   // (+ 0.002: a cell hashing to exactly 0, at each part\'s origin, was always white)
       };
       m.customProgramCacheKey = () => 'chuck-skin-snow';
       m.userData.skinSnow = this.coverU;
