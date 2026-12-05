@@ -590,7 +590,7 @@ export class Townsfolk {
   }
   collect(a, al, dt, carrying) {
     const P = this.player.pos;
-    if (carrying && this.catchCool <= 0 && a.dist < 14 && this.noticed(a, 14, dt)) { this.dropCarry(a); a.alarm = null; this.alert(a); return; }
+    if (carrying && a.dist < 14 && this.noticed(a, 14, dt)) { this.dropCarry(a); a.alarm = null; this.catchCool = 0; this.alert(a); return; }   // (taking them back under his nose: he's after him, even straight after a catch)
     if (al.pick > 0) {
       al.pick -= dt;
       if (al.pick <= 0) {
