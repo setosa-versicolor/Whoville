@@ -845,5 +845,5 @@ else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story };
+window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story, setDay };
 requestAnimationFrame(frame);

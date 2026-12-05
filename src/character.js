@@ -403,12 +403,17 @@ export class CharacterRig {
       brow.position.set(s * 0.105, s < 0 ? 0.405 : 0.385, 0.25); brow.rotation.z = Math.PI / 2 + s * (s < 0 ? 0.1 : 0.3); head.add(brow);
       // ...bushy: tufts of darker hair sprouting off them.
       grow(brow, brow.geometry, Math.round(46 * furScale), { ...headFurOpts, len: [0.035, 0.06], lie: 0.15, lock: 4, tint: 0.62 });
-      const earGeo = new THREE.ConeGeometry(0.075, 0.34, 10); earGeo.translate(0, 0.17, 0);
+      // Long, rounded, floppy ears: a soft flattened oval, with a paler cupped inside.
+      const earGeo = new THREE.SphereGeometry(1, 20, 14); earGeo.scale(0.088, 0.185, 0.04); earGeo.translate(0, 0.165, 0);
+      const innerGeo = new THREE.SphereGeometry(1, 18, 12); innerGeo.scale(0.058, 0.135, 0.02); innerGeo.translate(0, 0.175, 0.024);
       // Each ear hangs from a pivot at its root, so it can flop on springs (see secondary()).
       const pivot = new THREE.Group(); pivot.position.set(s * 0.22, 0.36, -0.02); head.add(pivot);
       const ear = new THREE.Mesh(earGeo, skin);
-      ear.rotation.set(-0.35, 0, -s * 1.25); pivot.add(ear);
-      grow(ear, earGeo, Math.round(70 * furScale), { ...headFurOpts, len: [0.04, 0.07], lie: 0.35 });
+      ear.rotation.set(-0.35, 0, -s * 1.35); pivot.add(ear);
+      ear.add(new THREE.Mesh(innerGeo, this.earInner ??= mat('#86a85a', { roughness: 0.7 })));
+      // Fur round the rim and on the back (not in the cup), and a soft tuft at the tip.
+      grow(ear, earGeo, Math.round(80 * furScale), { ...headFurOpts, len: [0.03, 0.055], lie: 0.2, skip: (p, n) => n.z > 0.55 && Math.abs(p.x) < 0.05 });
+      grow(ear, earGeo, Math.round(26 * furScale), { ...headFurOpts, len: [0.05, 0.08], lie: 0, lock: 6, skip: (p) => p.y < 0.31 });
       (this.ears ??= []).push({ pivot, side: s, b: 0, bv: 0, e: 0, ev: 0 });
     }
     // Fur on the head, but not over the face; a long shaggy mop on top.
@@ -446,7 +451,8 @@ export class CharacterRig {
       grow(elbow, fore.geometry, Math.round(260 * furScale), { ...furOpts, len: [0.048, 0.08], lie: 0.65 });
       // A shaggy cuff hanging round the wrist.
       grow(elbow, fore.geometry, Math.round(90 * furScale), { ...furOpts, len: [0.06, 0.1], lie: 0.8, skip: (p) => p.y > -0.32 });
-      const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
+      // (Palm turned in toward his thigh, as arms hang, so the fingers curl toward his body.)
+      const hand = new THREE.Group(); hand.position.y = -0.47; hand.rotation.y = -s * 1.2; elbow.add(hand);
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
       // Tufts on the back of the hand, over the knuckles.
       grow(hand, palm.geometry.clone().scale(1, 1.2, 0.7), Math.round(40 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.55, skip: (p, n) => n.z > -0.15 || p.y > 0.04 });   // (fingers curl to +z: the back is -z)
@@ -691,7 +697,7 @@ export class CharacterRig {
     if (this.S) return this.S;
     const S = (this.S = {}), mk = (k, z, v = 0) => new Spring(v, k, z);
     Object.assign(S, {
-      hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
+      hipY: mk(260, 0.5, 0.93), sway: mk(45, 0.7), headBob: mk(90, 0.5), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
       squash: mk(170, 0.32), belly: mk(75, 0.75), windmill: mk(25, 0.8), haul: mk(20, 0.9), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
       hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
       ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85), fall: mk(60, 0.8),
@@ -769,7 +775,13 @@ export class CharacterRig {
     const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 : 0), dt);
     const leanZ = S.leanZ.step(clamp(-c.accL * 0.016, -0.3, 0.3), dt);
     const pelvisYaw = S.pelvisY.step(-0.14 * Math.min(1, amp) * (fr[1] - fr[-1]) / 2, dt);
-    this.hips.rotation.set(leanX, pelvisYaw, leanZ);
+    // Weight shift: the hips slide over whichever foot is planted, and the free side's hip drops
+    // (and the torso and head roll back against it): a heavy, rolling plod, not a glide.
+    let w = 0;
+    if (G.mode === 'walk' && c.onGround && c.moving) { const [L, R] = G.feet; w = (R.planted && !L.planted) ? 1 : (L.planted && !R.planted) ? -1 : 0; }
+    const sway = S.sway.step(w * Math.min(1, amp) * (run ? 0.55 : 1) * (1 - slide) * (1 - belly), dt);
+    this.hips.position.x = sway * 0.045;
+    this.hips.rotation.set(leanX, pelvisYaw, leanZ - sway * 0.07);
     // Hip height: as high as the planted feet allow (so he rises over the stance foot and dips as
     // it reaches forward and back), lower when wading, crouching or running.
     let hy = 0.93 - (run ? 0.05 : 0) - wade * 0.06 - crouch * 0.22 - slide * 0.1 - A.drop;
@@ -786,11 +798,13 @@ export class CharacterRig {
       if (!planted && G.mode === 'walk') hy += 0.04;                                   // floating between strides
     }
     this.hips.position.y = S.hipY.step(Math.max(0.45, hy), dt);
+    // The head nods a beat behind the body's bob (a stomp jolts it).
+    const bob = S.headBob.step(clamp(S.hipY.vel * 0.35, -0.25, 0.25), dt);
 
     // Torso: hunches more running and wading, leans back to brace a skid, winds up for a jump.
-    const hunch = 0.16 + 0.05 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12) + A.hunch;
+    const hunch = 0.16 + 0.11 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12) + A.hunch;
     this.torso.rotation.x = S.hunch.step(hunch, dt);
-    this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp, dt) + A.shiver;
+    this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp + sway * 0.1, dt) + A.shiver;
     let torsoYaw = -pelvisYaw * 1.4 + A.torsoYaw;
     // A dog-like shake to throw off the snow.
     if (this.shakeT > 0) {
@@ -802,10 +816,10 @@ export class CharacterRig {
 
     // Head: keeps his gaze level, looks into turns before his body follows, glances about idle.
     const idle = c.moving ? 0 : 1;
-    this.head.rotation.x = S.headX.step(-(this.torso.rotation.x - 0.16) * 0.55 - leanX * 0.6 + (idle ? Math.sin(this.t * 0.7) * 0.04 : -0.06) + air * 0.12 + A.headX, dt);
+    this.head.rotation.x = S.headX.step(-(this.torso.rotation.x - 0.16) * 0.55 - leanX * 0.6 + (idle ? Math.sin(this.t * 0.7) * 0.04 : -0.06) + air * 0.12 + A.headX - bob, dt);
     const idleWander = idle * Math.sin(this.t * 0.31) * 0.25 * (1 - A.gazeW);
     const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idleWander + 0.4 * pelvisYaw + A.headY, dt);
-    this.head.rotation.z = S.headZ.step(A.headZ, dt);
+    this.head.rotation.z = S.headZ.step(A.headZ - sway * 0.05, dt);
     // Blinks: every few seconds (now and then a double), and a startled one on a hard landing.
     if ((this.blinkT = (this.blinkT ?? 2) - dt) <= 0) { this.blinkT = 1.8 + Math.random() * 3.5; this.blinkU = 0; this.blink2 = Math.random() < 0.18; }
     let shut = 0;
@@ -834,6 +848,10 @@ export class CharacterRig {
       x = x * (1 - slide) - 0.3 * slide;
       z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide * (1 - (c.grip ?? 0));   // (not while gripping a toboggan)
       el = el * (1 - slide) - 0.2 * slide;
+      // Forward swing: the elbow bends (the forearm dragging behind); back swing: it straightens,
+      // and the arm flares out a touch past his hip.
+      const fwd = Math.max(0, -x) * (1 - slide) * (1 - air), back = Math.max(0, x) * (1 - slide) * (1 - air);
+      el -= fwd * 0.5; x += fwd * 0.22 - back * 0.2; z += sd * back * 0.18;
       x += A.armX(sd); z += A.armZ(sd); el += A.armEl(sd);
       arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
       arm.shoulder.rotation.z = S['shZ' + s].step(z, dt);
@@ -843,7 +861,8 @@ export class CharacterRig {
       let curl = (run ? 1 : c.moving ? 0.38 : 0.34) * (1 - A.sneak) * (1 - air * 0.6) * (1 - slide * 0.7);
       if (this.ball?.visible && sd > 0) curl = 0.55;
       arm.curl += (curl - arm.curl) * Math.min(1, dt * 10);
-      for (const f of arm.fingers) { f.root.rotation.x = f.base - arm.curl * (1.05 + 0.4 * arm.curl); f.knuckle.rotation.x = -arm.curl * 1.75; }
+      // (Long fingers on a small palm: a fist is a loose curl, not wrapped right round.)
+      for (const f of arm.fingers) { f.root.rotation.x = f.base - arm.curl * 1.0; f.knuckle.rotation.x = -arm.curl * 1.15; }
     }
 
     // Legs: IK to the gait's feet on the ground; tucked up in the air.
