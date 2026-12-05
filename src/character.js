@@ -73,6 +73,38 @@ function undercoat() {
   return { map, normal };
 }
 
+// Leathery hide for the palms, fingers and soles: pebbled bumps of different sizes, as a
+// colour map (darker in the creases) and a normal map.
+function leather() {
+  const W = 256, c = document.createElement('canvas'); c.width = c.height = W;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgb(70,70,70)'; g.fillRect(0, 0, W, W);
+  let seed = 4421; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 1500; k++) {
+    const x = r() * W, y = r() * W, rad = 2 + r() * 6, v = 150 + r() * 90 | 0;
+    for (const ox of [-W, 0, W]) for (const oy of [-W, 0, W]) {
+      const gr = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      gr.addColorStop(0, `rgba(${v},${v},${v},1)`); gr.addColorStop(0.7, `rgba(${v},${v},${v},0.8)`); gr.addColorStop(1, 'rgba(70,70,70,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x + ox, y + oy, rad, 0, Math.PI * 2); g.fill();
+    }
+  }
+  const img = g.getImageData(0, 0, W, W).data, hgt = (x, y) => img[(((y + W) % W) * W + ((x + W) % W)) * 4] / 255;
+  const nc = document.createElement('canvas'); nc.width = nc.height = W;
+  const ng = nc.getContext('2d'), nd = ng.createImageData(W, W);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const dx = (hgt(x + 1, y) - hgt(x - 1, y)) * 3, dy = (hgt(x, y + 1) - hgt(x, y - 1)) * 3, l = Math.hypot(dx, dy, 1), i = (y * W + x) * 4;
+    nd.data[i] = (-dx / l * 0.5 + 0.5) * 255; nd.data[i + 1] = (dy / l * 0.5 + 0.5) * 255; nd.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; nd.data[i + 3] = 255;
+  }
+  ng.putImageData(nd, 0, 0);
+  const cd = g.getImageData(0, 0, W, W);
+  for (let i = 0; i < cd.data.length; i += 4) { const v = 0.7 + 0.3 * Math.min(1, cd.data[i] / 200); cd.data[i] = cd.data[i + 1] = cd.data[i + 2] = v * 255; }
+  g.putImageData(cd, 0, 0);
+  const map = new THREE.CanvasTexture(c), normal = new THREE.CanvasTexture(nc);
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); t.anisotropy = 8; }
+  return { map, normal };
+}
+
 // ---------- fur ----------
 // One strand: a thin tapering blade with a slight curl, length 1 along +y.
 function strandGeometry() {
@@ -315,7 +347,9 @@ export class CharacterRig {
     this.snow = 0; this.shakeT = 0;
     const strand = strandGeometry(), furMat = furMaterial(this.uniforms);
     const coat = undercoat();
-    const skin = mat(SKIN, { map: coat.map, normalMap: coat.normal, normalScale: new THREE.Vector2(0.9, 0.9) }), dark = mat(DARK);
+    const skin = mat(SKIN, { map: coat.map, normalMap: coat.normal, normalScale: new THREE.Vector2(0.9, 0.9) });
+    const hide = leather(), dark = mat(DARK, { map: hide.map, normalMap: hide.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.8 });
+    const claw = mat('#d9ccae', { roughness: 0.45 });
     const headFurMat = furMaterial(this.headU);
     this.skinMats = [skin, dark, furMat, headFurMat];
     const furOpts = { material: furMat, strand }, headFurOpts = { material: headFurMat, strand };
@@ -414,6 +448,8 @@ export class CharacterRig {
       grow(elbow, fore.geometry, Math.round(90 * furScale), { ...furOpts, len: [0.06, 0.1], lie: 0.8, skip: (p) => p.y > -0.32 });
       const hand = new THREE.Group(); hand.position.y = -0.47; elbow.add(hand);
       const palm = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), skin); palm.scale.set(1, 1.2, 0.7); hand.add(palm);
+      // Tufts on the back of the hand, over the knuckles.
+      grow(hand, palm.geometry.clone().scale(1, 1.2, 0.7), Math.round(40 * furScale), { ...furOpts, len: [0.035, 0.06], lie: 0.55, skip: (p, n) => n.z > -0.15 || p.y > 0.04 });   // (fingers curl to +z: the back is -z)
       // Each finger has a knuckle, so the hand can hang loose, ball into a fist or splay out.
       const fingers = [];
       for (let f = -1; f <= 1; f++) {
@@ -421,6 +457,8 @@ export class CharacterRig {
         root.add(capsule(0.022, 0.07, dark));
         const knuckle = new THREE.Group(); knuckle.position.y = -0.082; root.add(knuckle);
         knuckle.add(capsule(0.02, 0.065, dark));
+        // A short curved claw on each fingertip.
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.0115, 0.042, 8), claw); c.position.set(0, -0.097, 0.008); c.rotation.x = Math.PI + 0.35; knuckle.add(c);
         fingers.push({ root, knuckle, base: root.rotation.x });
       }
       shoulder.rotation.z = s * 0.12;
@@ -442,9 +480,16 @@ export class CharacterRig {
       const ankle = new THREE.Group(); ankle.position.y = -0.45; knee.add(ankle);
       const footGeo = new THREE.SphereGeometry(0.1, 14, 10); footGeo.scale(1.15, 0.6, 2.4); footGeo.translate(0, -0.02, 0.12);
       ankle.add(new THREE.Mesh(footGeo, dark));
+      // A shaggy fringe over the top of the foot (not the sole, not the toes).
+      grow(ankle, footGeo, Math.round(110 * furScale), { ...furOpts, len: [0.05, 0.09], lie: 0.35, skip: (p, n) => n.y < 0.35 || p.z > 0.26 });
+      // The toes hinge at the ball of the foot: they trail as the foot lifts off and point up as it
+      // reaches to land (see animate()).
+      const toes = new THREE.Group(); toes.position.set(0, -0.03, 0.27); ankle.add(toes);
       for (let t = -1; t <= 1; t++) {
         const toe = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), dark);
-        toe.position.set(t * 0.055, -0.03, 0.34 - Math.abs(t) * 0.03); toe.scale.set(1, 0.8, 1.3); ankle.add(toe);
+        toe.position.set(t * 0.055, 0, 0.07 - Math.abs(t) * 0.03); toe.scale.set(1, 0.8, 1.3); toes.add(toe);
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.055, 8), claw);
+        c.position.set(t * 0.057, -0.005, 0.135 - Math.abs(t) * 0.03); c.rotation.x = Math.PI / 2 + 0.35; toes.add(c);
       }
       // Clumps of snow that build up on the foot in powder (scaled by footSnow).
       const clumps = new THREE.Group(); ankle.add(clumps);
@@ -453,7 +498,7 @@ export class CharacterRig {
         cl.position.set(cx, cy, cz); clumps.add(cl);
       }
       clumps.scale.setScalar(0.001);
-      return { hip, knee, ankle, side: s, clumps };
+      return { hip, knee, ankle, toes, side: s, clumps, toe: 0 };
     });
 
     root.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -761,7 +806,21 @@ export class CharacterRig {
     const idleWander = idle * Math.sin(this.t * 0.31) * 0.25 * (1 - A.gazeW);
     const headY = S.headY.step(clamp(c.look * 0.6, -0.75, 0.75) + idleWander + 0.4 * pelvisYaw + A.headY, dt);
     this.head.rotation.z = S.headZ.step(A.headZ, dt);
-    for (const lid of this.lids ?? []) lid.rotation.x = lid.userData.base + A.squint * 0.35;
+    // Blinks: every few seconds (now and then a double), and a startled one on a hard landing.
+    if ((this.blinkT = (this.blinkT ?? 2) - dt) <= 0) { this.blinkT = 1.8 + Math.random() * 3.5; this.blinkU = 0; this.blink2 = Math.random() < 0.18; }
+    let shut = 0;
+    if (this.blinkU != null) {
+      this.blinkU += dt / 0.17; shut = Math.sin(Math.PI * Math.min(1, this.blinkU));
+      if (this.blinkU >= 1) { if (this.blink2) { this.blink2 = false; this.blinkU = -0.35; } else this.blinkU = null; }
+      if (this.blinkU != null && this.blinkU < 0) shut = 0;
+    }
+    for (const lid of this.lids ?? []) { const b = lid.userData.base + A.squint * 0.35; lid.rotation.x = b + (1.55 - b) * shut; }
+
+    // Breathing: a slow rise and fall of the chest standing about, quick and deep after a run.
+    this.puff = clamp((this.puff ?? 0) + (run ? dt * 0.25 : -dt * 0.06), 0, 1);
+    this.breathP = (this.breathP ?? 0) + dt * (2 * Math.PI) / (3.4 - 2.2 * this.puff);
+    const br = Math.sin(this.breathP) * (0.012 + 0.022 * this.puff) * (1 - slide) * (1 - belly);
+    this.torso.scale.set(1 + br, 1 + br * 0.5, 1 + br * 1.2);
     if (this.shakeT <= 0) this.head.rotation.y = headY;
 
     // Arms: swing against the legs, out for balance wading or in the air, back for a jump.
@@ -808,6 +867,14 @@ export class CharacterRig {
       an += A.ankle(leg.side);
       const bl = this.S.belly.v; hx = hx * (1 - bl) + 0.15 * bl; hz = hz * (1 - bl) + leg.side * 0.1 * bl; kn = kn * (1 - bl) + 0.15 * bl; an = an * (1 - bl) + 0.6 * bl;   // belly-sliding: legs out behind
       leg.hip.rotation.x = hx; leg.hip.rotation.z = hz; leg.knee.rotation.x = kn; leg.ankle.rotation.x = an;
+      // Toes: flat while planted; trailing (curled down) as the foot peels off, then cocked up
+      // as it swings through to land heel first; splayed up in the air, curled down belly-sliding.
+      let toe = 0;
+      if (ik > 0.01 && !f.planted) toe = f.s < 0.45 ? 0.55 * Math.sin(Math.PI * f.s / 0.45) : -0.4 * Math.sin(Math.PI * (f.s - 0.45) / 0.55);
+      toe = toe * ik + (1 - ik) * (-0.25 * (1 - fall) + 0.3 * fall);
+      toe = toe * (1 - bl) + 0.5 * bl;
+      leg.toe += (toe - leg.toe) * Math.min(1, dt * 18);
+      leg.toes.rotation.x = leg.toe;
     }
   }
 
