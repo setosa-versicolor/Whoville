@@ -302,7 +302,7 @@ export class Player {
     this.jumpQueued = false;
     if (this.crouchT > 0) {
       this.crouchT = Math.max(0, this.crouchT - dt);
-      if (this.crouchT === 0 && this.onGround) { this.vz = 7.5; this.onGround = false; }
+      if (this.crouchT === 0 && this.onGround) { this.vz = 7.5; this.onGround = false; this.onJump?.(); }
     }
     // On touch, the camera drifts round behind him while he walks forward.
     if (this.touchMode && moving && fwd > 0.2 && performance.now() - this.lastLook > 700) {

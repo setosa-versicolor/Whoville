@@ -549,6 +549,7 @@ export class Townsfolk {
     if (cop.alarm && cop.alarm.kind !== 'scold') { if (reason === 'bother') cop.alarm.reason = 'bother'; return; }
     if (reason === 'sacks' && !(this.player.load > 0)) return;
     cop.alarm = { kind: 'whistle', reason, t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle');
+    this.sound?.whistle();
   }
 
   // ---------- snowballs ----------

@@ -450,13 +450,35 @@ export function buildLayout(town) {
   // towers drop from ledge lanes to the loop below. Straight stairs are carved into the hillside.
   const STEP_SLOPE = 0.66;
   const nearestOn = (s, x, y) => { let best = 1e9, bi = 0; for (let i = 0; i < s.pts.length; i++) { const d = Math.hypot(s.pts[i][0] - x, s.pts[i][1] - y); if (d < best) { best = d; bi = i; } } return { d: best, i: bi, x: s.pts[bi][0], y: s.pts[bi][1], z: s.z[bi], s }; };
-  const addStraight = (lo, hi, name, landing = 25, { endMargin = 12, angMax = 0.8 } = {}) => {
+  const addStraight = (lo, hi, name, landing = 25, opts = {}) => {
     const dx = hi.x - lo.x, dy = hi.y - lo.y, l2 = Math.hypot(dx, dy), ux = dx / l2, uy = dy / l2;
     const p0 = [lo.x + ux * (lo.s.halfW - 0.3), lo.y + uy * (lo.s.halfW - 0.3)], p1 = [hi.x - ux * (hi.s.halfW - 0.3), hi.y - uy * (hi.s.halfW - 0.3)];
     const h = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]), rise = hi.z - lo.z;
     if (rise < 4 || rise / h > STEP_SLOPE) return null;
-    const pts = [], n = Math.ceil(h / 0.5);
-    for (let i = 0; i <= n; i++) { const t = i / n; pts.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t, lo.z + rise * t]); }
+    // Long flights snake up the hill in lazy S-bends (straight where they meet the streets); if a
+    // bendy one won't fit, it goes straight.
+    for (const wavy of h > 42 && !opts.straight ? [true, false] : [false]) {
+      const st = tryFlight(lo, hi, p0, p1, h, rise, name, landing, opts, wavy);
+      if (st) return st;
+    }
+    return null;
+  };
+  const tryFlight = (lo, hi, p0, p1, h, rise, name, landing, { endMargin = 12, angMax = 0.8 }, wavy) => {
+    const ux = (p1[0] - p0[0]) / h, uy = (p1[1] - p0[1]) / h;
+    const waves = Math.max(1, Math.round(h / 26)), amp = Math.min(4.5, h * 0.08);
+    const flat = [], N0 = Math.ceil(h / 0.25);
+    for (let i = 0; i <= N0; i++) {
+      const t = i / N0, o = wavy ? amp * Math.sin(Math.PI * t) ** 1.5 * Math.sin(2 * Math.PI * waves * t) : 0;
+      flat.push([p0[0] + (p1[0] - p0[0]) * t - uy * o, p0[1] + (p1[1] - p0[1]) * t + ux * o]);
+    }
+    // Steps every half metre along the path, climbing evenly.
+    const cum = [0]; for (let i = 1; i < flat.length; i++) cum.push(cum[i - 1] + Math.hypot(flat[i][0] - flat[i - 1][0], flat[i][1] - flat[i - 1][1]));
+    const total = cum.at(-1), pts = [], n = Math.ceil(total / 0.5);
+    for (let i = 0, k = 0; i <= n; i++) {
+      const d = (i / n) * total; while (k < flat.length - 2 && cum[k + 1] < d) k++;
+      const f = (d - cum[k]) / (cum[k + 1] - cum[k] || 1);
+      pts.push([flat[k][0] + (flat[k + 1][0] - flat[k][0]) * f, flat[k][1] + (flat[k + 1][1] - flat[k][1]) * f, lo.z + rise * (i / n)]);
+    }
     // Keep well apart from other stairs: no shared landings, and never crossing one on the way.
     if (stairs.some((o) => [o.pts[0], o.pts.at(-1)].some((e) => [pts[0], pts[n]].some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < landing)))) return null;
     // Crossing another stair is allowed (and fun) only as a clean leap over it: a real angle,
@@ -475,7 +497,7 @@ export function buildLayout(town) {
     if (streets.some((o) => o !== lo.s && o !== hi.s && o.pts.some(([x, y]) => pts.some((q) => Math.abs(q[0] - x) < o.halfW + 2.5 && Math.abs(q[1] - y) < o.halfW + 2.5 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 2.5)))) return null;
     if (streets.some((o) => o.pts.some(([x, y]) => mid.some((q) => Math.abs(q[0] - x) < o.halfW + 3 && Math.abs(q[1] - y) < o.halfW + 3 && Math.hypot(q[0] - x, q[1] - y) < o.halfW + 3)))) return null;
     if (plazas.some((pl) => mid.some((q) => Math.hypot(q[0] - pl.x, q[1] - pl.y) < pl.r + 4))) return null;
-    const st = { kind: 'straight', pts: pts.reverse(), w: 2.8, name, hiName: hi.s.name, loName: lo.s.name, zTop: hi.z, zBot: lo.z };
+    const st = { kind: 'straight', pts: pts.reverse(), w: 2.8, name, hiName: hi.s.name, loName: lo.s.name, zTop: hi.z, zBot: lo.z, wavy };
     const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
     st.box0 = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     stairs.push(st); return st;
@@ -562,7 +584,7 @@ export function buildLayout(town) {
       for (const io of outer) { if (done) break; for (const ii of inner) {
         const lo = { x: corkscrew.pts[io][0], y: corkscrew.pts[io][1], z: corkscrew.z[io], s: corkscrew }, hi = { x: corkscrew.pts[ii][0], y: corkscrew.pts[ii][1], z: corkscrew.z[ii], s: corkscrew };
         if (hi.z - lo.z < 15 || hi.z - lo.z > 45 || Math.hypot(hi.x - lo.x, hi.y - lo.y) > 90 || !seg([lo.x, lo.y], [hi.x, hi.y], A, Bp)) continue;
-        const st = addStraight(lo, hi, 'Corkscrew Way', 12, { endMargin: 8, angMax: 0.87 });
+        const st = addStraight(lo, hi, 'Corkscrew Way', 12, { endMargin: 8, angMax: 0.87, straight: true });
         if (st) { st.flyover = true; done = true; break; }
       } }
     }

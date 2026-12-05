@@ -682,7 +682,9 @@ function buildStairs(L, colliders) {
       const heading = Math.atan2(by - ay, bx - ax);
       const zTread = Math.max(az, bz);
       // A tread: deep stone slab, with a little snow on top.
-      const tread = new THREE.BoxGeometry(len + 0.06, 0.32, st.w);
+      // (on a bend the outer edge needs a little more length to close the gap to the next one)
+      const bend = st.wavy && j > 1 ? Math.abs(Math.atan2(Math.sin(heading - Math.atan2(ay - P[j - 2][1], ax - P[j - 2][0])), Math.cos(heading - Math.atan2(ay - P[j - 2][1], ax - P[j - 2][0])))) : 0;
+      const tread = new THREE.BoxGeometry(len + 0.06 + 2 * hw * bend, 0.32, st.w);
       tread.rotateY(heading); tread.translate(mx, zTread - 0.14, -my);
       body.push(setSurf(clean(tint(tread, STONE[j % 3])), SURF.stone));
       // Where a stair leaps over another, its steps ride on a stone arch: thin over the stair

@@ -19,6 +19,7 @@ import { Game, LEVELS, bestLevel } from './game.js';
 import { Markers } from './markers.js';
 import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
+import { Sound } from './audio.js';
 import { Missions } from './missions.js';
 import { warmUp, freeUploaded } from './gpumem.js';
 import { makeStory } from './story.js';
@@ -189,8 +190,17 @@ player = new Player(L, colliders, [...L.houses, ...L.fillers], camera, canvas, {
 player.wind = wind;
 scene.add(player.model, player.rig.clothGroup);
 
+// Sound (audio.js): starts on the first tap or key press.
+const sound = new Sound();
+window.__sound = sound;
+{
+  const add = player.addSack.bind(player);
+  player.addSack = () => { add(); sound.grab(); };
+}
+player.onJump = () => sound.jump();
 // Footprints, the furrow he plows through deep powder, and snow kicked up as he goes.
 player.onStep = (x, y, z, heading, side, run) => {
+  sound.step(run, player.indoors ? 0 : L.snowDepthAt(x, y), !!player.indoors);
   if (Math.abs(L.topSurface(x, y) - z) > 0.4) return;            // e.g. walking under a ramp
   const d = L.snowDepthAt(x, y);
   if (d <= 0) return;
@@ -218,6 +228,7 @@ player.onMove = (x, y, z, heading, dist) => {
   } else furrowFrom = null;
 };
 player.onLand = (x, y, z, impact) => {
+  sound.land(impact);
   if (player.indoors) return;
   const d = L.snowDepthAt(x, y);
   if (d <= 0) return;
@@ -446,6 +457,12 @@ function frameBody() {
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
+  // Sound: the wind outdoors; inside the Music Hall, the band (fading as each loud bit ends).
+  {
+    const mh = game?.mission?.song && player.indoors ? game.mission : null, S = mh?.song;
+    const band = S && S.loud && !(mh.rumbleT > 0) ? Math.min(1, S.t / 0.15, (S.len - S.t) / 2) : 0;
+    sound.update(dt, { outdoors: !player.indoors && !lairInside, bandVol: Math.max(0, band) });
+  }
   if ((!paused || story.active) && !fly.on) player.update(dt);   // (in the opening he stands and breathes)
   // The jump button says what it would do: in the air it's a dive into a belly slide; sliding, getting up.
   { const a = player.jumpAction; if (a !== jumpLabel) { jumpLabel = a; $('btnJump').textContent = a === 'slide' ? 'Slide' : a === 'up' ? 'Get up' : 'Jump'; $('btnJump').classList.toggle('alt', a !== 'jump'); } }
@@ -599,8 +616,8 @@ function placeTopPanels() {
 $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
-heist.onDeliver = (n) => toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`);
-player.onTumble = (reason) => toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!');
+heist.onDeliver = (n) => (sound.deliver(n), toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`));
+player.onTumble = (reason) => (sound.tumble(), toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!'));
 player.onTumbleImpact = (x, y, z, speed, ice) => {
   if (ice) { puffs.kick(x, -y, z + 0.1, player.heading, true, 14); return; }
   // A belly flop: a big crater and a burst of powder, and he ends up caked in snow.
@@ -631,15 +648,18 @@ player.rig.onClumpFall = (p) => {
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
 folk.onAlarm = () => {
+  sound.shriek();
   const lv = game?.level;
   if (lv?.maxSeen) { const n = game.spotted(); toast(n >= lv.maxSeen ? 'Spotted again! Lights are coming on all down the street…' : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
   else toast(folk.rules.cops ? 'A townsperson saw your sacks! They’re running for the constable…' : 'A townsperson saw your sacks and ran off shrieking!');
 };
-folk.onCaught = (why) => game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
+folk.onCaught = (why) => (sound.caught(), 0) || game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
 folk.onBothered = (a, how) => { if (how === 'complain') toast('That one’s in a huff: off to fetch the constable…'); else if (how === 'cop') toast('You’ve hit a constable. He’s coming for you!'); };
 const balls = new Snowballs({ scene, L, heist, puffs, folk, player });
 player.onThrowStart = () => balls.aim();
-player.onThrow = () => balls.launch();
+player.onThrow = () => { balls.launch(); sound.throw(); };
+{ const sp = balls.splat.bind(balls); balls.splat = (...a) => { sound.splat(); return sp(...a); }; }
+folk.sound = sound;
 player.onNoSnow = () => toast('No snow in here to make a snowball!');
 // Levels with their own goings-on (missions.js). Going indoors: no snowfall, a short view.
 let indoorSnow = 0, fadeBusy = false;
@@ -654,7 +674,7 @@ function fade(fn) {
   setTimeout(() => { try { fn(); } finally { $('fade').classList.remove('on'); fadeBusy = false; } }, 240);
 }
 const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKit();   // (the bakery's windows)
-const missions = new Missions({ L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
+const missions = new Missions({ sound, L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 folk.onEscape = () => toast('You gave the constable the slip!');
 window.__folk = folk; window.__balls = balls;
@@ -677,6 +697,7 @@ function syncTopbar() {
   document.body.classList.toggle('free', playMode === 'free');
   document.body.classList.toggle('game', playMode === 'game');
   $('tbNight').textContent = mode === 'night' ? '☀︎' : '☾';
+  $('tbSound').textContent = sound.on ? '🔊' : '🔇';
   $('tbMap').classList.toggle('on', minimap.classList.contains('on'));
   $('tbInfo').classList.toggle('on', $('status').classList.contains('on'));
 }
@@ -713,6 +734,7 @@ function startLevel(id, quiet) {
   show('brief');
 }
 function showResult(r) {
+  if (r === 'won') sound.win(); else sound.lose();
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
   const seen = r !== 'won' && game.why === 'seen';
   $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : seen ? 'Spotted!' : 'Out of time!';
@@ -746,6 +768,7 @@ tap($('tbInfo'), () => { $('status').classList.toggle('on'); syncTopbar(); });
 tap($('tbMap'), toggleMap);
 tap($('tbTravel'), () => actions.travel());
 tap($('tbNight'), () => actions.night());
+tap($('tbSound'), () => { sound.unlock(); sound.setOn(!sound.on); syncTopbar(); });
 tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
 // The opening: the poem, flying over the town to Chuck (story.js). First visit, or Menu → The story.
 const story = makeStory({ L, camera, player });

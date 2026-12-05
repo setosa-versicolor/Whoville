@@ -286,6 +286,7 @@ export class MusicHall extends Room {
   }
   rumble() {
     this.rumbleT = 1.4;
+    this.ctx.sound?.shriek();
     const n = this.ctx.game?.spotted() ?? 0, max = this.ctx.game?.level?.maxSeen ?? 3;
     this.ctx.toast(n >= max ? '“THIEF! THIEF!” The concert is ruined!' : `“THIEF!” A shriek from the stalls! The usher bundles you out. (${n} of ${max})`);
   }

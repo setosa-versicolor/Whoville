@@ -721,6 +721,7 @@ class Snowman {
     player.model.visible = false; player.rig.clothGroup.visible = false;
     this.sm.collider.zMax = -100;
     puffs.burst(this.sm.x, -this.sm.y, player.pos.z + 1.2, 25, 0.5);
+    this.ctx.sound?.poof();
     // Climbing in where a guard can see: suspicious.
     for (const a of this.guards) if (this.inBeam(a)) a.sus = Math.max(a.sus, 0.7);
     if (!this.tip.in) { this.tip.in = true; this.ctx.toast('You’re a snowman! Shuffle only when no lantern light is on you. Snowmen don’t walk… do they?'); }
@@ -736,7 +737,7 @@ class Snowman {
       const x = P.x + Math.cos(player.heading + off) * 1.4, y = P.y + Math.sin(player.heading + off) * 1.4;
       if (player.groundAt(x, y, P.z) !== null) { P.x = x; P.y = y; break; }
     }
-    if (!quiet) puffs.burst(this.sm.x, -this.sm.y, P.z + 1.2, 30, 0.6);
+    if (!quiet) { puffs.burst(this.sm.x, -this.sm.y, P.z + 1.2, 30, 0.6); this.ctx.sound?.poof(); }
   }
 
   // Is Chuck (the snowman) in this guard's lantern light?
