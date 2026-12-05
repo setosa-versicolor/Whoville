@@ -1,3 +1,4 @@
+import { xmasTree, decoMaterial } from './xmastree.js';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -990,6 +991,10 @@ function townProps(L, colliders, animated) {
     for (const g of geoms) list.push(g.clone().applyMatrix4(m));
   };
   const BULB = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'];
+  // A decorated Christmas tree (xmastree.js): boughs into the pine mesh, baubles and tinsel into the
+  // shiny one, lights and star into the glow.
+  const deco = [];
+  const xmas = (opts, x, y, z) => { const t = xmasTree(opts); put(t.green, x, y, z, 0, firs); put(t.deco, x, y, z, 0, deco); put(t.glow, x, y, z, 0, glow); return t; };
 
   // --- Summit viewing balcony: a stone deck on curly brackets with a railing and a telescope.
   const B = L.balcony, ca = Math.cos(B.a), sa = Math.sin(B.a);
@@ -1032,10 +1037,8 @@ function townProps(L, colliders, animated) {
   }
   put(snowman(r), 24 * Math.cos(-1.2), 24 * Math.sin(-1.2), sz, -1.2);   // (facing out, like the benches)
   colliders.push({ x: 24 * Math.cos(-1.2), y: 24 * Math.sin(-1.2), r: 0.8, zMin: sz - 1, zMax: sz + 3.5 });
-  { const fx = 21 * Math.cos(2.1), fy = 21 * Math.sin(2.1), fir = [];
-    [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y]) => { const c = new THREE.ConeGeometry(rad, h, 8); c.translate(0, y + h / 2, 0); fir.push(clean(tint(c, '#2f7d46'))); });
-    put(fir, fx, fy, sz, 0);
-    for (let k = 0; k < 18; k++) { const t = r(), h = 0.5 + t * 2.6, rad = 1.3 * (1 - t * 0.75) + 0.05, a = r() * 6.28; const b = new THREE.OctahedronGeometry(0.09); b.translate(fx + Math.cos(a) * rad, sz + h, -(fy + Math.sin(a) * rad)); glow.push(clean(tint(b, BULB[k % 6]))); }
+  { const fx = 21 * Math.cos(2.1), fy = 21 * Math.sin(2.1);
+    xmas({ H: 3.6, seed: 'summit', tiers: 3, lights: 20 }, fx, fy, sz);
     colliders.push({ x: fx, y: fy, r: 1.2, zMin: sz - 1, zMax: sz + 4 });
   }
 
@@ -1102,12 +1105,7 @@ function townProps(L, colliders, animated) {
       if (poles.length > 2 && Math.hypot(nx - x, ny - y) < 14) string(V(x, y, z + 6.0), V(nx, ny, z + 6.0), 1.0, k + 3);
     });
     // A bigger tree in the middle, hung with baubles.
-    const fir = [];
-    [[2.6, 3.2, 0.2], [2.0, 2.8, 2.2], [1.4, 2.4, 4.1], [0.8, 2.0, 5.8]].forEach(([rad, h, y]) => { const c = new THREE.ConeGeometry(rad, h, 9); c.translate(0, y + h / 2, 0); fir.push(clean(tint(c, '#2f7d46'))); });
-    const trunk = new THREE.CylinderGeometry(0.3, 0.4, 0.8, 6); trunk.translate(0, 0.4, 0); fir.push(clean(tint(trunk, '#5b3d27')));
-    put(fir, tx, ty, z, 0);
-    const star = new THREE.OctahedronGeometry(0.45); star.translate(tx, z + 8.3, -ty); glow.push(clean(tint(star, '#ffd84a')));
-    for (let q = 0; q < 40; q++) { const t = r(), h = 0.6 + t * 7, rad = 2.5 * (1 - t * 0.85) + 0.1, a = r() * 6.28; const bb = new THREE.SphereGeometry(0.13, 6, 5); bb.translate(tx + Math.cos(a) * rad, z + h, -(ty + Math.sin(a) * rad)); glow.push(clean(tint(bb, BULB[q % 6]))); }
+    xmas({ H: 8.6, seed: `market-${Math.round(tx)}-${Math.round(ty)}`, tiers: 5, lights: 46 }, tx, ty, z);
     colliders.push({ x: tx, y: ty, r: 2.4, zMin: z - 1, zMax: z + 9 });
   }
 
@@ -1156,16 +1154,14 @@ function townProps(L, colliders, animated) {
     const sa = 0.4 + Math.PI / nb, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);   // between two benches
     if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6) && !L.nearPath?.(sx, sy, 2)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
     if ((pz.kind === 'court' || pz.kind === 'square') && !pz.market) {
-      const fir = [];
-      [[1.3, 1.8, 0.3], [1.0, 1.5, 1.3], [0.7, 1.2, 2.2]].forEach(([rad, h, y], i) => { const c = new THREE.ConeGeometry(rad * (pz.kind === 'square' ? 1.6 : 1), h * (pz.kind === 'square' ? 1.6 : 1), 16, 2, true); c.translate(0, y * (pz.kind === 'square' ? 1.6 : 1) + h * (pz.kind === 'square' ? 0.8 : 0.5), 0); fir.push(tint(c, '#2f7d46').toNonIndexed()); });
-      put(fir, pz.x, pz.y, pz.z, 0, firs);   // (the pine material: see gputrees.js)
       const k2 = pz.kind === 'square' ? 1.6 : 1;
-      for (let q = 0; q < 16; q++) { const t = r(), h = (0.5 + t * 2.6) * k2, rad = (1.3 * (1 - t * 0.75) + 0.05) * k2, a = r() * 6.28; const bb = new THREE.OctahedronGeometry(0.09 * k2); bb.translate(pz.x + Math.cos(a) * rad, pz.z + h, -(pz.y + Math.sin(a) * rad)); glow.push(clean(tint(bb, BULB[q % 6]))); }
+      xmas(pz.kind === 'square' ? { H: 5.2, seed: `sq-${Math.round(pz.x)}-${Math.round(pz.y)}`, tiers: 4, lights: 26 } : { H: 3.4, seed: `ct-${Math.round(pz.x)}-${Math.round(pz.y)}`, tiers: 3, lights: 18 }, pz.x, pz.y, pz.z);   // (the pine material: see gputrees.js)
       colliders.push({ x: pz.x, y: pz.y, r: 1.3 * k2, zMin: pz.z - 1, zMax: pz.z + 5 });
     }
   }
   const g = new THREE.Group();
-  if (firs.length) { const fm = new THREE.Mesh(mergeGeometries(firs), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } })); fm.castShadow = true; g.add(fm); }
+  if (firs.length) { const fm = new THREE.Mesh(mergeGeometries(firs), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, userData: { tree: true } })); fm.castShadow = true; fm.receiveShadow = true; g.add(fm); }
+  if (deco.length) { const dm = new THREE.Mesh(mergeGeometries(deco), decoMaterial()); dm.castShadow = true; g.add(dm); }
   prepParts({ body, glow: [] });
   const bmat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); bmat.userData.building = 'body';   // (patterned wood and stone on WebGPU)
   const bm = new THREE.Mesh(mergeGeometries(body), bmat);
