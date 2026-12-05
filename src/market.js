@@ -84,10 +84,10 @@ export class Market {
       a.gift = { mesh }; mesh.visible = true; this.shoppers.push(a);
     }
   }
-  // Carried in front, at the chest.
+  // Tucked under an arm, out at the side (so it shows from behind).
   place(a) {
-    const b = this.ctx.folk.body(a), S = a.node.scale.x, m = a.gift.mesh, f = 0.32 * S;
-    m.position.set(a.x + Math.cos(a.heading) * f, b.chest - 0.3 * S, -(a.y + Math.sin(a.heading) * f));
+    const b = this.ctx.folk.body(a), S = a.node.scale.x, m = a.gift.mesh, f = 0.08 * S, sd = 0.42 * S, c = Math.cos(a.heading), s = Math.sin(a.heading);
+    m.position.set(a.x + c * f + s * sd, b.chest - 0.32 * S, -(a.y + s * f - c * sd));
     m.rotation.y = a.heading + Math.PI / 2;
     m.scale.setScalar(Math.min(1.1, S));
   }
