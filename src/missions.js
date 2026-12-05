@@ -641,13 +641,13 @@ class Snowman {
       }
       a.task = { ...a.post, t: 0 }; a.person.play('idle');
       const lan = this.beamFor(a); lan.fan.visible = true; lan.lamp.visible = true;
-      a.sus = 0; a.inspect = false;
+      a.sus = 0; a.inspect = false; a.doubt = null;
       return a;
     });
     // The getaway sled waits on Bramble Bend; Chuck starts beside it.
     heist.moveSled(-323, -58, 0.4);
     player.spawn(-326, -52, (Math.atan2(this.home.y + 52, this.home.x + 326) * 180) / Math.PI);
-    this.inside = false; this.tip = {}; this.t = 0; this.grace = 0; this.wasDown = false;
+    this.inside = false; this.tip = {}; this.t = 0; this.grace = 0; this.wasDown = false; this.sureSaid = false;
     this.placeSnowman(this.home.x, this.home.y, this.home.face);
     // The compass: to the snowman, then (inside it) to the nearest present still under the tree.
     heist.guide = () => {
@@ -788,6 +788,19 @@ class Snowman {
     // The guards.
     this.checkT = (this.checkT ?? 0) - dt;
     const check = this.checkT <= 0; if (check) this.checkT = 0.1;
+    // One guard alone may decide he's seeing things; two who both saw the snowman move know better.
+    const lookers = this.inside ? this.guards.filter((a) => a.inspect) : [];
+    if (this.inside && lookers.length === 1) {
+      // A guard who shrugged it off a moment ago remembers, once a colleague saw it too.
+      for (const a of this.guards) if (a !== lookers[0] && a.doubt != null && this.t - a.doubt < 25 && !(a.stun > 0) && !(a.alarm && a.alarm.kind !== 'scold')) {
+        a.inspect = true; a.calm = 0; a.doubt = null; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 };
+        lookers.push(a); this.sureSaid = true;
+        this.ctx.toast('“You saw it move too?! I KNEW it!” Two guards are coming for the snowman!');
+      }
+    }
+    const sure = lookers.length >= 2;
+    if (sure && !this.sureSaid) { this.sureSaid = true; if (!this.tip.sure) { this.tip.sure = true; this.ctx.toast('Two guards both saw that snowman move. Standing still won’t fool them now: run for it!'); } }
+    if (!sure) this.sureSaid = false;
     for (const a of this.guards) {
       const lan = a.lantern;
       if (!a.active) { lan.fan.visible = lan.lamp.visible = lan.tag.visible = false; continue; }
@@ -803,10 +816,11 @@ class Snowman {
           const near = Math.hypot(P.x - a.x, P.y - a.y) < 3;
           if ((a.seeing || near) && moving) { a.sus = Math.min(1, a.sus + dt * (0.75 + 0.6 * (1 - Math.min(1, Math.hypot(P.x - a.x, P.y - a.y) / BEAM_R)))); a.calm = 0; }
           else if (!a.inspect) a.sus = Math.max(0, a.sus - dt * 0.22);
-          else if (!moving) {
-            // Coming to look, but the snowman just stands there, as snowmen do…
+          else if (!moving && !sure) {
+            // Coming to look, but the snowman just stands there, as snowmen do… and on his own he
+            // talks himself out of it.
             a.calm = (a.calm ?? 0) + dt;
-            if (a.calm > 4) { a.inspect = false; a.sus = 0.45; a.calm = 0; a.task = { ...a.post, t: 0 }; this.ctx.toast('“Hmph. Must have been the wind.” The guard goes back to his post.'); }
+            if (a.calm > 4) { a.inspect = false; a.sus = 0.45; a.calm = 0; a.doubt = this.t; a.task = { ...a.post, t: 0 }; this.ctx.toast('“Hmph. Must have been the wind. I need more sleep.” The guard goes back to his post.'); }
           }
           if (a.sus >= 1 && !a.inspect) {
             a.inspect = true; a.calm = 0; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 };
@@ -816,9 +830,10 @@ class Snowman {
             a.task.x = P.x; a.task.y = P.y;
             if (Math.hypot(P.x - a.x, P.y - a.y) < 2.1) {
               // A poke with his truncheon: the snowman falls apart, and out pops Chuck.
-              this.hopOut(); a.inspect = false; a.sus = 0;
-              folk.alert(a, 'guard');
-              this.ctx.toast('Rumbled! The guard poked the snowman, and out popped you!');
+              const pair = sure;
+              this.hopOut();
+              for (const b of pair ? lookers : [a]) { b.inspect = false; b.sus = 0; b.doubt = null; folk.alert(b, 'guard'); }
+              this.ctx.toast(pair ? 'Rumbled! The guards hauled you out of the snowman!' : 'Rumbled! The guard poked the snowman, and out popped you!');
             }
           }
         } else a.sus = Math.max(0, a.sus - dt * 0.4);
