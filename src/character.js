@@ -5,6 +5,8 @@ import { canvasTexture } from './util3d.js';
 import { sackGeometry, SACK_MAT } from './heist.js';
 import { Spring, Gait, PointTracker, solveLeg, ANKLE_H } from './locomotion.js';
 
+const TILT_Q = new THREE.Quaternion();   // (scratch)
+
 // Our own original character: a tall, lanky, hunched green grump with shaggy fur,
 // long floppy ears, big mismatched heavy-lidded eyes, a cold potato nose, a snaggle-toothed pout and a knitted mustard-and-plum scarf.
 // Built from jointed parts so the walk has knees and elbows; fur is thousands of
@@ -570,7 +572,7 @@ export class CharacterRig {
     const S = (this.S = {}), mk = (k, z, v = 0) => new Spring(v, k, z);
     Object.assign(S, {
       hipY: mk(260, 0.5, 0.93), leanX: mk(60, 0.6), leanZ: mk(60, 0.6), pelvisY: mk(140, 0.7),
-      squash: mk(170, 0.32), belly: mk(40, 0.7), windmill: mk(25, 0.8), haul: mk(20, 0.9), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
+      squash: mk(170, 0.32), belly: mk(75, 0.75), windmill: mk(25, 0.8), haul: mk(20, 0.9), sneak: mk(18, 0.9), gazeW: mk(20, 0.9), shiver: mk(14, 1), squint: mk(30, 0.9), headZ: mk(70, 0.6), fidget: mk(30, 0.8), react: mk(40, 0.75),
       hunch: mk(80, 0.6, 0.16), torsoZ: mk(80, 0.6), headX: mk(90, 0.45), headY: mk(55, 0.75),
       ik: mk(260, 1, 1), air: mk(110, 0.75), slide: mk(120, 0.85), fall: mk(60, 0.8),
     });
@@ -635,8 +637,10 @@ export class CharacterRig {
     // (The root is the model the game places every frame, so these add to what it set: the lift
     // goes on top of his height this frame, and the tip is about his own sideways axis.)
     this.root.rotation.order = 'YXZ';
-    this.root.rotation.x = 1.35 * belly;
-    this.root.position.y += 0.3 * belly;
+    this.root.rotation.x = (c.lay ? 1.5 : 1.35) * belly;   // (on a toboggan, a little head-up: hands on its rails)
+    // ...and the ground under him tilts him to lie along it, resting on it (c.lay, from the game).
+    if (c.lay && belly > 0.001) { this.root.quaternion.premultiply(TILT_Q.identity().slerp(c.lay.q, belly)); this.root.position.addScaledVector(c.lay.n, c.lay.up * belly); }
+    else this.root.position.y += 0.3 * belly;
     // Snow on his feet, and the wet in his fur.
     for (const leg of this.legs) leg.clumps.scale.setScalar(Math.max(0.001, (this.footSnow ?? 0) * (leg.side > 0 ? 1 : 0.85)));
     if (this.uniforms.uWet) { this.uniforms.uWet.value = this.wet ?? 0; this.uniforms.uFeetY.value = c.pos.z; }

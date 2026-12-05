@@ -3,6 +3,8 @@ import { V } from './util3d.js';
 import { CharacterRig } from './character.js';
 import { inLot } from './layout.js';
 
+const UP = new THREE.Vector3(0, 1, 0), TILT = new THREE.Quaternion();
+
 // Inside a building's ground-floor walls (rounded boxes in its lot's frame; see townhouse.js)?
 function inCore(h, x, y, pad) {
   const c = Math.cos(h.facing), s = Math.sin(h.facing), dx = x - h.x, dy = y - h.y, u = dx * c + dy * s, v = -dx * s + dy * c;
@@ -189,12 +191,59 @@ export class Player {
     return false;
   }
 
+  // ---------- lying on the snow ----------
+  // Lying on his front (belly-sliding, or tumbled), his body follows the ground under it rather
+  // than lying level: tipped down a slope and across it, resting on the snow all along its length
+  // (pushed up over a bump and dropping back onto it after), ploughing a little way into powder, with
+  // a faint judder as it scrapes along. reach: how far his body stretches ahead of his feet (m);
+  // rest: how high his feet's end rides above the snow. Returns { q } the tilt from upright
+  // (three.js), { n } the ground's normal, { up } how far to lift him along it.
+  lieOnGround(dt, reach, rest, speed) {
+    const P = this.pos, ch = Math.cos(this.heading), sh = Math.sin(this.heading);
+    const g = (d, s = 0) => {
+      const x = P.x + ch * d - sh * s, y = P.y + sh * d + ch * s, top = P.z + 0.9 + Math.max(0, d) * 0.3;
+      let best = -Infinity; for (const v of this.surf(x, y)) if (v <= top && v > best) best = v;
+      return (best > -Infinity ? best : P.z) + this.snowAt(x, y) * 0.6;   // (on the snow, ploughed a little way into it)
+    };
+    const ds = [0, reach * 0.35, reach * 0.7, reach], hs = ds.map((d) => g(d));
+    // The slope along him (a best fit through the samples) and across him.
+    let fwd = 0;
+    if (reach > 0.2) { const md = ds.reduce((a, b) => a + b) / 4, mh = hs.reduce((a, b) => a + b) / 4; let cv = 0, vr = 0; ds.forEach((d, i) => { cv += (d - md) * (hs[i] - mh); vr += (d - md) ** 2; }); fwd = cv / vr; }
+    const across = (g(reach * 0.5, 0.35) - g(reach * 0.5, -0.35)) / 0.7;
+    const clampS = (v) => Math.max(-1.2, Math.min(1.2, v));
+    const G = this.lay ??= { f: clampS(fwd), l: clampS(across), fv: 0, lv: 0, up: rest, uv: 0, q: new THREE.Quaternion(), n: new THREE.Vector3() };
+    const k = 170, c = 24;
+    G.fv += (k * (clampS(fwd) - G.f) - c * G.fv) * dt; G.f += G.fv * dt;
+    G.lv += (k * (clampS(across) - G.l) - c * G.lv) * dt; G.l += G.lv * dt;
+    // The ground's tilt under him: its gradient (world) to a normal (three.js: x, up, -y).
+    const gx = G.f * ch - G.l * sh, gy = G.f * sh + G.l * ch;
+    G.n.set(-gx, 1, gy).normalize();
+    G.q.setFromUnitVectors(UP, G.n);
+    // Bumps: where the snow under him rises above the tilted plane through his feet, he rides up.
+    let bump = 0; ds.forEach((d, i) => { bump = Math.max(bump, hs[i] - (hs[0] + G.f * d)); });
+    const want = rest + (hs[0] - P.z) + Math.min(0.6, bump);
+    // Held up by the snow, dropping back onto it under gravity.
+    G.uv -= 16 * dt; G.up += G.uv * dt;
+    if (G.up <= want) { G.up = want; G.uv = Math.max(0, G.uv); }
+    const jud = Math.sin(this.rig.t * 23) * Math.sin(this.rig.t * 9.7) * 0.012 * Math.min(1, speed / 6);
+    G.out = { q: G.q, n: G.n, up: G.up + jud };
+    return G.out;
+  }
+
+  // Belly-sliding: his body (tipped forward about his feet, which ride at the snow) on the ground.
+  // (Relative to where the model stands: his feet sink a little into powder, see rootZ.)
+  bellyLay(dt, speed, depth) {
+    const L = this.lieOnGround(dt, 1.25, 0.24, speed);
+    return { q: L.q, n: L.n, up: L.up - depth * 0.15 };
+  }
+
   update(dt) {
     if (this.tumble || this.ride) this.pressJump = false;
     if (this.tumble) { this.updateTumble(dt); return; }
     // Riding something (a level's toboggan): it moves him, poses him and drives the camera.
     if (this.ride) { this.dive = null; this.ride.step(dt); return; }
     if (this.model.quaternion.x || this.model.quaternion.z) this.model.quaternion.set(0, 0, 0, 1);
+    if (!this.belly && !(this.rig.S?.belly.v > 0.01)) this.lay = null;
     const k = this.keys;
     let fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     let strafe = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
@@ -372,6 +421,7 @@ export class Player {
       speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.turnLook,
       accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood, belly: this.belly ? 1 : 0, onIce: this.onIceNow,
       throwT: this.throwing ? this.throwing.t : -1,
+      lay: this.belly || this.rig.S?.belly.v > 0.01 ? this.bellyLay(dt, hsp, depth) : null,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, rootZ);
@@ -498,11 +548,15 @@ export class Player {
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.heading + Math.PI / 2)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), T.pitch))
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), T.roll));
-    this.model.quaternion.copy(q);
     const lie = Math.sin(Math.min(Math.PI / 2, Math.max(0, T.pitch)));
-    // Lying, his body rests on the snow; pushing up, his chest rises off it.
+    // Lying, his body rests on the snow (following its slope and bumps); pushing up, his chest
+    // rises off it.
     const lift = stage === 'push' ? 0.24 + 0.2 * Math.min(1, T.t / 0.5) : stage === 'lie' ? 0.2 : 0.26;
-    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z + lift * lie));
+    const lay = this.lieOnGround(dt, 1.3 * lie, lift, Math.hypot(T.vx ?? 0, T.vy ?? 0));
+    q.premultiply(TILT.identity().slerp(lay.q, lie));
+    this.model.quaternion.copy(q);
+    this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z)).addScaledVector(lay.n, lay.up * lie);
+    if (!this.tumble) this.lay = null;
     this.vel.set(this.tumble ? T.vx : 0, 0, this.tumble ? -T.vy : 0);
     if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, this.pos.z + depth * 0.15);
     this.updateCamera(dt);
