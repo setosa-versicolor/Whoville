@@ -752,18 +752,23 @@ function buildStairs(L, colliders) {
     } else {
       // Lanterns at the top and bottom of a swoop stair.
       // Lanterns beside the top and bottom of the flight.
-      const t = P[0], b = P.at(-1), dx = b[0] - t[0], dy = b[1] - t[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl, o = st.w / 2 + 0.9;
+      const t = P[0], b = P.at(-1), o = st.w / 2 + 0.9;
+      // The way down the flight at one end (a curving stair's ends needn't line up with each other).
+      const along = (atTop) => {
+        const m = st.wavy ? Math.min(6, P.length - 1) : P.length - 1, a = atTop ? t : P.at(-1 - m), c = atTop ? P[m] : b;
+        const dx = c[0] - a[0], dy = c[1] - a[1], dl = Math.hypot(dx, dy) || 1; return { dx, dy, dl, sx: -dy / dl, sy: dx / dl };
+      };
       // Pushed a little way onto the flight (the stair's own bank) if the spot is out in a street.
-      const offStreet = (p, side, into) => {
+      const offStreet = (p, side, into, { dx, dy, dl, sx, sy }) => {
         for (let push = 0; push < 4; push += 0.4) {
           const x = p[0] + sx * o * side + (dx / dl) * into * push, y = p[1] + sy * o * side + (dy / dl) * into * push, ns = L.nearestStreet(x, y, 12);
-          if (!(ns && ns.d < ns.s.halfW + 0.4) && !L.plazaAt(x, y, -0.5)) return [x, y, p[2] + (into > 0 ? -1 : 1) * 0];
+          if (!(ns && ns.d < ns.s.halfW + 0.4) && !L.plazaAt(x, y, -0.5)) return [x, y];
         }
         return null;
       };
-      const lt = offStreet(t, 1, 1), lb = offStreet(b, -1, -1);
-      if (lt) putLamp(lt[0], lt[1], L.terrainHeight(lt[0], lt[1]), Math.atan2(-sy, -sx));
-      if (lb) putLamp(lb[0], lb[1], L.terrainHeight(lb[0], lb[1]), Math.atan2(sy, sx));
+      const at = along(true), ab = along(false), lt = offStreet(t, 1, 1, at), lb = offStreet(b, -1, -1, ab);
+      if (lt) putLamp(lt[0], lt[1], L.terrainHeight(lt[0], lt[1]), Math.atan2(-at.sy, -at.sx));
+      if (lb) putLamp(lb[0], lb[1], L.terrainHeight(lb[0], lb[1]), Math.atan2(ab.sy, ab.sx));
     }
   }
   const g = new THREE.Group();
@@ -1109,17 +1114,22 @@ function townProps(L, colliders, animated) {
   // --- Signposts at the ends of every stair, pointing where it leads.
   for (const st of L.stairPaths) {
     const top = st.kind === 'spiral' ? st.pts.at(-1) : st.pts[0], bot = st.kind === 'spiral' ? st.pts[0] : st.pts.at(-1);
-    const dx = bot[0] - top[0], dy = bot[1] - top[1], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl;
+    // (The way down the flight right at each end: a curving stair's ends needn't line up.)
+    const P0 = st.pts, m = Math.min(6, P0.length - 1), sp = st.kind === 'spiral';
+    const endDir = (atBot) => { const a = atBot ? (sp ? P0[m] : P0.at(-1 - m)) : top, b = atBot ? bot : (sp ? P0.at(-1 - m) : P0[m]); return [b[0] - a[0], b[1] - a[1]]; };
     for (const [p, text, dir, into] of [[bot, `↑ ${st.hiName ?? 'Up'}`, -1, -1], [top, `↓ ${st.loName ?? 'Down'}`, 1, 1]]) {
+      const [dx, dy] = st.wavy ? endDir(p === bot) : [bot[0] - top[0], bot[1] - top[1]], dl = Math.hypot(dx, dy) || 1, sx = -dy / dl, sy = dx / dl;
       // Beside the stair's mouth, just off the street: never out in the roadway.
       const ix = (dx / dl) * into, iy = (dy / dl) * into;
       // The board is held between two posts at its ends (not bisected by one in the middle), so
       // both posts need to be off the roadway too.
-      const face = Math.atan2(-(dx), -(dy)), ux = Math.cos(face), uy = Math.sin(face), HALF = 1.38;
+      // The board squares up across the stair's mouth (read as you come to it), standing just to
+      // one side of the flight: its nearer post clear of the treads.
+      const face = Math.atan2(sy, sx), ux = Math.cos(face), uy = Math.sin(face), HALF = 1.38;
       const offStreet = (qx, qy) => { const ns = L.nearestStreet(qx, qy, 12); return !(ns && ns.d < ns.s.halfW + 0.3) && !L.plazaAt(qx, qy, -0.5); };
       let x = 0, y = 0, ok = false;
       for (let push = 0.6; push < 4 && !ok; push += 0.4) {
-        x = p[0] + ix * push + sx * (st.w / 2 + 0.6) * dir; y = p[1] + iy * push + sy * (st.w / 2 + 0.6) * dir;
+        x = p[0] + ix * push + sx * (st.w / 2 + HALF + 0.45) * dir; y = p[1] + iy * push + sy * (st.w / 2 + HALF + 0.45) * dir;
         ok = offStreet(x, y) && offStreet(x + ux * HALF, y + uy * HALF) && offStreet(x - ux * HALF, y - uy * HALF) && !L.nearPath?.(x + ux * HALF, y + uy * HALF, 1.2) && !L.nearPath?.(x - ux * HALF, y - uy * HALF, 1.2);
       }
       const z = L.terrainHeight(x, y);

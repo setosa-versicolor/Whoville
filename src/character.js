@@ -694,7 +694,7 @@ export class CharacterRig {
       let z = sd * (0.12 + wade * 0.45 + air * (1.25 + 0.3 * fall));
       let el = -0.25 - 0.35 * Math.min(1, amp) - (run ? 0.55 : 0) - wade * 0.3 + air * 0.1;
       x = x * (1 - slide) - 0.3 * slide;
-      z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide;
+      z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide * (1 - (c.grip ?? 0));   // (not while gripping a toboggan)
       el = el * (1 - slide) - 0.2 * slide;
       x += A.armX(sd); z += A.armZ(sd); el += A.armEl(sd);
       arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
@@ -794,7 +794,10 @@ export class CharacterRig {
     out.squint = S.squint.step(mood.squint ?? 0, dt);
     // Belly-slide: arms out in front like a sledding superhero; no fidgets.
     const belly = S.belly.v;
-    for (const sd of [-1, 1]) addArm(sd, -2.6, -sd * 0.25, 0.15, belly);
+    // (On a toboggan: hands down to grip its side rails instead, elbows a little bent.)
+    const grip = c.grip ?? 0;
+    for (const sd of [-1, 1]) addArm(sd, -2.6, -sd * 0.25, 0.15, belly * (1 - grip));
+    for (const sd of [-1, 1]) addArm(sd, -1.2, sd * 0.1, -0.35, belly * grip);
     // Slipping about on ice: arms windmill for balance.
     const wm = S.windmill.step(c.onIce && !c.belly && c.speed > 1 ? Math.min(1, c.speed / 4) : 0, dt);
     for (const sd of [-1, 1]) { const a = t * 9 + (sd > 0 ? 0 : Math.PI); addArm(sd, Math.sin(a) * 1.3, sd * (0.9 + Math.cos(a) * 0.45), -0.15, wm * (1 - belly)); }

@@ -188,7 +188,7 @@ export class Toboggan {
     player.yaw += wrap(s.h - player.yaw) * Math.min(1, dt * 2.2);
     player.rig.animate(dt, {
       moving: false, run: false, onGround: !s.air, slide: 1, speed: sp, vx: s.vx, vy: s.vy, vz: s.vz, heading: s.h, pos: player.pos, rootZ: rz, depth: 0,
-      look: s.steer * 0.5, accF: 0, accL: -s.steer * sp * 0.4, crouch: 0, ground: player.footGround, mood: {}, belly: 1, onIce: false, throwT: -1,
+      look: s.steer * 0.5, accF: 0, accL: -s.steer * sp * 0.4, crouch: 0, ground: player.footGround, mood: {}, belly: 1, grip: 1, onIce: false, throwT: -1,
     });
     player.vel.set(s.vx, s.vz, -s.vy);
     if (player.wind) player.rig.updateWind(dt, player.wind.vec, player.vel, player.wind.gust, s.z);
