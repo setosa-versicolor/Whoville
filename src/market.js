@@ -165,7 +165,7 @@ export class Market {
     this.drop(a); a.robbedAt = this.t;
     this.shoppers = this.shoppers.filter((b) => b !== a);
     this.robbed.push({ a, t: 0 });
-    player.addSack(); this.snatched++;
+    this.ctx.heist.origins.push('gift'); player.addSack(); this.snatched++;
     if (player.load === 2) toast('Two presents in your arms looks suspicious in broad daylight. Anyone who sees you will notice!');
     else if (this.snatched === 1) toast('Got it! Now walk away, casually, before they notice…');
     return true;

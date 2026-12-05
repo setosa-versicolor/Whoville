@@ -299,7 +299,7 @@ const actions = {
     if (player.load >= player.maxLoad) { toast('Too many sacks! Get them to the sled'); return; }
     near.stolen = true; stolen++;
     player.rig.react('smug');
-    player.addSack();
+    heist.origins.push(near); player.addSack();
     houses.markStolen(L.houses.indexOf(near));
     $('count').textContent = `${stolen} / ${L.houses.length}`;
     if (near === L.cindyLou) toast("Cindy Lou's house!");
@@ -697,6 +697,21 @@ const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if 
 const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 folk.onEscape = () => toast('You gave the constable the slip!');
+// After a catch, the constable gathers up the dropped sacks one by one and takes them back.
+folk.onCollect = (a, n, done) => {
+  if (done) toast(`The constable is taking ${n === 1 ? 'the sack' : `all ${n} sacks`} back. Knock him down with a snowball to make him drop them!`);
+  else if (n === 1) toast('The constable is gathering up your sacks! Knock him over with a snowball, then grab them first.');
+};
+folk.onReturn = (froms) => {
+  let n = 0, gifts = 0;
+  for (const h of froms) {
+    if (h === 'gift') { gifts++; continue; }
+    if (!h || !h.door) continue;
+    n++; if (h.stolen) { h.stolen = false; stolen = Math.max(0, stolen - 1); houses.markFresh(L.houses.indexOf(h)); }
+  }
+  $('count').textContent = `${stolen} / ${L.houses.length}`;
+  if (game?.level || playMode === 'free') { if (n) toast(`The constable put ${n === 1 ? 'a sack' : `${n} sacks`} back. ${n === 1 ? 'That house is' : 'Those houses are'} waiting to be pilfered again.`); else if (gifts) toast('The constable handed the presents back to their owners.'); }
+};
 window.__folk = folk; window.__balls = balls;
 // ---------- menus, game mode, the top bar ----------
 houseTags = new Markers(scene, { color: '#ffd166', count: 26 });

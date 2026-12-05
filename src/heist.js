@@ -62,6 +62,7 @@ export class Heist {
     this.geo = sackGeometry();
     this.sacks = [];        // dropped sacks lying about: { mesh, p, v, spin, w, resting }
     this.flying = [];       // sacks flying into the sled
+    this.origins = [];      // where each sack on his back came from (a house, or a level's own tag), so a constable can take it back
     this.safe = 0;          // sacks safely in the sled
     this.pilfered = 0;
     // Sled.
@@ -143,7 +144,7 @@ export class Heist {
       const v = new THREE.Vector3(Math.cos(heading) * speed * 0.6 + Math.cos(a) * s, 3 + Math.random() * 3.5, -(Math.sin(heading) * speed * 0.6 + Math.sin(a) * s));
       mesh.position.copy(p);
       this.scene.add(mesh);
-      this.sacks.push({ mesh, p, v, spin: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8), resting: false, age: 0 });
+      this.sacks.push({ from: this.origins.pop() ?? null, mesh, p, v, spin: new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8), resting: false, age: 0 });
     }
   }
 
@@ -188,7 +189,7 @@ export class Heist {
   reset() {
     for (const s of this.sacks) this.scene.remove(s.mesh);
     for (const f of this.flying) this.scene.remove(f.mesh);
-    this.sacks = []; this.flying = []; this.safe = 0; this.pilfered = 0;
+    this.sacks = []; this.flying = []; this.safe = 0; this.pilfered = 0; this.origins = [];
     this.heap.count = 0; this.heap.instanceMatrix.needsUpdate = true;
   }
 
@@ -237,11 +238,13 @@ export class Heist {
       this.sacks = this.sacks.filter((s) => {
         if (s.age < 0.6 || s.p.distanceTo(pp.clone().setY(s.p.y)) > 1.5 || Math.abs(s.p.y - pp.y) > 2.5 || P.load >= P.maxLoad) return true;
         this.scene.remove(s.mesh);
+        this.origins.push(s.from);
         P.addSack();
         this.onPickup?.();
         return false;
       });
     }
+    if (this.origins.length > P.load) this.origins.length = P.load;   // (where each sack on his back came from, the last on top)
     // Deliver to the sled: everything on his back flies in.
     const sl = this.sled;
     if (!P.tumble && P.load > 0 && Math.hypot(P.pos.x - sl.x, P.pos.y - sl.y) < 4.5 && Math.abs(P.pos.z - sl.z) < 3) {

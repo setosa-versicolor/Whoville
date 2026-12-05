@@ -350,7 +350,7 @@ export const CHARACTERS = {
 // The actions each persona plays (the studio shows these).
 export const ACTIONS = {
   cheery: ['idle', 'walk', 'run', 'panic', 'wave', 'talk', 'browse', 'dance', 'carol', 'startle', 'knocked', 'doze'],
-  officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle', 'knocked'],
+  officer: ['idle', 'walk', 'run', 'halt', 'whistle', 'salute', 'talk', 'startle', 'knocked', 'stoop'],
 };
 const pickOf = (p) => (Array.isArray(p) ? p : [p, {}]);
 const basic = (k, o) => { if (!MATS.has(k)) MATS.set(k, new THREE.MeshBasicMaterial(o)); return MATS.get(k); };
@@ -697,6 +697,16 @@ export class Townsperson {
       P.puff = blast * k; P.torsoX -= blast * 0.05; P.hipY += blast * 0.015; P.browL = P.browR = 0.3 + blast * 0.6;
       this.wide = blast * 0.6;
       if (u > 2.6) this.play('idle');
+    }
+    if (A === 'stoop') {
+      // Bending down to pick something up off the snow: knees bent, a lean, both hands reaching down.
+      const k = smooth(clamp(u / 0.3, 0, 1)) * (1 - smooth(clamp((u - 0.65) / 0.3, 0, 1)));
+      P.torsoX += 0.85 * k; P.headX -= 0.35 * k;
+      for (const s of ['L', 'R']) { P['shX' + s] = -0.9 * k + P['shX' + s] * (1 - k); P['el' + s] = -0.15 * k + P['el' + s] * (1 - k); P['shY' + s] *= 1 - k; }
+      P.shZL = -0.15 * k; P.shZR = 0.15 * k;
+      [0, 1].forEach((i) => { P.legs[i].hip = -0.75 * k; P.legs[i].knee = 1.1 * k; P.legs[i].ankle = -0.35 * k; });
+      P.browL = P.browR = -0.4 * k;
+      if (u > 1.1) this.play('idle');
     }
     if (A === 'salute') {
       const k = smooth(clamp(u / 0.25, 0, 1)) * (1 - smooth(clamp((u - 1.8) / 0.4, 0, 1)));

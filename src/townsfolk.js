@@ -168,13 +168,15 @@ export class Townsfolk {
     if (v != null) return this.lite ? Math.min(v, Math.ceil(v * 0.7)) : v;
     return this.night ? (this.lite ? 2 : 4) : (this.lite ? 10 : 18);
   }
-  reset() { for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
+  reset() { for (const a of this.agents) if (a.alarm?.carry) { for (const c of a.alarm.carry) c.mesh.parent?.remove(c.mesh); a.alarm.carry.length = 0; }
+    for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
 
   activate(a, x, y, heading) {
     Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, vx: 0, vy: 0, distract: 0, robbedAt: 0 });
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
+    if (a.alarm?.carry?.length) this.returnCarry(a);   // (off out of sight: they're back where they came from)
     a.post = null; a.planted = false;
     a.active = false; a.node.visible = false; a.alarm = null;
     if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
@@ -355,6 +357,7 @@ export class Townsfolk {
       const k = Math.min(1, dt * 8);
       a.vx = (a.vx ?? 0) + ((a.x - ox) / dt - (a.vx ?? 0)) * k; a.vy = (a.vy ?? 0) + ((a.y - oy) / dt - (a.vy ?? 0)) * k;
       if (a.person.action === 'walk' || a.person.action === 'run' || a.person.action === 'panic') this.separate(a, live);
+      if (a.alarm?.carry?.length) this.placeCarry(a);
       a.z += (this.ground(a.x, a.y) - a.z) * Math.min(1, dt * 12);
     }
 
@@ -572,6 +575,87 @@ export class Townsfolk {
     a.person.replay('startle');
   }
 
+  // ---------- gathering up the sacks ----------
+  // After a catch: the constable walks to each dropped sack in turn (the nearest first) and
+  // stoops to pick it up, then carries the lot back where it came from. A snowball knocks him
+  // flat and they all tumble off; if Chuck picks them up under his nose, he's after him again.
+  nextSack(a) {
+    let best = null, bd = 40;
+    for (const s of this.heist.sacks) {
+      if (s.from == null || s.age < 0.8 || s.noReach) continue;
+      const d = Math.hypot(s.p.x - a.x, -s.p.z - a.y);
+      if (d < bd && Math.abs(s.p.y - a.z) < 4) { bd = d; best = s; }
+    }
+    return best;
+  }
+  collect(a, al, dt, carrying) {
+    const P = this.player.pos;
+    if (carrying && this.catchCool <= 0 && a.dist < 14 && this.noticed(a, 14, dt)) { this.dropCarry(a); a.alarm = null; this.alert(a); return; }
+    if (al.pick > 0) {
+      al.pick -= dt;
+      if (al.pick <= 0) {
+        const s = al.target, i = this.heist.sacks.indexOf(s); al.target = null;
+        if (i >= 0) { this.heist.sacks.splice(i, 1); al.carry.push(s); s.mesh.rotation.set(0, 0, 0); this.onCollect?.(a, al.carry.length); }
+        a.person.play('walk');
+      }
+      return;
+    }
+    if (al.kind === 'collect') {
+      const s = this.nextSack(a);
+      if (s) {
+        const d = this.steer(a, s.p.x, -s.p.z, a.person.walkSpeed * 1.35, dt);
+        if (a.person.action !== 'walk') a.person.play('walk');
+        if (al.aim !== s) { al.aim = s; al.aimT = 0; }
+        if ((al.aimT += dt) > 9) s.noReach = true;   // (fallen somewhere he can't get to: he leaves it)
+        if (d < 1.3) { al.target = s; al.pick = 0.75; a.person.replay('stoop'); }
+        if (a.stuck > 2) { a.heading += Math.PI * 0.5; a.stuck = 0; }
+        if (al.t > 40) { al.kind = 'return'; al.t = 0; }
+        return;
+      }
+      if (!al.carry.length) { a.alarm = null; this.stroll(a); return; }
+      // All gathered: back to the house the top one came from (or just away, for a level's loot).
+      al.kind = 'return'; al.t = 0;
+      const h = al.carry.find((c) => c.from?.door)?.from;
+      al.home = h ? { x: h.door.x, y: h.door.y } : { x: a.x + (a.x - P.x) * 3, y: a.y + (a.y - P.y) * 3 };
+      this.onCollect?.(a, al.carry.length, true);
+      return;
+    }
+    // Taking them back.
+    if (!al.home) { const h = al.carry.find((c) => c.from?.door)?.from; al.home = h ? { x: h.door.x, y: h.door.y } : { x: a.x + (a.x - P.x) * 3, y: a.y + (a.y - P.y) * 3 }; }
+    const d = this.steer(a, al.home.x, al.home.y, a.person.walkSpeed * 1.1, dt);
+    if (a.person.action !== 'walk') a.person.play('walk');
+    if (a.stuck > 2) { a.heading += Math.PI * 0.5; a.stuck = 0; }
+    if (d < 1.8 || al.t > 28 || (a.dist > 45 && !this.inView(a.x, a.y, a.z))) {
+      this.returnCarry(a); a.alarm = null; a.person.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 };
+    }
+  }
+  // The sacks he's carrying, stacked on his back.
+  placeCarry(a) {
+    const c = a.alarm.carry, S = a.node.scale.x, b = this.body(a), ch = Math.cos(a.heading), sh = Math.sin(a.heading);
+    c.forEach((s, i) => {
+      const back = -0.42 * S - (i % 2) * 0.05, side = ((i % 3) - 1) * 0.08;
+      s.p.set(a.x + ch * back + sh * side, b.chest - 0.1 + i * 0.36, -(a.y + sh * back - ch * side));
+      s.mesh.position.copy(s.p); s.mesh.rotation.set(0, -a.heading + i * 0.5, (i % 2 ? 0.12 : -0.1));
+    });
+  }
+  dropCarry(a) {
+    const c = a.alarm?.carry; if (!c?.length) return;
+    for (const s of c) {
+      const ang = Math.random() * TAU, sp = 1.5 + Math.random() * 2.5;
+      s.v.set(Math.cos(ang) * sp, 2.5 + Math.random() * 2.5, -Math.sin(ang) * sp);
+      s.spin.set((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
+      s.resting = false; s.age = 0; s.noReach = false; this.heist.sacks.push(s);
+    }
+    c.length = 0;
+    if (a.alarm.kind === 'return') a.alarm.kind = 'collect';
+  }
+  returnCarry(a) {
+    const c = a.alarm.carry; if (!c.length) return;
+    for (const s of c) s.mesh.parent?.remove(s.mesh);
+    this.onReturn?.(c.map((s) => s.from));
+    c.length = 0;
+  }
+
   // ---------- snowballs ----------
   // Chest and crown heights of a townsperson (for aiming and for hits).
   body(a) {
@@ -584,6 +668,7 @@ export class Townsfolk {
     if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
     a.task = null; a.resume = null; a.seeT = 0;
     a.stun = 2.7; a.person.speaking = false; a.person.replay('knocked');
+    if (a.officer && a.alarm?.carry) { this.dropCarry(a); if (a.alarm.pick) { a.alarm.pick = 0; a.alarm.target = null; } return true; }   // (gathering up sacks: down he goes, and down they go)
     if (a.officer) {
       // Mid-chase he just picks himself up and carries on; otherwise he's coming for Chuck.
       if (!a.alarm || a.alarm.kind === 'scold') { a.alarm = null; a.wake = 'bother'; }
@@ -633,6 +718,7 @@ export class Townsfolk {
         if (al.lost > 0 && (left < 1.2 || al.lost > 10)) { al.searching = true; a.person.play('idle'); }
         if (a.stuck > 1.5) { a.heading += Math.PI * 0.5; a.stuck = 0; }
         if (a.dist < 1.5 && Math.abs(P.z - a.z) < 2 && !this.player.tumble && !this.player.hidden) {
+          if (al.carry?.length) this.dropCarry(a);
           // Nabbed! (Or, for the snowballs, knocked into the snow and told off.)
           this.player.stumble('caught');
           this.catchCool = 8;
@@ -641,7 +727,15 @@ export class Townsfolk {
         }
         return;
       }
-      if (al.kind === 'scold') { this.face(a, toward, dt); if (al.t > 3) { a.alarm = null; a.person.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 }; } return; }
+      if (al.kind === 'scold') {
+        this.face(a, toward, dt);
+        if (al.t > 3) {
+          if (!a.post && this.nextSack(a)) { a.alarm = { kind: 'collect', t: 0, carry: [] }; a.person.play('walk'); return; }   // the dropped sacks: he gathers them up
+          a.alarm = null; a.person.replay('salute'); a.task = { kind: 'stand', until: 2.5, t: 0 };
+        }
+        return;
+      }
+      if (al.kind === 'collect' || al.kind === 'return') { this.collect(a, al, dt, carrying); return; }
     }
     if (a.task?.kind === 'stand') { a.task.t += dt; if (a.task.t > a.task.until) this.stroll(a); return; }
     this.routine(a, dt);
