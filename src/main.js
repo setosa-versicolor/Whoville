@@ -602,6 +602,8 @@ let sweepT = 0;
 let topT = 0;
 function placeTopPanels() {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 ? r : null; };
+  // The level box stops short of the buttons along the top (it wraps instead).
+  { const tb = shown($('topbar')), h = $('hud'), r0 = shown(h); if (tb && r0) { const w = `${Math.max(110, tb.left - r0.left - 8)}px`; if (h.style.maxWidth !== w) h.style.maxWidth = w; } }
   const hr = shown($('hud'));
   let below = 0;
   for (const el of [$('meter'), $('compass'), $('toast')]) {

@@ -148,7 +148,7 @@ export class Toboggan {
     s.lift = this.ctx.L.snowDepthAt(s.x, s.y) * 0.8;   // (riding on top of the snow, not in it)
     this.group.position.copy(V(s.x, s.y, s.z + s.lift));
     this.group.rotation.set(0, 0, 0); this.group.rotation.order = 'YXZ';
-    this.group.rotation.y = -s.h + Math.PI / 2; this.group.rotation.x = s.pitch; this.group.rotation.z = s.roll;
+    this.group.rotation.y = s.h + Math.PI / 2; this.group.rotation.x = s.pitch; this.group.rotation.z = s.roll;
     // (local +z is the nose: s.h in world terms)
   }
 
@@ -266,7 +266,6 @@ export class Toboggan {
     // A glowing ring round the parked toboggan (when there's something to do with it).
     this.ring.visible = !this.riding && (player.load > 0 || this.stash > 0 || !this.tip.ride);
     if (this.ring.visible) { const s = this.s; this.ring.position.copy(V(s.x + Math.cos(s.h) * 0.3, s.y + Math.sin(s.h) * 0.3, s.z + 0.1)); this.ring.scale.setScalar(1 + 0.06 * Math.sin(this.t * 4)); }
-    if (!this.tip.start) { this.tip.start = true; this.ctx.toast('Pilfer the big houses on the hilltop. Pile the sacks on the toboggan at the top of the Zig-Zag, then ride it down to the sled!'); }
     // Constables take up their posts at the bends as he comes down the hill.
     if (this.riding) this.bends.forEach((b, k) => {
       if (this.manned[k] || Math.hypot(b.x - player.pos.x, b.y - player.pos.y) > 70) return;
