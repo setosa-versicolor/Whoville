@@ -651,7 +651,7 @@ folk.onAlarm = () => {
   sound.shriek();
   const lv = game?.level;
   if (lv?.maxSeen && !lv.mission) {   // (in the Music Hall and Clockworks, only being caught inside counts)
-  const n = game.spotted(); toast(n >= lv.maxSeen ? 'Spotted again! Lights are coming on all down the street…' : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
+    const n = game.spotted(); toast(n >= lv.maxSeen ? 'Spotted again! Lights are coming on all down the street…' : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
   else toast(folk.rules.cops ? 'A townsperson saw your sacks! They’re running for the constable…' : 'A townsperson saw your sacks and ran off shrieking!');
 };
 folk.onCaught = (why) => (sound.caught(), 0) || game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
