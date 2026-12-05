@@ -183,7 +183,7 @@ export class Room {
     player.heading = player.yaw = Math.PI / 2; player.pitch = Math.min(player.pitch, 0.3); player.snapCamera = true;
     for (const t of player.rig.tails) t.ready = false;
     this.group.visible = true;
-    this.ctx.setIndoors(true);
+    this.ctx.setIndoors(true, this.group);
   }
   leave() {
     const { player } = this.ctx, f = this.door.face;

@@ -80,12 +80,24 @@ export class Sound {
     if (!this.ready) return;
     const v = run ? 1 : 0.7;
     if (indoors) { this.tone({ f: 110 + Math.random() * 30, to: 60, dur: 0.09, gain: 0.12 * v }); this.burst({ dur: 0.05, f: 900, q: 0.8, gain: 0.03 * v }); return; }
-    if (depth > 0.02) {
+    if (depth > 0.25) {
+      // Deep powder: no crunch, a soft muffled whumph as the leg sinks in, and a hiss of powder.
+      const k = Math.min(1, (depth - 0.25) / 0.4);
+      this.burst({ dur: 0.22 + 0.1 * k, f: 260 + Math.random() * 80, q: 0.7, gain: (0.16 + 0.08 * k) * v, type: 'lowpass', attack: 0.03, rate: 0.6 });
+      this.tone({ f: 75 + Math.random() * 15, to: 50, dur: 0.16, gain: 0.07 * v, attack: 0.02 });
+      this.burst({ t: 0.05, dur: 0.25, f: 900 + Math.random() * 300, to: 500, q: 0.6, gain: 0.03 * v });
+    } else if (depth > 0.02) {
       // Crunch: a couple of quick grainy bursts.
       const f = 1400 + Math.random() * 900;
       this.burst({ dur: 0.07 + depth * 0.1, f, q: 0.9, gain: 0.09 * v, rate: 0.8 + Math.random() * 0.4 });
       this.burst({ t: 0.025, dur: 0.06, f: f * 0.6, q: 1.2, gain: 0.05 * v });
     } else this.burst({ dur: 0.05, f: 2600, q: 1.5, gain: 0.05 * v, type: 'highpass' });   // stone or ice: a scuff
+  }
+  // Wading: the bow wave of powder shoved aside as he plows on (every 0.3 m in deep snow).
+  plow(depth) {
+    if (!this.ready || Math.random() < 0.4) return;
+    const k = Math.min(1, depth / 0.6);
+    this.burst({ dur: 0.35, f: 500 + Math.random() * 300, to: 250, q: 0.5, gain: 0.05 + 0.05 * k, type: 'lowpass', attack: 0.08, rate: 0.5 });
   }
   jump() { if (this.ready) { this.burst({ dur: 0.18, f: 600, to: 2200, q: 0.8, gain: 0.05 }); this.tone({ f: 300, to: 520, dur: 0.14, type: 'triangle', gain: 0.04 }); } }
   land(impact) {

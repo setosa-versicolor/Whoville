@@ -219,6 +219,7 @@ player.onMove = (x, y, z, heading, dist) => {
   if (d > 0.2 && Math.abs(L.topSurface(x, y) - z) < 0.4) {
     const from = furrowFrom && Math.hypot(furrowFrom[0] - x, furrowFrom[1] - y) < 1.2 ? furrowFrom : [x - Math.cos(heading) * 0.3, y - Math.sin(heading) * 0.3];
     trail.furrow(from[0], -from[1], x, -y, 0.62, 0.32, 0.3);
+    sound.plow(d);
     furrowFrom = [x, y];
     // The bow wave: powder shoved ahead and aside, heaped into berms either side of his trench.
     if (d > 0.35) {
@@ -664,7 +665,21 @@ folk.sound = sound;
 player.onNoSnow = () => toast('No snow in here to make a snowball!');
 // Levels with their own goings-on (missions.js). Going indoors: no snowfall, a short view.
 let indoorSnow = 0, fadeBusy = false;
-function setIndoors(on) {
+// keep: a room with no windows (the Music Hall, the Clockworks): nothing outside can be seen from
+// it, so the whole town stops being drawn while he's in there (millions of triangles a phone was
+// still drawing, all of them beyond the walls). Lights stay as they are (toggling them would
+// rebuild every shader).
+let hiddenTown = [];
+const holdsLight = (o) => { let l = false; o.traverse((c) => { if (c.isLight) l = true; }); return l; };
+function setIndoors(on, keep = null) {
+  for (const o of hiddenTown) o.visible = true;
+  hiddenTown = [];
+  if (on && keep) {
+    const stay = new Set([keep, player.model, player.rig.clothGroup, camera]);
+    // Hide whatever holds no lights; open up what does and hide the rest inside it.
+    const hide = (list) => { for (const o of list) { if (!o.visible || stay.has(o) || o.isLight) continue; if (holdsLight(o)) hide(o.children); else { o.visible = false; hiddenTown.push(o); } } };
+    hide(scene.children);
+  }
   flakes.group.visible = !on;
   if (on) { indoorSnow = wind.snowOverride; wind.snowOverride = 0; camera.far = 60; } else { wind.snowOverride = indoorSnow; camera.far = 9000; }
   camera.updateProjectionMatrix();
