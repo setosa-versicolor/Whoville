@@ -28,7 +28,12 @@ export const LEVELS = [
   { id: 9, name: 'The Clockworks', mission: 'clockworks', maxSeen: 3, seenText: 'The cuckoo caught you out in the open one time too many, and the clockmaker’s awake. Try again, and get into a nook before it chimes?', blurb: 'Climb the clockmaker’s tower and pinch its 5 treasures, right up to the Golden Timepiece at the top. When the works start to whirr, hide in a nook before the cuckoo pops out!', goals: { deliver: 5 }, time: 420 },
   { id: 10, name: 'Toboggan Getaway', mission: 'toboggan', near: { x: 40, y: 40, r: 48, zMin: 50 }, blurb: 'Pilfer the 6 grand houses at the top of the hill and pile the sacks on your toboggan. Then ride it down the Zig-Zag to the sled at the bottom. Mind the hairpins, and the constables at the bends!', goals: { pilfer: 6, deliver: 6 }, time: 420 },
   // Still to build:
-  { id: 11, name: 'Night Watch', soon: true, blurb: 'Constables on patrol all over town, and snowballs to fend them off.' },
+  { id: 11, name: 'Market Day', mission: 'market', street: 'main', sled: 'street', maxSeen: 4, streetSpots: true,
+    spotMsg: (n, why) => `${why === 'thief' ? '“THIEF!” They turned round and saw you with their present!' : 'A shopper saw you with an armful of presents!'} (${n} of 4)`,
+    spotLast: '“THIEF!” The whole market has seen you now…',
+    seenText: 'The whole market saw you at it, and now everyone’s clutching their parcels. Try again, and snatch from behind, one present at a time?',
+    blurb: 'Broad daylight, and the market is packed with shoppers carrying their presents home. Snatch 6 from behind and walk them to the sled on Main Street. One present in your arms looks like anyone’s, but two looks suspicious! A snowball splatting nearby makes everyone turn and stare.', goals: { deliver: 6 }, time: 420 },
+  { id: 12, name: 'Night Watch', soon: true, blurb: 'Constables on patrol all over town, and snowballs to fend them off.' },
 
 ];
 

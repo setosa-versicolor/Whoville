@@ -150,7 +150,7 @@ export class Townsfolk {
     a.lookT = (a.lookT ?? Math.random() * 0.15) - dt;
     if (a.lookT > 0) return a.seen;
     a.lookT = 0.15;
-    if (this.player.hidden) return (a.seen = false);   // indoors, or inside a snowman
+    if (this.player.hidden || a.distract > 0) return (a.seen = false);   // indoors, or inside a snowman; or staring at something else
     const P = this.player.pos, dx = P.x - a.x, dy = P.y - a.y, d = Math.hypot(dx, dy);
     a.seen = d < range && Math.abs(P.z - a.z) < 8 && (looking || d < 3.5 || Math.cos(Math.atan2(dy, dx) - a.heading) > -0.25)
       && this.clear(a.x, a.y, a.z + 1.5, P.x, P.y, P.z + 1.4);
@@ -171,7 +171,7 @@ export class Townsfolk {
   reset() { for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
 
   activate(a, x, y, heading) {
-    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, vx: 0, vy: 0 });
+    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, vx: 0, vy: 0, distract: 0, robbedAt: 0 });
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
@@ -318,7 +318,7 @@ export class Townsfolk {
     dt = Math.min(dt, 0.05);
     camera.updateMatrixWorld();
     this.m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); this.frustum.setFromProjectionMatrix(this.m4);
-    const P = this.player.pos, carrying = playing && this.player.load > 0 && !this.player.tumble;
+    const P = this.player.pos, carrying = playing && this.player.load > (this.rules.blend ?? 0) && !this.player.tumble;   // (rules.blend: in daylight one present looks like anyone's)
     this.alarmCool -= dt; this.catchCool -= dt;
     // Top up the town around him (all at once the first time), stand down those far behind.
     this.spawnT -= dt;
@@ -345,6 +345,10 @@ export class Townsfolk {
       a.dist = Math.hypot(a.x - P.x, a.y - P.y);
       const ox = a.x, oy = a.y;
       if (a.stun > 0) { a.stun -= dt; if (a.stun <= 0) this.getUp(a); }   // flat on his back in the snow
+      else if (a.distract > 0 && (!a.alarm || a.alarm.kind === 'shaken')) {   // staring at a snowball's splat
+        a.distract -= dt; this.face(a, Math.atan2(a.lookAt.y - a.y, a.lookAt.x - a.x), dt);
+        if (a.distract <= 0) { a.distract = 0; a.person.play(a.task?.kind === 'stroll' || a.task?.kind === 'beat' ? 'walk' : 'idle'); }
+      }
       else if (a.officer) this.officer(a, dt, carrying);
       else this.villager(a, dt, carrying);
       // (how fast they're going, so a snowball can lead them)
@@ -550,6 +554,22 @@ export class Townsfolk {
     if (reason === 'sacks' && !(this.player.load > 0)) return;
     cop.alarm = { kind: 'whistle', reason, t: 0, last: { x: P.x, y: P.y }, lost: 0 }; cop.task = null; cop.person.replay('whistle');
     this.sound?.whistle();
+  }
+
+  // Something's caught their eye (a snowball splatting nearby): they stop and stare at it for t
+  // seconds, seeing nothing else.
+  distract(a, x, y, t) {
+    a.distract = t; a.lookAt = { x, y }; a.seeT = 0;
+    if (a.alarm?.kind === 'shaken') a.alarm = null;
+    if (a.person.action === 'walk') a.person.play('idle');
+  }
+  // A shout of "Thief!": a fright, then off to tell the constable (who'll be after Chuck himself,
+  // whatever he's carrying).
+  startle(a, reason = 'thief') {
+    if (a.task?.group) a.task.group.members = a.task.group.members.filter((m) => m !== a);
+    a.task = null; a.distract = 0;
+    a.alarm = { kind: 'startle', t: 0, reason };
+    a.person.replay('startle');
   }
 
   // ---------- snowballs ----------

@@ -5,6 +5,7 @@ import { Townsperson, CHARACTERS } from './townsperson.js';
 import { MusicHall } from './musichall.js';
 import { Clockworks } from './clockworks.js';
 import { Toboggan } from './toboggan.js';
+import { Market } from './market.js';
 import { buildMarquee } from './marquee.js';
 
 // Missions: levels with their own goings-on, beyond pilfering houses. Each one sets the scene
@@ -863,7 +864,7 @@ class Snowman {
 export class Missions {
   constructor(ctx) {
     this.ctx = ctx;
-    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx) };
+    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx), market: new Market(ctx) };
   }
   get(id) { return this.list[id] ?? null; }
   // Before each frame is drawn: the bakery's windows (see Bakery.beforeRender).

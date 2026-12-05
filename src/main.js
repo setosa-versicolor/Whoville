@@ -650,11 +650,11 @@ player.rig.onClumpFall = (p) => {
 // ---------- the townsfolk ----------
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
-folk.onAlarm = () => {
+folk.onAlarm = (why) => {
   sound.shriek();
   const lv = game?.level;
-  if (lv?.maxSeen && !lv.mission) {   // (in the Music Hall and Clockworks, only being caught inside counts)
-    const n = game.spotted(); toast(n >= lv.maxSeen ? 'Spotted again! Lights are coming on all down the street…' : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
+  if (lv?.maxSeen && (!lv.mission || lv.streetSpots)) {   // (in the Music Hall and Clockworks, only being caught inside counts)
+    const n = game.spotted(); toast(n >= lv.maxSeen ? (lv.spotLast ?? 'Spotted again! Lights are coming on all down the street…') : lv.spotMsg ? lv.spotMsg(n, why) : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
   else toast(folk.rules.cops ? 'A townsperson saw your sacks! They’re running for the constable…' : 'A townsperson saw your sacks and ran off shrieking!');
 };
 folk.onCaught = (why) => (sound.caught(), 0) || game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
@@ -692,7 +692,9 @@ function fade(fn) {
   setTimeout(() => { try { fn(); } finally { $('fade').classList.remove('on'); fadeBusy = false; } }, 240);
 }
 const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKit();   // (the bakery's windows)
-const missions = new Missions({ sound, L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
+// A level in broad daylight (Market Day): the sun up, and the daytime crowds out.
+const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if (mode !== m) { mode = m; applyMode(); syncTopbar(); } };
+const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 folk.onEscape = () => toast('You gave the constable the slip!');
 window.__folk = folk; window.__balls = balls;

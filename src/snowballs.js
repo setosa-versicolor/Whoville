@@ -62,6 +62,7 @@ export class Snowballs {
   splat(s, n = 16, k = 0.4) {
     this.puffs.burst(s.p.x, -s.p.y, s.p.z, n, k);
     s.live = false; s.mesh.visible = false;
+    this.onSplat?.(s.p.x, s.p.y, s.p.z);
   }
 
   update(dt) {
