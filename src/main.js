@@ -270,7 +270,7 @@ let clock = 0;
 const SPOT_NAMES = { Digit1: 'Crumpit Overlook', Digit2: 'North Bridge', Digit3: 'Town Square', Digit4: 'Summit' };
 let toastTimer = 0;
 function toast(text) {
-  $('toast').textContent = text; $('toast').classList.add('on');
+  $('toast').textContent = text; $('toast').classList.add('on'); placeTopPanels();
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), Math.max(1600, text.length * 60));
 }
 let spotIndex = +(params.get('spot') ?? 1) - 1;
@@ -579,14 +579,14 @@ function frameBody() {
   if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }
 }
 let sweepT = 0;
-// The panels centred along the top (a level's meter, the compass) keep clear of the level box in
+// The panels centred along the top (a level's meter, the compass, messages) keep clear of the level box in
 // the corner (on a phone it wraps to several lines and reaches across the middle) and of each other.
 let topT = 0;
 function placeTopPanels() {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 ? r : null; };
   const hr = shown($('hud'));
   let below = 0;
-  for (const el of [$('meter'), $('compass')]) {
+  for (const el of [$('meter'), $('compass'), $('toast')]) {
     el.style.top = '';
     const r = shown(el); if (!r) continue;
     let top = r.top;
