@@ -129,6 +129,58 @@ export class Sound {
   throw() { if (this.ready) this.burst({ dur: 0.22, f: 500, to: 2500, q: 0.7, gain: 0.07 }); }
   splat() { if (this.ready) { this.burst({ dur: 0.16, f: 1100, q: 0.6, gain: 0.18, type: 'lowpass' }); this.tone({ f: 160, to: 70, dur: 0.1, gain: 0.12 }); } }
 
+  // ---------- the Clockworks ----------
+  // The great clock's tick (and tock, a little lower): a dry wooden click.
+  clockTick(tock) {
+    if (!this.ready) return;
+    this.burst({ dur: 0.035, f: tock ? 1900 : 2900, q: 9, gain: 0.09, attack: 0.001 });
+    this.tone({ f: tock ? 820 : 1150, dur: 0.03, type: 'triangle', gain: 0.012, attack: 0.001 });
+  }
+  // The works winding up to strike: a ratchet clicking faster and faster over a rising whirr.
+  clockWhirr(dur = 3.2) {
+    if (!this.ready) return;
+    let t = 0, gap = 0.14;
+    while (t < dur - 0.1) { this.burst({ t, dur: 0.025, f: 3400 + Math.random() * 600, q: 6, gain: 0.07, attack: 0.001 }); t += gap; gap = Math.max(0.028, gap * 0.93); }
+    this.burst({ dur, f: 300, to: 1400, q: 3, gain: 0.05, attack: dur * 0.7 });
+    this.tone({ f: 70, to: 140, dur, type: 'sawtooth', gain: 0.018, attack: dur * 0.6, curve: 'lin' });
+  }
+  // The strike: a deep, slow gong, with the shimmer of its overtones.
+  clockStrike(t = 0) {
+    if (!this.ready) return;
+    const f = NOTE(43);
+    this.tone({ t, f, dur: 2.6, gain: 0.16, attack: 0.004 });
+    this.tone({ t, f: f * 2.01, dur: 1.8, gain: 0.07 });
+    this.tone({ t, f: f * 2.92, dur: 1.1, gain: 0.04 });
+    this.tone({ t, f: f * 4.15, dur: 0.6, gain: 0.025 });
+    this.burst({ t, dur: 0.05, f: 900, q: 1, gain: 0.08, type: 'lowpass' });
+  }
+  // "Cu-ckoo!": two breathy pipe notes, falling a major third.
+  cuckooCall(t = 0) {
+    if (!this.ready) return;
+    for (const [dt, m, d] of [[0, 76, 0.2], [0.27, 72, 0.34]]) {
+      const f = NOTE(m);
+      this.tone({ t: t + dt, f: f * 1.01, to: f, dur: d, type: 'triangle', gain: 0.11, attack: 0.025 });
+      this.tone({ t: t + dt, f: f * 2, dur: d * 0.6, gain: 0.015, attack: 0.025 });
+      this.burst({ t: t + dt, dur: d * 0.8, f, q: 14, gain: 0.05, attack: 0.02 });   // (the breath in the pipe)
+    }
+  }
+  // Spotted: the cuckoo shrieks, a harsh, wobbling squawk.
+  cuckooSquawk(t = 0.15) {
+    if (!this.ready) return;
+    for (const [dt, f0, f1] of [[0, 1500, 900], [0.2, 1700, 1000], [0.42, 1900, 700]]) {
+      const o = this.tone({ t: t + dt, f: f0, to: f1, dur: 0.18, type: 'sawtooth', gain: 0.05, attack: 0.01 });
+      const lfo = this.ctx.createOscillator(), lg = this.ctx.createGain(); lfo.frequency.value = 38; lg.gain.value = 140;
+      lfo.connect(lg).connect(o.frequency); const t0 = this.ctx.currentTime + t + dt; lfo.start(t0); lfo.stop(t0 + 0.25);
+      this.burst({ t: t + dt, dur: 0.15, f: 2400, q: 2, gain: 0.06 });
+    }
+  }
+  // The pendulum bob clouting him: a heavy BONG.
+  bong() {
+    if (!this.ready) return;
+    this.tone({ f: NOTE(50), dur: 1.4, gain: 0.18 }); this.tone({ f: NOTE(50) * 2.4, dur: 0.6, gain: 0.06 });
+    this.tone({ f: 120, to: 50, dur: 0.25, gain: 0.25 });
+  }
+
   // ---------- the townsfolk ----------
   shriek() {
     if (!this.ready) return;

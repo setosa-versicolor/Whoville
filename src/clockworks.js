@@ -234,10 +234,11 @@ export class Clockworks extends Room {
     // It strikes sooner the more treasures are gone.
     const c = this.clock; c.t += dt;
     const taken = this.loot.items.length - this.loot.count('home');
+    const snd = inside ? this.ctx.sound : null;
     if (c.t >= c.len) {
       c.t = 0;
-      if (c.phase === 'tick') { c.phase = 'whirr'; c.len = 3.2; if (inside && !this.tip.whirr) { this.tip.whirr = true; this.ctx.toast('WHIRRR! The clock is about to strike. Into a nook, quick!'); } }
-      else if (c.phase === 'whirr') { c.phase = 'cuckoo'; c.len = 2.6; this.caughtThis = false; }
+      if (c.phase === 'tick') { c.phase = 'whirr'; c.len = 3.2; snd?.clockWhirr(c.len); if (inside && !this.tip.whirr) { this.tip.whirr = true; this.ctx.toast('WHIRRR! The clock is about to strike. Into a nook, quick!'); } }
+      else if (c.phase === 'whirr') { c.phase = 'cuckoo'; c.len = 2.6; this.caughtThis = false; snd?.clockStrike(); snd?.cuckooCall(0.4); snd?.cuckooCall(1.2); }
       else { c.phase = 'tick'; c.len = Math.max(8, 15 - taken * 1.6); }
     }
     // The cuckoo: out, looking round, back in.
@@ -249,6 +250,7 @@ export class Clockworks extends Room {
     // The hands go round; the gears turn in ticks; the pendulum swings.
     this.minHand.rotation.z = -this.t * 0.4; this.hourHand.rotation.z = -this.t * 0.4 / 12 - 1;
     const tick = Math.floor(this.t * 2) + smoothstep((this.t * 2) % 1 * 4);
+    if (Math.floor(this.t * 2) !== this.lastTick) { this.lastTick = Math.floor(this.t * 2); if (c.phase !== 'cuckoo') snd?.clockTick(this.lastTick % 2); }
     for (const g of this.gears) { const a = tick * g.spin * 0.5; if (g.axis === 'z') g.m.rotation.y = a; else if (g.axis === 'x') g.m.rotation.x = a; else g.m.rotation.y = a; }
     const th = Math.sin((this.t / PERIOD) * TAU) * SWING;
     this.pendulum.rotation.x = th;
@@ -272,12 +274,12 @@ export class Clockworks extends Room {
     const { lx, ly, lz } = this.where();
     if (Math.abs(lx - PIVOT.x) < 0.55 && Math.abs(ly - by) < 0.65 && bz > lz + 0.2 && bz < lz + 2.1) {
       player.hv.y = Math.sign(Math.cos((this.t / PERIOD) * TAU)) * 6; player.hv.x = (lx < 0 ? -1 : 1) * 3;
-      this.ctx.toast('BONG! The pendulum knocked you flat!');
+      this.ctx.toast('BONG! The pendulum knocked you flat!'); this.ctx.sound?.bong();
       player.stumble('trip');
     }
   }
   spotted() {
-    this.caughtThis = true; this.startleT = 1.6;
+    this.caughtThis = true; this.startleT = 1.6; this.ctx.sound?.cuckooSquawk();
     const { player } = this.ctx, n = this.ctx.game?.spotted() ?? 0, max = this.ctx.game?.level?.maxSeen ?? 3;
     this.ctx.toast(n >= max ? 'CUCKOO! CUCKOO! THIEF! The clockmaker is awake!' : `CUCKOO! CUCKOO! THIEF! The cuckoo saw you, and you jumped out of your skin. (${n} of ${max})`);
     player.stumble('trip');
