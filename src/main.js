@@ -398,10 +398,13 @@ function drawMinimap() {
     minimapBase.canvas = off; minimapBase.key = key;
   }
   c.drawImage(minimapBase.canvas, 0, 0, w, h);
+  // In a level: only what the mission is about (its houses, its own markers, where the compass
+  // points); free roam shows every house and the sled.
+  const lv = playMode === 'game' ? game?.level : null, goal = lv ? heist.guide?.() : null;
   // The sled and any dropped sacks.
-  {
+  if (!lv || lv.goals.deliver) {
     const [sx, sy] = P(heist.sled.x, heist.sled.y), pulse = 1 + 0.35 * Math.sin(performance.now() / 180);
-    if (player.load > 0) {   // a dotted line from you to the sled
+    if (player.load > 0 && !goal?.force) {   // a dotted line from you to the sled
       const [gx0, gy0] = P(player.pos.x, player.pos.y);
       c.save(); c.setLineDash([3, 3]); c.strokeStyle = 'rgba(255, 210, 122, 0.9)'; c.lineWidth = 1.5;
       c.beginPath(); c.moveTo(gx0, gy0); c.lineTo(sx, sy); c.stroke(); c.restore();
@@ -415,9 +418,23 @@ function drawMinimap() {
   c.beginPath(); c.arc(...P(L.square.pos[0], L.square.pos[1]), Math.max(3, 12 * s), 0, 7); c.fill();
   c.fillStyle = '#8b93a6';
   for (const f of L.fillers) { const [px, py] = P(f.x, f.y); c.fillRect(px - 1, py - 1, 2, 2); }
-  for (const hs of L.houses) {
+  if (!lv) for (const hs of L.houses) {
     c.fillStyle = hs.stolen ? '#62d84e' : '#fff3c4';
     const [px, py] = P(hs.x, hs.y); c.fillRect(px - 1.5, py - 1.5, 3, 3);
+  }
+  else {
+    // The level's houses: gold to pilfer, a green tick once done.
+    for (const hs of game.targets) {
+      const [px, py] = P(hs.x, hs.y);
+      if (hs.stolen) { c.strokeStyle = '#62d84e'; c.lineWidth = 2; c.beginPath(); c.moveTo(px - 3, py); c.lineTo(px - 1, py + 2.5); c.lineTo(px + 3.5, py - 2.5); c.stroke(); }
+      else { c.fillStyle = '#ffd166'; c.strokeStyle = '#3a2a00'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(px, py - 5); c.lineTo(px + 4, py); c.lineTo(px, py + 5); c.lineTo(px - 4, py); c.closePath(); c.fill(); c.stroke(); }
+    }
+    for (const m of game.mission?.markers?.() ?? []) {
+      const [px, py] = P(m.x, m.y); c.fillStyle = m.color; c.strokeStyle = '#fff'; c.lineWidth = 1.2;
+      c.beginPath(); c.arc(px, py, 4, 0, 7); c.fill(); c.stroke();
+    }
+    // Where the compass points: a pulsing ring.
+    if (goal) { const [px, py] = P(goal.x, goal.y), r = 7 + 2.5 * Math.sin(performance.now() / 200); c.strokeStyle = 'rgba(255, 209, 102, 0.95)'; c.lineWidth = 2; c.beginPath(); c.arc(px, py, r, 0, 7); c.stroke(); }
   }
   // Chuck.
   // Chuck (pinned to the map's edge when he's off it).

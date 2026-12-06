@@ -64,14 +64,14 @@ export class Toboggan {
     const p = L.streetById.zigzag.pts.at(-1);
     player.spawn(p[0] + 4, p[1] - 6, (Math.atan2(-30, 20) * 180) / Math.PI);
     this.manned = this.bends.map(() => false);
-    // The compass: sacks go on the toboggan (not to the sled at the bottom, until he rides down);
-    // otherwise the nearest house still to pilfer, then back to the toboggan to ride.
+    // The compass: the next house still to pilfer (carrying or not: the toboggan is the way down,
+    // so it's best loaded once with the whole haul); once they're all done, the toboggan.
     const game = this.ctx.game;
     heist.guide = () => {
       if (this.riding) return null;
-      const tob = { x: this.s.x, y: this.s.y, name: 'Toboggan', force: true };
-      if (player.load > 0) return tob;
-      return game?.nearestTarget() ?? (this.stash ? tob : null);
+      const h = game?.nearestTarget();
+      if (h) return { ...h, force: true };
+      return player.load > 0 || this.stash ? { x: this.s.x, y: this.s.y, name: 'Toboggan', force: true } : null;
     };
     void folk;
   }
@@ -87,18 +87,23 @@ export class Toboggan {
     const sp = Math.hypot(this.s.vx, this.s.vy);
     return { label: `Toboggan: ${Math.round(sp * 3.6)} km/h${this.s.air ? ' · AIRBORNE!' : ''}`, value: sp / MAX, warn: sp > 18 };
   }
+  left() { return (this.ctx.game?.targets ?? []).filter((h) => !h.stolen).length; }
+  // On the minimap: the toboggan (unless he's riding it: then he's the marker).
+  markers() { return this.riding ? [] : [{ x: this.s.x, y: this.s.y, color: '#c98a4c', label: 'Toboggan' }]; }
   nearSled(r = 2.4) { const P = this.ctx.player.pos, s = this.s; return Math.hypot(P.x - (s.x + Math.cos(s.h) * 0.8), P.y - (s.y + Math.sin(s.h) * 0.8)) < r && Math.abs(P.z - s.z) < 2; }
   prompt() {
     const { player } = this.ctx;
     if (this.riding) return Math.hypot(this.s.vx, this.s.vy) < 2.5 ? { text: player.load ? 'hop off (and take the sacks)' : 'hop off', btn: 'Hop off' } : null;
     if (player.tumble || !this.nearSled()) return null;
     if (player.load > 0) return { text: `pile your sack${player.load > 1 ? 's' : ''} on the toboggan`, btn: 'Stash' };
+    const left = this.left();
+    if (left && this.stash) return { text: `ride down with ${this.stash}? (${left} house${left > 1 ? 's' : ''} still to pilfer up here!)`, btn: 'Ride!' };
     return { text: this.stash ? `ride the toboggan down with ${this.stash} sack${this.stash > 1 ? 's' : ''}!` : 'ride the toboggan', btn: 'Ride!' };
   }
   interact() {
     const p = this.prompt(); if (!p) return false;
     const { player } = this.ctx;
-    if (p.btn === 'Stash') { this.stash += player.load; player.clearSacks(); this.setPile(this.stash); this.ctx.toast(this.stash >= 6 ? 'That’s the whole haul on the toboggan. Hop on and ride it down the Zig-Zag!' : `${this.stash} on the toboggan. Pilfer some more, or ride it down now.`); }
+    if (p.btn === 'Stash') { this.stash += player.load; player.clearSacks(); this.setPile(this.stash); const left = this.left(); this.ctx.toast(!left ? 'That’s the whole haul on the toboggan. Hop on and ride it down the Zig-Zag!' : `${this.stash} on the toboggan. ${left} more house${left > 1 ? 's' : ''} to go: follow the compass.`); }
     else if (p.btn === 'Ride!') this.hopOn();
     else if (p.btn === 'Hop off') this.hopOff();
     return true;
