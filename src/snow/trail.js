@@ -80,7 +80,7 @@ export class TrailMap {
     this.queue.push({ x: (x0 + x1) / 2, z: (z0 + z1) / 2, rot: -Math.atan2(-(z1 - z0), x1 - x0), len, wid, press, rim, mode: this.gpu ? 2 : 0, side: 0, kick: 0, seed: Math.random() });
   }
   // A mound of snow (e.g. a clump that fell off a roof).
-  mound(x, z, radius, height) { this.queue.push({ x, z, rot: 0, len: radius * 2, wid: radius * 2, press: 0, rim: height, mode: 1 }); }
+  mound(x, z, radius, height) { this.queue.push({ x, z, rot: 0, len: radius * 2, wid: radius * 2, press: 0, rim: height, mode: 1, side: 0, kick: 0, seed: Math.random() }); }
 
   update(renderer, dt) {
     // Refilling is slow (minutes), so it's applied in steps of half a second rather than every frame:
