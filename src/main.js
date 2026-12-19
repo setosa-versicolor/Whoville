@@ -24,6 +24,7 @@ import { Missions } from './missions.js';
 import { warmUp, freeUploaded } from './gpumem.js';
 import { makeStory } from './story.js';
 import { makeFlyCam } from './flycam.js';
+import { chunkStatic } from './chunks.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -457,6 +458,9 @@ function drawMinimap() {
 
 await loadStep('Painting walls, glazing windows, stringing lights…', 0.62);
 post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
+// Town-wide merged meshes cut into tiles, so the parts out of view (or out of a shadow's view)
+// aren't drawn (chunks.js). ?chunks=0 keeps them whole.
+if (params.get('chunks') !== '0') { const t0 = performance.now(), r = chunkStatic(scene); console.log(`split ${r.split} town-wide meshes into ${r.tiles} tiles (${Math.round(performance.now() - t0)} ms): ${r.which.join(", ")}`); }
 if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); await loadStep('Letting it snow…', 0.85); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 post.setNight(mode === 'night');
 function resize() {

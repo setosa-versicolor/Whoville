@@ -9,6 +9,7 @@ import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
 import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
 import { inLot, angDist } from './layout.js';
 import { BUILD, setSurf, SURF, prepParts } from './buildmat.js';
+import { chunkInstanced } from './chunks.js';
 
 const SNOW = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }));
 // Streets are packed snow over cobbles: the stones show through in worn tracks (see look.js).
@@ -1769,7 +1770,8 @@ function forest(L, rand, count) {
       const sh = 0.88 + rand() * 0.2; mesh.setColorAt(i, new THREE.Color(sh, sh * (0.97 + rand() * 0.06), sh));
     });
     mesh.castShadow = true;
-    g.add(mesh);
+    // In tiles of a few hundred trees, so the ones out of view aren't drawn (?chunks=0: one mesh).
+    g.add(new URLSearchParams(location.search).get('chunks') === '0' ? mesh : chunkInstanced(mesh));
   });
   return g;
 }
