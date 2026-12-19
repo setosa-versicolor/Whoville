@@ -144,7 +144,7 @@ export class TrailMap {
 // N is three/tsl (passed in, so the WebGL path never loads them).
 TrailMap.prototype.toGPU = function (T, N) {
   const mix3 = N.mix;
-  const { uv, uniform, vec2, vec4, float, length, smoothstep, select, mx_noise_float, vec3, max, min, abs, hash, floor, exp, clamp } = N;
+  const { uv, uniform, vec2, vec4, float, length, smoothstep, select, mx_noise_float, vec3, max, min, abs, hash, floor, exp, clamp, positionWorld } = N;
   this.rt = new T.RenderTarget(this.res, this.res, {
     type: T.HalfFloatType, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping,
   });
@@ -190,12 +190,23 @@ TrailMap.prototype.toGPU = function (T, N) {
     const flung = max(max(clump(1), clump(2)), clump(3)).mul(1.4);
     const rim = max(ring.mul(bias).mul(lumps), flung).mul(u.uRim);
     // ---- a stretch of furrow: a trench with lumpy walls, open at both ends ----
-    const across = abs(q0.y), wall = nz(vec2(q0.x.mul(u.uAspect), q0.y), 2.5, 5).mul(0.12);
+    // Its lumps are fixed to the ground, not to the stretch: a trench is drawn as many short
+    // overlapping stretches, and lumps of their own put a step in its wall at every joint (a
+    // sawtooth down the trench's side). The map repeats, so the noise is blended across its edge.
+    const S = this.size, wpos = positionWorld.xy.mul(S);
+    const wn = (f, o) => {
+      const at = (dx, dy) => mx_noise_float(vec3(wpos.sub(vec2(dx, dy)).mul(f), o));
+      const ax = smoothstep(S - 2, S, wpos.x), ay = smoothstep(S - 2, S, wpos.y);
+      return mix3(mix3(at(0, 0), at(S, 0), ax), mix3(at(0, S), at(S, S), ax), ay);
+    };
+    const across = abs(q0.y), wall = wn(8, 5).mul(0.12);
     const ends = smoothstep(1.7, 1.25, abs(q0.x));
-    const trench = float(1).sub(smoothstep(0.62, 0.95, across.add(wall))).mul(ends);
-    const fPress = trench.mul(nz(vec2(q0.x.mul(u.uAspect), q0.y), 4, 6).mul(0.15).add(0.9)).mul(u.uPress);
+    // (The wall slopes over ~2.5 map texels: over one, a wall at a slant to the texels was stored as
+    // a row of steps.)
+    const trench = float(1).sub(smoothstep(0.45, 0.95, across.add(wall))).mul(ends);
+    const fPress = trench.mul(wn(13, 6).mul(0.15).add(0.9)).mul(u.uPress);
     const fRim = smoothstep(0.8, 1.0, across.add(wall)).mul(float(1).sub(smoothstep(1.05, 1.6, across.add(wall)))).mul(ends)
-      .mul(smoothstep(-0.3, 0.4, nz(vec2(q0.x.mul(u.uAspect), q0.y), 3, 7)).mul(0.9).add(0.3)).mul(u.uRim);
+      .mul(smoothstep(-0.3, 0.4, wn(10, 7)).mul(0.9).add(0.3)).mul(u.uRim);
     // ---- a mound (a clump that fell from a roof or branch) ----
     const mound = float(1).sub(smoothstep(0, 1, length(q0).div(1.6).add(nz(q0, 3, 8).mul(0.15)))).mul(u.uRim);
     mat.colorNode = select(u.uMode.lessThan(0.5), vec4(press, rim, 0, 1), select(u.uMode.lessThan(1.5), vec4(0, mound, 0, 1), vec4(fPress, fRim, 0, 1)));

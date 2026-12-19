@@ -289,7 +289,20 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   mat.positionNode = vec3(xz.x, hC, xz.y);
   // Footprints shade per pixel: the trail's slope read straight from the map, added to the
   // smooth terrain normal from the vertices (crisp prints, whatever the mesh density).
-  const pxH = (q) => { const t = texture(tex, vec2(q.x.div(size), float(1).sub(q.y.div(size)))); return clamp(t.g, 0, 1.5).mul(0.22).sub(clamp(t.r, 0, 1).mul(0.85).mul(vPack.z)); };
+  // Read smoothly (a cubic B-spline, from four filtered taps): plain filtering is flat within each
+  // map texel, so its slope jumps at their edges, and a print's wall crossing the texels at a slant
+  // lit up as a sawtooth of facets along it.
+  const res = trail.res;
+  const bspline = (p) => {
+    const st = p.mul(res).sub(0.5), i = floor(st), f = st.sub(i), f2 = f.mul(f), f3 = f2.mul(f);
+    const w0 = float(1).sub(f).pow(3).div(6), w1 = f3.mul(3).sub(f2.mul(6)).add(4).div(6);
+    const w2 = f3.mul(-3).add(f2.mul(3)).add(f.mul(3)).add(1).div(6), w3 = f3.div(6);
+    const g0 = w0.add(w1), g1 = w2.add(w3);
+    const h0 = i.sub(0.5).add(w1.div(g0)).div(res), h1 = i.add(1.5).add(w3.div(g1)).div(res);
+    const T = (x, y) => textureLevel(tex, vec2(x, y), 0);
+    return T(h0.x, h0.y).mul(g0.x).add(T(h1.x, h0.y).mul(g1.x)).mul(g0.y).add(T(h0.x, h1.y).mul(g0.x).add(T(h1.x, h1.y).mul(g1.x)).mul(g1.y));
+  };
+  const pxH = (q) => { const t = bspline(vec2(q.x.div(size), float(1).sub(q.y.div(size)))); return clamp(t.g, 0, 1.5).mul(0.22).sub(clamp(t.r, 0, 1).mul(0.85).mul(vPack.z)); };
   const pe = 0.05, wq = positionWorld.xz, ftp = fadeTrail(wq);
   const gx = pxH(wq.add(vec2(pe, 0))).sub(pxH(wq.sub(vec2(pe, 0)))).div(2 * pe).mul(ftp);
   const gz = pxH(wq.add(vec2(0, pe))).sub(pxH(wq.sub(vec2(0, pe)))).div(2 * pe).mul(ftp);
