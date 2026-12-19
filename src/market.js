@@ -162,6 +162,7 @@ export class Market {
   interact() {
     const p = this.prompt(); if (!p) return false;
     const { player, toast } = this.ctx, a = this.nearest(2.2);
+    if (a.distract > 0) this.ctx.game?.note('sleight');   // (staring at a snowball's splat)
     this.drop(a); a.robbedAt = this.t;
     this.shoppers = this.shoppers.filter((b) => b !== a);
     this.robbed.push({ a, t: 0 });

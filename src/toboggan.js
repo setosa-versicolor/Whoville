@@ -131,6 +131,7 @@ export class Toboggan {
   hopOn() {
     const { player, folk } = this.ctx, s = this.s;
     this.riding = true;
+    if (this.stash) this.ctx.game?.note('loadedRide');
     player.load = this.stash; this.stash = 0;
     player.cargoView = (n) => this.setPile(n); player.showLoad(player.load);
     player.ride = { step: (dt) => this.step(dt), thrown: (why) => this.thrown(why) };
@@ -206,6 +207,7 @@ export class Toboggan {
       if (!a.active || a.stun > 0) continue;
       if (Math.hypot(a.x - s.x, a.y - s.y) < 1.5 && Math.abs(a.z - s.z) < 2) {
         folk.hit(a);
+        if (a.officer) this.ctx.game?.note('bowled', a);
         this.ctx.toast(a.officer ? (this.tip.bowl ? 'STRIKE! Another constable down!' : 'STRIKE! You bowled the constable clean over! (He’ll be after you…)') : 'Whoops! Bowled them right over!');
         this.tip.bowl = true; s.vx *= 0.8; s.vy *= 0.8;
       }
@@ -316,14 +318,34 @@ export class Toboggan {
         s.vx *= keep; s.vy *= keep;
         s.z = g; s.vz = gz * keep; s.air = false;
         if (!this.tip.jump) { this.tip.jump = true; this.ctx.toast('Big air! A little drop is fine, but a long one will throw you off.'); }
+        this.shortcut();
       }
     } else {
       // On the ground it follows the snow, until the snow falls away faster than it would fall
       // itself (off a crest or an edge): then it flies, keeping the way it was heading.
       const fall = s.z + s.vz * dt - 0.5 * AIR_G * dt * dt;
-      if (g < fall - 0.04 && g < s.z - 0.02) { s.air = true; s.z = fall; s.vz -= AIR_G * dt; }
+      if (g < fall - 0.04 && g < s.z - 0.02) { s.air = true; s.z = fall; s.vz -= AIR_G * dt; s.takeoff = { x: s.x, y: s.y, at: this.along(s.x, s.y) }; }
       else { s.vz = (s.vz * 0.5 + ((g - s.z) / dt) * 0.5); s.z = g; }
     }
+  }
+  // How far down the Zig-Zag (metres along it from the bottom) the nearest bit of road is, and
+  // how far off it (x, y) is.
+  along(x, y) {
+    const P = this.road.pts;
+    if (!this.arc) { this.arc = [0]; for (let i = 1; i < P.length; i++) this.arc.push(this.arc[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); }
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < P.length; i++) { const d = Math.hypot(P[i][0] - x, P[i][1] - y); if (d < bd) { bd = d; bi = i; } }
+    return { s: this.arc[bi], d: bd };
+  }
+  // A landing back on the road well below where he flew off it (a hairpin cut through the air):
+  // a shortcut.
+  shortcut() {
+    const s = this.s, t = s.takeoff; s.takeoff = null;
+    if (!t || t.at.d > this.road.halfW + 3) return;
+    const at = this.along(s.x, s.y), flown = Math.hypot(s.x - t.x, s.y - t.y);
+    if (at.d > this.road.halfW + 2 || t.at.s - at.s < Math.max(18, flown * 2.5)) return;
+    this.ctx.game?.note('shortcut');
+    if (!this.tip.short) { this.tip.short = true; this.ctx.toast('SHORTCUT! Straight over the hairpin onto the road below!'); }
   }
   // The snow's gradient (rise per metre in x and y) round (x, y).
   slopeAt(x, y, z) {

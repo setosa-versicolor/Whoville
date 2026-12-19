@@ -94,6 +94,19 @@
   .big.primary { background: linear-gradient(135deg, #3f8f3a, #2f6b33); }
   .big.locked { opacity: 0.45; cursor: default; }
   .big .tag { float: right; font-size: 12px; opacity: 0.85; }
+  .big .tag.stars { font-size: 16px; letter-spacing: 1px; opacity: 1; color: #ffd166; }
+  .big .tag.stars i { font-style: normal; color: rgba(255, 255, 255, 0.28); }
+  /* A level's three stars: what each asks, earned or not (the briefing and the result). */
+  .stars { list-style: none; margin: 0 0 14px; padding: 0; font-size: 13.5px; line-height: 1.35; }
+  .stars li { display: flex; gap: 9px; align-items: baseline; margin: 6px 0; opacity: 0.6; }
+  .stars li::before { content: '☆'; font-size: 18px; color: rgba(255, 255, 255, 0.5); flex: none; }
+  .stars li.got { opacity: 1; }
+  .stars li.got::before { content: '★'; color: #ffd166; }
+  .stars li.fresh::before { animation: starPop 0.7s cubic-bezier(0.3, 1.8, 0.5, 1) both; text-shadow: 0 0 10px #ffd166; }
+  .stars li:nth-child(2).fresh::before { animation-delay: 0.25s; } .stars li:nth-child(3).fresh::before { animation-delay: 0.5s; }
+  .stars li .new { margin-left: auto; font-size: 11px; color: #ffd166; font-weight: 700; flex: none; }
+  @keyframes starPop { from { transform: scale(0) rotate(-90deg); } }
+  #levelsTotal { font-size: 15px; color: #ffd166; margin: 0 0 4px; }
   .row { display: flex; gap: 10px; margin-top: 8px; }
   .row button { flex: 1; border: 0; border-radius: 10px; padding: 11px; font: 600 15px system-ui, sans-serif; color: #fff; background: rgba(255, 255, 255, 0.12); cursor: pointer; }
   .row button.primary { background: #3f8f3a; }
@@ -158,60 +171,60 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/audio.js": "./src/audio.js?v=2c53660983",
-    "./src/buildmat.js": "./src/buildmat.js?v=2c53660983",
-    "./src/character.js": "./src/character.js?v=2c53660983",
-    "./src/chuck.js": "./src/chuck.js?v=2c53660983",
-    "./src/chunks.js": "./src/chunks.js?v=2c53660983",
-    "./src/clockworks.js": "./src/clockworks.js?v=2c53660983",
-    "./src/flycam.js": "./src/flycam.js?v=2c53660983",
-    "./src/game.js": "./src/game.js?v=2c53660983",
-    "./src/gpu.js": "./src/gpu.js?v=2c53660983",
-    "./src/gpufx.js": "./src/gpufx.js?v=2c53660983",
-    "./src/gpuglass.js": "./src/gpuglass.js?v=2c53660983",
-    "./src/gpulights.js": "./src/gpulights.js?v=2c53660983",
-    "./src/gpumats.js": "./src/gpumats.js?v=2c53660983",
-    "./src/gpumem.js": "./src/gpumem.js?v=2c53660983",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=2c53660983",
-    "./src/gputrees.js": "./src/gputrees.js?v=2c53660983",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=2c53660983",
-    "./src/grotto.js": "./src/grotto.js?v=2c53660983",
-    "./src/heist.js": "./src/heist.js?v=2c53660983",
-    "./src/houses.js": "./src/houses.js?v=2c53660983",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=2c53660983",
-    "./src/impostors.js": "./src/impostors.js?v=2c53660983",
-    "./src/lairmats.js": "./src/lairmats.js?v=2c53660983",
-    "./src/layout.js": "./src/layout.js?v=2c53660983",
-    "./src/locomotion.js": "./src/locomotion.js?v=2c53660983",
-    "./src/main.js": "./src/main.js?v=2c53660983",
-    "./src/markers.js": "./src/markers.js?v=2c53660983",
-    "./src/market.js": "./src/market.js?v=2c53660983",
-    "./src/marquee.js": "./src/marquee.js?v=2c53660983",
-    "./src/missionkit.js": "./src/missionkit.js?v=2c53660983",
-    "./src/missions.js": "./src/missions.js?v=2c53660983",
-    "./src/musichall.js": "./src/musichall.js?v=2c53660983",
-    "./src/portal.js": "./src/portal.js?v=2c53660983",
-    "./src/post.js": "./src/post.js?v=2c53660983",
-    "./src/smoke.js": "./src/smoke.js?v=2c53660983",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=2c53660983",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=2c53660983",
-    "./src/snow/look.js": "./src/snow/look.js?v=2c53660983",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=2c53660983",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=2c53660983",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=2c53660983",
-    "./src/snowballs.js": "./src/snowballs.js?v=2c53660983",
-    "./src/story.js": "./src/story.js?v=2c53660983",
-    "./src/toboggan.js": "./src/toboggan.js?v=2c53660983",
-    "./src/touch.js": "./src/touch.js?v=2c53660983",
-    "./src/townhouse.js": "./src/townhouse.js?v=2c53660983",
-    "./src/townsfolk.js": "./src/townsfolk.js?v=2c53660983",
-    "./src/townsperson.js": "./src/townsperson.js?v=2c53660983",
-    "./src/util3d.js": "./src/util3d.js?v=2c53660983",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=2c53660983",
-    "./src/weld.js": "./src/weld.js?v=2c53660983",
-    "./src/whimsy.js": "./src/whimsy.js?v=2c53660983",
-    "./src/world.js": "./src/world.js?v=2c53660983",
-    "./src/xmastree.js": "./src/xmastree.js?v=2c53660983"
+    "./src/audio.js": "./src/audio.js?v=56192ca97e",
+    "./src/buildmat.js": "./src/buildmat.js?v=56192ca97e",
+    "./src/character.js": "./src/character.js?v=56192ca97e",
+    "./src/chuck.js": "./src/chuck.js?v=56192ca97e",
+    "./src/chunks.js": "./src/chunks.js?v=56192ca97e",
+    "./src/clockworks.js": "./src/clockworks.js?v=56192ca97e",
+    "./src/flycam.js": "./src/flycam.js?v=56192ca97e",
+    "./src/game.js": "./src/game.js?v=56192ca97e",
+    "./src/gpu.js": "./src/gpu.js?v=56192ca97e",
+    "./src/gpufx.js": "./src/gpufx.js?v=56192ca97e",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=56192ca97e",
+    "./src/gpulights.js": "./src/gpulights.js?v=56192ca97e",
+    "./src/gpumats.js": "./src/gpumats.js?v=56192ca97e",
+    "./src/gpumem.js": "./src/gpumem.js?v=56192ca97e",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=56192ca97e",
+    "./src/gputrees.js": "./src/gputrees.js?v=56192ca97e",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=56192ca97e",
+    "./src/grotto.js": "./src/grotto.js?v=56192ca97e",
+    "./src/heist.js": "./src/heist.js?v=56192ca97e",
+    "./src/houses.js": "./src/houses.js?v=56192ca97e",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=56192ca97e",
+    "./src/impostors.js": "./src/impostors.js?v=56192ca97e",
+    "./src/lairmats.js": "./src/lairmats.js?v=56192ca97e",
+    "./src/layout.js": "./src/layout.js?v=56192ca97e",
+    "./src/locomotion.js": "./src/locomotion.js?v=56192ca97e",
+    "./src/main.js": "./src/main.js?v=56192ca97e",
+    "./src/markers.js": "./src/markers.js?v=56192ca97e",
+    "./src/market.js": "./src/market.js?v=56192ca97e",
+    "./src/marquee.js": "./src/marquee.js?v=56192ca97e",
+    "./src/missionkit.js": "./src/missionkit.js?v=56192ca97e",
+    "./src/missions.js": "./src/missions.js?v=56192ca97e",
+    "./src/musichall.js": "./src/musichall.js?v=56192ca97e",
+    "./src/portal.js": "./src/portal.js?v=56192ca97e",
+    "./src/post.js": "./src/post.js?v=56192ca97e",
+    "./src/smoke.js": "./src/smoke.js?v=56192ca97e",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=56192ca97e",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=56192ca97e",
+    "./src/snow/look.js": "./src/snow/look.js?v=56192ca97e",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=56192ca97e",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=56192ca97e",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=56192ca97e",
+    "./src/snowballs.js": "./src/snowballs.js?v=56192ca97e",
+    "./src/story.js": "./src/story.js?v=56192ca97e",
+    "./src/toboggan.js": "./src/toboggan.js?v=56192ca97e",
+    "./src/touch.js": "./src/touch.js?v=56192ca97e",
+    "./src/townhouse.js": "./src/townhouse.js?v=56192ca97e",
+    "./src/townsfolk.js": "./src/townsfolk.js?v=56192ca97e",
+    "./src/townsperson.js": "./src/townsperson.js?v=56192ca97e",
+    "./src/util3d.js": "./src/util3d.js?v=56192ca97e",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=56192ca97e",
+    "./src/weld.js": "./src/weld.js?v=56192ca97e",
+    "./src/whimsy.js": "./src/whimsy.js?v=56192ca97e",
+    "./src/world.js": "./src/world.js?v=56192ca97e",
+    "./src/xmastree.js": "./src/xmastree.js?v=56192ca97e"
   }
 }
 </script>
@@ -240,6 +253,7 @@
 </div></div>
 <div id="levels" class="overlay"><div class="card">
   <h2>Levels</h2>
+  <div id="levelsTotal"></div>
   <div id="levelList"></div>
   <div class="row"><button id="levelsBack">Back</button></div>
 </div></div>
@@ -268,11 +282,13 @@
 <div id="brief" class="overlay"><div class="card">
   <h2 id="briefTitle"></h2>
   <p id="briefText"></p>
+  <ul class="stars" id="briefStars"></ul>
   <div class="row"><button class="primary" id="briefOk">OK, let’s go!</button></div>
 </div></div>
 <div id="result" class="overlay"><div class="card">
   <h2 id="resTitle"></h2>
   <p id="resText"></p>
+  <ul class="stars" id="resStars"></ul>
   <div class="row"><button id="resMenu">Levels</button><button id="resRetry">Retry</button><button class="primary" id="resNext">Next level</button></div>
 </div></div>
 <div id="topbar">
@@ -414,6 +430,6 @@
   console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
 })();
 </script>
-<script type="module" src="./src/main.js?v=2c53660983"></script>
+<script type="module" src="./src/main.js?v=56192ca97e"></script>
 </body>
 </html>

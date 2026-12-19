@@ -265,6 +265,7 @@ export class Player {
     const depth = this.snowAt(this.pos.x, this.pos.y);
     let speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
     if (this.disguise) speed = Math.min(speed, this.disguise.speed);
+    this.running = run && !!(fwd || strafe);   // (breaking into a run: some stars care)
     const wasOnGround = this.onGround, vzBefore = this.vz;
     const x0 = this.pos.x, y0 = this.pos.y;
     // Momentum: he has a horizontal velocity that steers toward where you push, with a grip
@@ -457,7 +458,7 @@ export class Player {
     this.dive = null;
     if (this.ride) { const r = this.ride; this.ride = null; r.thrown?.(reason); }
     this.throwing = null;   // (a snowball in the making is dropped)
-    const sp = Math.hypot(this.hv.x, this.hv.y);
+    const sp = Math.hypot(this.hv.x, this.hv.y), had = this.load;
     const v = Math.max(4.5, sp * 0.95), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
     // A fall from height goes straight into the dive; anything else staggers first.
     this.tumble = { stage: reason === 'fall' ? 'dive' : 'stagger', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v,
@@ -466,7 +467,7 @@ export class Player {
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
     this.load = 0; this.showLoad(0); this.balance = 0;
     this.rig.joints(); this.rig.pickFall();
-    this.onTumble?.(reason);
+    this.onTumble?.(reason, had);
   }
 
   updateTumble(dt) {

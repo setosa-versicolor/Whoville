@@ -15,7 +15,7 @@ import { Heist } from './heist.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
 import { makePost } from './post.js';
 import { BUILD } from './buildmat.js';
-import { Game, LEVELS, bestLevel } from './game.js';
+import { Game, LEVELS, bestLevel, starsFor } from './game.js';
 import { Markers } from './markers.js';
 import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
@@ -725,7 +725,7 @@ $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
 heist.onDeliver = (n) => (sound.deliver(n), toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`));
-player.onTumble = (reason) => (sound.tumble(), toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!'));
+player.onTumble = (reason, had) => (game?.note('tumble'), had && game?.note('spill'), sound.tumble(), toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!'));
 player.onTumbleImpact = (x, y, z, speed, ice) => {
   if (ice) { puffs.kick(x, -y, z + 0.1, player.heading, true, 14); return; }
   // A belly flop: a big crater and a burst of powder, and he ends up caked in snow.
@@ -784,15 +784,18 @@ player.rig.onClumpFall = (p) => {
 await loadStep('Waking the townsfolk…', 0.95);
 const folk = await Townsfolk.create({ L, scene, player, heist, lite, trees, colliders });
 folk.onAlarm = (why) => {
-  sound.shriek();
+  sound.shriek(); game?.note('alarm');
   const lv = game?.level;
   if (lv?.maxSeen && (!lv.mission || lv.streetSpots)) {   // (in the Music Hall and Clockworks, only being caught inside counts)
     const n = game.spotted(); toast(n >= lv.maxSeen ? (lv.spotLast ?? 'Spotted again! Lights are coming on all down the street…') : lv.spotMsg ? lv.spotMsg(n, why) : `A neighbour spotted your sacks and ran off shrieking! (${n} of ${lv.maxSeen})`); }
   else toast(folk.rules.cops ? 'A townsperson saw your sacks! They’re running for the constable…' : 'A townsperson saw your sacks and ran off shrieking!');
 };
-folk.onCaught = (why) => (sound.caught(), 0) || game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
+folk.onCaught = (why) => (sound.caught(), game?.note('caught'), 0) || game?.mission?.onCaught?.(why) || toast(why === 'bother' ? '“That’s quite enough bothering the townsfolk!”' : 'Nabbed by the constable! Your sacks go flying.');
 folk.onBothered = (a, how) => { if (how === 'complain') toast('That one’s in a huff: off to fetch the constable…'); else if (how === 'cop') toast('You’ve hit a constable. He’s coming for you!'); };
 const balls = new Snowballs({ scene, L, heist, puffs, folk, player });
+balls.onHit = () => game?.note('hit');
+// A constable giving chase (he's seen the sacks, or been snowballed): noted for the stars.
+{ const al = folk.alert.bind(folk); folk.alert = (cop, ...a) => { const was = cop.alarm; al(cop, ...a); if (cop.alarm && cop.alarm !== was && cop.alarm.kind === 'whistle') game?.note('chase'); }; }
 player.onThrowStart = () => balls.aim();
 player.onThrow = () => { balls.launch(); sound.throw(); };
 { const sp = balls.splat.bind(balls); balls.splat = (...a) => { sound.splat(); return sp(...a); }; }
@@ -879,15 +882,26 @@ function updateHud() {
     + (lv.maxSeen ? `<span class="g">Spotted <b>${game.seen}/${lv.maxSeen}</b></span>` : ''));
 }
 function openMenu() { show('menu'); }
+// Stars: a row of ★ (earned) and ☆; the list of a level's challenges, earned or not (and new).
+const starRow = (got, n) => Array.from({ length: n }, (_, i) => (got[i] ? '★' : '<i>☆</i>')).join('');
+const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function starList(el, lv, got, fresh = []) {
+  el.innerHTML = (lv.stars ?? []).map(([text], i) => `<li class="${got[i] ? 'got' : ''} ${fresh[i] ? 'fresh' : ''}">${esc(text)}${fresh[i] ? '<span class="new">NEW!</span>' : ''}</li>`).join('');
+  el.style.display = lv.stars ? '' : 'none';
+}
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
 function startFree() { story.stop(); game.stop(); playMode = 'free'; syncTopbar(); show(null); }
 function openLevels() {
   const best = bestLevel();
+  let stars = 0, total = 0;
   $('levelList').innerHTML = LEVELS.map((lv) => {
     const open = !lv.soon && lv.id <= best + 1;
-    const tag = lv.soon ? 'coming soon' : lv.id <= best ? '★ beaten' : open ? fmt(lv.time) : 'locked';
-    return `<button class="big ${open ? '' : 'locked'}" data-level="${lv.id}" ${open ? '' : 'disabled'}><span class="tag">${tag}</span><b>${lv.id}. ${lv.name ?? ''}</b><span>${lv.blurb}</span></button>`;
+    const got = starsFor(lv.id), n = got.filter(Boolean).length;
+    if (!lv.soon) { stars += n; total += lv.stars?.length ?? 0; }
+    const tag = lv.soon ? 'coming soon' : lv.id <= best ? (lv.stars ? starRow(got, lv.stars.length) : '★ beaten') : open ? fmt(lv.time) : 'locked';
+    return `<button class="big ${open ? '' : 'locked'}" data-level="${lv.id}" ${open ? '' : 'disabled'}><span class="tag ${lv.id <= best && lv.stars ? 'stars' : ''}" ${lv.id <= best && lv.stars ? `title="${n} of ${lv.stars.length} stars"` : ''}>${tag}</span><b>${lv.id}. ${lv.name ?? ''}</b><span>${lv.blurb}</span></button>`;
   }).join('');
+  $('levelsTotal').textContent = stars ? `★ ${stars} of ${total} stars` : '';
   for (const b of $('levelList').querySelectorAll('[data-level]')) tapScroll(b, () => startLevel(+b.dataset.level));
   show('levels');
 }
@@ -899,6 +913,7 @@ function startLevel(id, quiet) {
   game.start(lv); updateHud();
   if (quiet) { show(null); return; }
   $('briefTitle').textContent = `Level ${lv.id}: ${lv.name}`; $('briefText').textContent = lv.blurb;
+  starList($('briefStars'), lv, starsFor(lv.id));
   show('brief');
 }
 function showResult(r) {
@@ -906,8 +921,12 @@ function showResult(r) {
   const lv = game.level, next = LEVELS.find((l) => l.id === lv.id + 1 && !l.soon);
   const seen = r !== 'won' && game.why === 'seen';
   $('resTitle').textContent = r === 'won' ? `Level ${lv.id} beaten!` : seen ? 'Spotted!' : 'Out of time!';
-  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : seen ? (lv.seenText ?? 'Too many neighbours saw your sacks, and now the whole street is awake. Try again, and keep to the shadows?') : 'The townsfolk are stirring. Try again?';
+  const sr = r === 'won' ? game.starResult : null, sn = sr ? sr.now.filter(Boolean).length : 0;
+  const starNote = !sr?.now.length ? '' : sn === sr.now.length ? 'All three stars this run! ' : sn ? `${sn} star${sn > 1 ? 's' : ''} this run. ` : '';
+  $('resText').textContent = r === 'won' ? `Done in ${fmt(lv.time - game.timeLeft)}, with ${fmt(game.timeLeft)} to spare. ${starNote}${next ? 'Ready for the next one?' : 'More levels are on the way!'}` : seen ? (lv.seenText ?? 'Too many neighbours saw your sacks, and now the whole street is awake. Try again, and keep to the shadows?') : 'The townsfolk are stirring. Try again?';
   $('resNext').style.display = r === 'won' && next ? '' : 'none';
+  // The stars: this run's (lit), the ones from before (lit too), and the new ones popping in.
+  starList($('resStars'), lv, sr ? sr.got : starsFor(lv.id), sr?.fresh);
   show('result');
 }
 // Buttons act on press, for touch and mouse alike.

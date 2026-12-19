@@ -279,7 +279,7 @@ export class MusicHall extends Room {
     // A thump on landing: loud enough to hear in a quiet bit (and running about is never quiet).
     if (player.onGround && !this.wasGround && hushed) this.sus += 0.5;
     this.wasGround = player.onGround;
-    if (this.inSpot()) { this.sus += dt * 1.3; if (!this.tip.spot) { this.tip.spot = true; this.ctx.toast('You’re in the spotlight! Get out of it!'); } }
+    if (this.inSpot()) { this.ctx.game?.note('spot'); this.sus += dt * 1.3; if (!this.tip.spot) { this.tip.spot = true; this.ctx.toast('You’re in the spotlight! Get out of it!'); } }
     else if (this.song.loud || !moving) this.sus -= dt * (this.song.loud ? 0.12 : 0.06);
     this.sus = clamp(this.sus, 0, 1);
     if (this.sus >= 1) this.rumble();

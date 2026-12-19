@@ -274,7 +274,7 @@ export class Clockworks extends Room {
     const { lx, ly, lz } = this.where();
     if (Math.abs(lx - PIVOT.x) < 0.55 && Math.abs(ly - by) < 0.65 && bz > lz + 0.2 && bz < lz + 2.1) {
       player.hv.y = Math.sign(Math.cos((this.t / PERIOD) * TAU)) * 6; player.hv.x = (lx < 0 ? -1 : 1) * 3;
-      this.ctx.toast('BONG! The pendulum knocked you flat!'); this.ctx.sound?.bong();
+      this.ctx.game?.note('bong'); this.ctx.toast('BONG! The pendulum knocked you flat!'); this.ctx.sound?.bong();
       player.stumble('trip');
     }
   }

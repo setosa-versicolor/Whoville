@@ -368,7 +368,7 @@ class Bakery {
     this.prevStumble = player.onStumble;
     player.onStumble = (pos, load, heading, speed) => {
       if (player.indoors) { if (load > 0) this.dropPie(pos, heading); }
-      else this.prevStumble?.(pos, load, heading, speed);
+      else { if (load > 0) this.ctx.game?.note('pieDrop'); this.prevStumble?.(pos, load, heading, speed); }
     };
     // Getaway sled: down Main Street, across the square. Start round the side of the bakery.
     heist.moveSled(-281, -3, Math.PI * 0.5);
@@ -459,7 +459,7 @@ class Bakery {
     let lx = lx0 + Math.cos(heading) * 1.0, ly = ly0 + Math.sin(heading) * 1.0;
     for (let k = 0; k < 12 && !this.freeFloor(lx, ly, 0.5); k++) { lx *= 0.85; ly *= 0.85; }   // (slide it toward the middle of the room till it's clear)
     if (!this.freeFloor(lx, ly, 0.3)) { lx = 0; ly = -1.0 + 0.3; }
-    this.pie = 'floor'; this.pieFloorL = { x: lx, y: ly };
+    this.pie = 'floor'; this.pieFloorL = { x: lx, y: ly }; this.ctx.game?.note('pieDrop');
     this.pieFloor.position.set(lx, 0.02, -ly); this.pieFloor.rotation.z = 0.15; this.pieFloor.visible = true;
     this.noise += 0.35;
     this.ctx.toast('SPLAT… no, phew: the pie landed right side up. Grab it!');
@@ -509,6 +509,7 @@ class Bakery {
     if (this.creakTag.visible) { this.creakTag.position.y += dt * 0.6; this.creakT -= dt; if (this.creakT < 0) this.creakTag.visible = false; this.face(this.creakTag); }
   }
   creak(lx, ly) {
+    this.ctx.game?.note('creak');
     this.creakTag.visible = true; this.creakT = 0.8; this.creakTag.position.set(lx, 0.8, -ly);
     if (!this.tip.creak) { this.tip.creak = true; this.ctx.toast('Creeeak! A loose floorboard. The grey ones are noisy.'); }
   }
@@ -532,7 +533,7 @@ class Bakery {
       B.stir = clamp((this.noise - 0.35) / 0.65, 0, 1);
       if (B.action !== 'doze') B.play('doze');
       if (this.noise >= 1 && inside) {
-        this.state = 'wake'; this.stateT = 0; B.stir = 0; B.replay('startle');
+        this.state = 'wake'; this.stateT = 0; B.stir = 0; B.replay('startle'); this.ctx.game?.note('woke');
         this.ctx.toast('“Eh?! WHO’S THERE?!” The baker is awake!');
       }
     } else if (this.state === 'wake') {
@@ -709,6 +710,7 @@ class Snowman {
   grab(g) {
     const { player } = this.ctx;
     g.taken = true; g.mesh.visible = false; player.addSack();
+    if (this.inside) this.ctx.game?.note('stuffed');
     if (this.inside) this.ctx.puffs.burst(this.sm.x, -this.sm.y, player.pos.z + 0.6, 10, 0.3);
     const left = this.gifts.filter((x) => !x.taken).length;
     this.ctx.toast(left ? `Got one! ${left} to go.` : 'All three! Now get them to the sled on Bramble Bend.');
@@ -796,7 +798,7 @@ class Snowman {
     if (this.inside && lookers.length === 1) {
       // A guard who shrugged it off a moment ago remembers, once a colleague saw it too.
       for (const a of this.guards) if (a !== lookers[0] && a.doubt != null && this.t - a.doubt < 25 && !(a.stun > 0) && !(a.alarm && a.alarm.kind !== 'scold')) {
-        a.inspect = true; a.calm = 0; a.doubt = null; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 };
+        a.inspect = true; a.calm = 0; a.doubt = null; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 }; this.ctx.game?.note('looked');
         lookers.push(a); this.sureSaid = true;
         this.ctx.toast('“You saw it move too?! I KNEW it!” Two guards are coming for the snowman!');
       }
@@ -813,7 +815,7 @@ class Snowman {
       if (!alarmed && !(a.stun > 0)) {
         if (!this.inside && a.seeing && !player.tumble && this.grace <= 0) {
           // There he is, bold as brass, under the tree!
-          folk.alert(a, 'guard'); a.sus = 0; a.inspect = false;
+          folk.alert(a, 'guard'); a.sus = 0; a.inspect = false; this.ctx.game?.note('looked');
           if (!this.tip.seen || this.t - this.tip.seen > 8) { this.tip.seen = this.t; this.ctx.toast('A guard spotted you! Run, or hide in the snowman!'); }
         } else if (this.inside) {
           const near = Math.hypot(P.x - a.x, P.y - a.y) < 3;
@@ -826,7 +828,7 @@ class Snowman {
             if (a.calm > 4) { a.inspect = false; a.sus = 0.45; a.calm = 0; a.doubt = this.t; a.task = { ...a.post, t: 0 }; this.ctx.toast('“Hmph. Must have been the wind. I need more sleep.” The guard goes back to his post.'); }
           }
           if (a.sus >= 1 && !a.inspect) {
-            a.inspect = true; a.calm = 0; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 };
+            a.inspect = true; a.calm = 0; a.task = { kind: 'post', x: P.x, y: P.y, face: a.heading, arc: 0, period: 1, phase: 0, t: 0 }; this.ctx.game?.note('looked');
             this.ctx.toast('“Hold on… did that snowman just MOVE?” A guard is coming to look!');
           }
           if (a.inspect) {

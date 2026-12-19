@@ -66,6 +66,25 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   Travel is off while you carry sacks. To find the sled, look for its column of golden light
   above the bridge (brighter while you carry sacks), the compass at the top of the screen,
   and the dotted line on the minimap. Dropped sacks show as orange dots.
+- **Stars:** every level in Game mode has three stars to earn, each for a challenge done on a
+  winning run. The briefing lists them, the result screen lights up the ones earned (new ones pop
+  in), and the level list shows each level's stars and the total. They're saved one by one, so
+  they can be earned over several runs. On every level with more than one present to get away
+  with, one star is for the whole haul in one go: in one trip to the sled, or on Toboggan
+  Getaway, down the Zig-Zag in a single ride without a crash. The others are the level's own:
+  - *Warm-Up:* never run; done in 40 s; no tumbles.
+  - *Special Delivery:* one trip; never drop a sack; done in 1:15.
+  - *Nosy Neighbours:* one trip to Wobble Hollow; never spotted; no snowball hits a townsperson.
+  - *Heavy Load:* all 8 in one trip; the constable never gives chase; never topple.
+  - *Long Night:* all 10 in one trip; no shrieks and no whistles; done in 5:00.
+  - *The Pie Heist:* the baker never wakes; not one creaky floorboard; the pie never falls.
+  - *Snowman Shuffle:* one trip; no guard ever comes to look; all 3 swiped from inside the snowman.
+  - *The Music Hall:* one trip; never in the follow spot; no "THIEF!".
+  - *The Clockworks:* one trip; the cuckoo never sees you; the pendulum never hits you.
+  - *Toboggan Getaway:* one ride; bowl over both constables at the bends; a shortcut (fly off a
+    hairpin and land on the road below).
+  - *Market Day:* one trip (with an armful that looks suspicious); never spotted; snatch a present
+    while its owner stares at a snowball splat.
 
 ![A tumble](docs/heist-tumble.png)
 ![At the sled](docs/heist-sled.png)
