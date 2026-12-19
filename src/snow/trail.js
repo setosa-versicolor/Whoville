@@ -88,7 +88,12 @@ export class TrailMap {
     // half-float numbers can hold, so prints barely refilled at all on fast machines.)
     this.decayT += dt;
     const decay = this.decayT >= 0.5;
-    if (!decay && !this.queue.length && !this.needsClear) return;
+    // Loose snow (WebGPU, see gpusnow.js): it slides for a few seconds after anything new is
+    // pressed or heaped into the snow, then the pass rests till the next disturbance.
+    if (this.queue.length) this.awake = 4;
+    const slump = this.slump && this.awake > 0;
+    if (slump) this.awake -= dt;
+    if (!decay && !this.queue.length && !this.needsClear) { if (slump) this.slump(renderer); return; }
     const prevRT = renderer.getRenderTarget(), prevAuto = renderer.autoClear;
     const prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
     renderer.autoClear = false;
@@ -128,6 +133,7 @@ export class TrailMap {
       renderer.render(this.stampScene, this.camera);
       for (const m of this.pool) m.visible = false;
     }
+    if (slump) this.slump(renderer);
     renderer.setRenderTarget(prevRT);
     renderer.autoClear = prevAuto;
     renderer.setClearColor(prevColor, prevAlpha);

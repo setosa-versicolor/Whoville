@@ -114,6 +114,13 @@ two in, and **G** summons one on demand.
   edges, and stairs, decks and the bridge keep their thin layer. It takes about a second.
   `?settle=0` shows the old rule-by-rule depths for comparison. (The older WebGL renderer,
   `?gpu=0`, still uses the rules.)
+- **Loose snow, live** (`gpusnow.js`): round Chuck, disturbed snow keeps moving. Wherever it
+  stands steeper than snow can hold, loose snow slides to its lower neighbours: the walls of a
+  trench he ploughs slump into it, tall rims and flung clumps crumble, a clump from a roof
+  spreads, and snow knocked loose on a slope runs downhill. Snow is a little sticky, so a
+  footprint's crisp edge holds. No snow is made or lost; snow sliding into a print fills it,
+  and pressed snow stays put. It runs on the GPU for a few seconds after each disturbance,
+  within about 20 m of him (`?slump=0` turns it off; not on `?gpu=0`).
 - **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get
   shoved together by gusts. **Spindrift** streams along the ground when it blows hard.
 - **Roof snow** (`houses.js`, `particles.js`): heavy overhanging caps with sagging lips, drips

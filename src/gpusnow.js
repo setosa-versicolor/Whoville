@@ -150,6 +150,74 @@ function mapSampler({ tex, fine: F, coarse: C }) {
   };
 }
 
+// ---------- loose snow, live ----------
+// Round Chuck, disturbed snow keeps moving after it's disturbed: wherever the snow surface (the
+// settled snow, pressed down by prints and heaped up by rims, as the cover draws it) stands
+// steeper than snow can hold, loose snow slides from the higher cell to the lower. The walls of
+// a trench he ploughs slump into it, tall rims and flung clumps crumble, a dropped clump spreads,
+// and snow knocked loose on a slope runs downhill. Snow is a little cohesive, so small features
+// (a footprint's crisp edge) hold, and only what's steeper or taller gives way.
+//
+// It works on the trail map itself (R pressed, G heaped up), a full-screen pass that reads it and
+// writes a copy, which is then copied back (so everything reading the trail map keeps reading
+// the same texture). Each pass moves snow between each cell and its eight neighbours, in amounts
+// worked out the same way from both sides, so none is made or lost. Snow that arrives in a
+// pressed cell fills the print first; snow that leaves takes the heaped-up snow first. Only
+// within ~20 m of him, and only for a few seconds after something disturbed the snow.
+function makeSlump(sample, trail, player) {
+  const { size, res } = trail, texel = size / res;
+  const REPOSE = 0.8, COHESION = 0.07, RATE = 0.1, PASSES = 2, R0 = 18, R1 = 24;
+  const rt = new THREE.RenderTarget(res, res, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  // (The trail map is drawn with v up and read top-down: a cell drawn at q is read at flip(q).)
+  const flip = (q) => vec2(q.x, float(1).sub(q.y));
+  const q = uv(), inv = 1 / res;
+  const read = (t, di, dj) => textureLevel(t, flip(q.add(vec2(di * inv, dj * inv))), 0);
+  // Where this cell is in the world: the copy of it (the map repeats every `size` m) nearest him.
+  const near = (w, c) => w.add(floor(c.sub(w).div(size).add(0.5)).mul(size));
+  const xz = vec2(near(q.x.mul(size), player.x), near(q.y.mul(size), player.y));
+  const m = sample(xz), d = max(m.y, 0.05);
+  // The settled snow's own slope, so it leans the right way on a hillside.
+  const e = 0.5, base = (o) => { const s2 = sample(xz.add(o)); return s2.x.add(s2.y); };
+  const gx = base(vec2(e, 0)).sub(base(vec2(-e, 0))).div(2 * e), gz = base(vec2(0, e)).sub(base(vec2(0, -e))).div(2 * e);
+  // A cell's surface (relative to here), and how much of its snow is loose (heaped-up snow, and
+  // unpressed snow above a thin clinging coat; pressed snow stays put).
+  const surf = (t, di, dj) => gx.mul(di * texel).add(gz.mul(dj * texel)).sub(d.mul(clamp(t.x, 0, 1)).mul(0.85)).add(clamp(t.y, 0, 1.5).mul(0.22));
+  const loose = (t) => clamp(t.y, 0, 1.5).mul(0.22).add(max(d.mul(float(1).sub(clamp(t.x, 0, 1).mul(0.85))).mul(smoothstep(0.2, 0.03, t.x)).sub(0.05), 0));
+  const c = read(trail.texture, 0, 0), hc = surf(c, 0, 0), lc = loose(c).mul(0.125);
+  let gain = float(0);
+  for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const n = read(trail.texture, di, dj), hn = surf(n, di, dj), lim = REPOSE * texel * Math.hypot(di, dj) + COHESION;
+    const out = min(max(hc.sub(hn).sub(lim), 0).mul(RATE), lc);             // from here to there
+    const inn = min(max(hn.sub(hc).sub(lim), 0).mul(RATE), loose(n).mul(0.125));   // from there to here
+    gain = gain.add(inn).sub(out);
+  }
+  gain = gain.mul(float(1).sub(smoothstep(R0, R1, length(xz.sub(player)))));
+  // Into the books: arriving snow fills the print first, then heaps up; leaving snow takes the
+  // heaped-up snow first, then digs into the settled snow.
+  const R = clamp(c.x, 0, 1), G = clamp(c.y, 0, 1.5), up = max(gain, 0), down = max(gain.negate(), 0);
+  const fill = min(up, R.mul(d).mul(0.85));
+  const R1n = R.sub(fill.div(d.mul(0.85))), G1 = G.add(up.sub(fill).div(0.22));
+  const fromG = min(down, G1.mul(0.22));
+  const G2 = G1.sub(fromG.div(0.22)), R2 = min(R1n.add(down.sub(fromG).div(d.mul(0.85))), 1);
+  const pass = (colorNode) => {
+    const mat = new THREE.MeshBasicNodeMaterial({ blending: THREE.NoBlending, depthTest: false, depthWrite: false });
+    mat.colorNode = colorNode;
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat); quad.position.set(0.5, 0.5, 0); quad.frustumCulled = false;
+    const scene = new THREE.Scene(); scene.add(quad); return scene;
+  };
+  const relax = pass(vec4(R2, G2, c.z, c.w));
+  const back = pass(textureLevel(rt.texture, flip(q), 0));
+  const cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
+  return (renderer) => {
+    const prev = renderer.getRenderTarget();
+    for (let i = 0; i < PASSES; i++) {
+      renderer.setRenderTarget(rt); renderer.render(relax, cam);
+      renderer.setRenderTarget(trail.rt); renderer.render(back, cam);
+    }
+    renderer.setRenderTarget(prev);
+  };
+}
+
 // ---------- the snow cover ----------
 // lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for reflections.
 export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
@@ -169,6 +237,7 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
   const sample = mapSampler(map);
   const size = trail.size, tex = trail.texture;
+  if (!/[?&]slump=0/.test(location.search)) trail.slump = makeSlump(sample, trail, player);
   const trailAt = (xz) => textureLevel(tex, vec2(xz.x.div(size), float(1).sub(xz.y.div(size))), 0);
   // The shape the mesh takes: the trail softened over a few centimetres, as loose snow slumps.
   // The walls of a print then lean a little, so the mesh follows them smoothly, without the
