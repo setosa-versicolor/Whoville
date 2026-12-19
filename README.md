@@ -103,9 +103,17 @@ two in, and **G** summons one on demand.
   and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
   The sides of prints and trenches are solid snow that slumps a little, as loose powder does, so
   you never see through the blanket however deep he wades. Pressed snow is bluer. Fresh
-  snowfall fills prints back in over a few minutes. The depth
-  varies: deep powder in the open, packed on streets, thin on stairs and the bridge. He sinks
-  into it, and deep snow slows him down.
+  snowfall fills prints back in over a few minutes. He sinks into the snow, and deep snow
+  slows him down.
+- **Settled snow** (`settle.js`): how deep the snow lies is simulated once, at load, rather
+  than set by rule. A snowfall on the wind leaves less on exposed ground and builds drifts in
+  the lee of houses, walls and ridges, with a gentle unevenness over it all (but never in front
+  of a door). Then the snow slides: wherever it's steeper than snow can stand (about 35°) the
+  loose snow runs downhill, off walls and steep banks, heaping at their feet and rounding every
+  crest. Streets and plazas stay ploughed (snow that slides onto them is cleared), with soft
+  edges, and stairs, decks and the bridge keep their thin layer. It takes about a second.
+  `?settle=0` shows the old rule-by-rule depths for comparison. (The older WebGL renderer,
+  `?gpu=0`, still uses the rules.)
 - **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get
   shoved together by gusts. **Spindrift** streams along the ground when it blows hard.
 - **Roof snow** (`houses.js`, `particles.js`): heavy overhanging caps with sagging lips, drips
@@ -116,8 +124,9 @@ two in, and **G** summons one on demand.
 - **The snow itself** (`look.js`): every snow surface has soft lumps and wind ripples bent into
   its shading, cool blue shadows with a faint inner glow, contact darkening where it meets
   buildings, walls and posts (from a top-down map baked at load), and twinkling ice crystals.
-- **Drifts and banks:** snow heaps against the backs and sides of buildings and along the foot
-  of every retaining wall, and banks run along street edges (open at doors and stairs). Snow
+- **Drifts and banks:** snow heaps in the lee of buildings and walls and slides to the foot of
+  every retaining wall (see settled snow), and ploughed banks run along street edges (open at
+  doors and stairs). Snow
   also sits on fence rails, lamps and benches.
 - **Weather:** snowfall comes and goes, from flurries to heavy spells, and is heaviest in a gale.
   Flakes come in mixed sizes, big soft ones drift past the camera, and at night flakes glint in

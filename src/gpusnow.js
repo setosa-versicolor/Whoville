@@ -18,6 +18,7 @@ import {
 } from 'three/tsl';
 import { snowAO, nightLight, sparkle, prints, slush, noise2, hash2 } from './gpumats.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
+import { settleSnow } from './snow/settle.js';
 import { mod, textureLevel, uniformArray, Loop, pow } from 'three/tsl';
 
 // ---------- the snow map ----------
@@ -35,34 +36,6 @@ function bake(L, x0, y0, s, nx, ny, streets, data, row0, W) {
   }
   return { x0, y0, s, nx, ny, row0 };
 }
-// Wind-sculpted drifts round every building: the prevailing wind (toward ~200 degrees, as in
-// wind.js) piles a long drift on each lee side and a smaller one elsewhere, never on streets
-// or plazas. They're part of the snow cover, so Chuck wades through them and leaves prints.
-function addDrifts(L, data, W, G) {
-  const wa = (200 * Math.PI) / 180, wx = Math.cos(wa), wy = Math.sin(wa);
-  for (const b of [...L.houses, ...(L.fillers ?? [])]) {
-    const fx = Math.cos(b.facing ?? 0), fy = Math.sin(b.facing ?? 0);
-    const hd = (b.d ?? b.size ?? 8) / 2, hw = (b.w ?? b.size ?? 8) / 2, R = Math.max(hd, hw) + 7;
-    const i0 = Math.max(0, Math.floor((b.x - R - G.x0) / G.s)), i1 = Math.min(G.nx - 1, Math.ceil((b.x + R - G.x0) / G.s));
-    const j0 = Math.max(0, Math.floor((b.y - R - G.y0) / G.s)), j1 = Math.min(G.ny - 1, Math.ceil((b.y + R - G.y0) / G.s));
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const px = G.x0 + i * G.s - b.x, py = G.y0 + j * G.s - b.y;
-      const lf = px * fx + py * fy, ls = -px * fy + py * fx;
-      const ox = Math.max(Math.abs(lf) - hd, 0), oy = Math.max(Math.abs(ls) - hw, 0), dd = Math.hypot(ox, oy);
-      if (dd <= 0.05) continue;
-      // Outward direction from the wall, in world terms.
-      const nlx = Math.sign(lf) * ox, nly = Math.sign(ls) * oy, nl = Math.hypot(nlx, nly) || 1;
-      const nx = (nlx * fx - nly * fy) / nl, ny = (nlx * fy + nly * fx) / nl;
-      const lee = Math.max(0, nx * wx + ny * wy);
-      const reach = 1.2 + 3.2 * lee, peak = 0.22 + 0.85 * lee;
-      const drift = peak * Math.exp(-dd / reach) * Math.min(1, dd / 0.4 + 0.5);
-      const k = (j * W + i) * 4;
-      const open = Math.min(1, Math.max(0, (data[k + 1] - 0.26) / 0.1)) * Math.min(1, Math.max(0, (data[k + 2] - 1.1) / 0.6));
-      data[k + 1] = Math.max(data[k + 1], data[k + 1] + drift * open);
-    }
-  }
-}
-
 // The drifts heaped against buildings and the ploughed banks along the streets, recorded as
 // shapes by the builders (BUILD.bakeDrifts): baked in as snow depth, so they're real snow that
 // Chuck wades through and leaves prints in, rather than solid-looking meshes he passes
@@ -135,7 +108,6 @@ export function bakeSnowMap(L) {
   const W = Math.max(G.nx, cnx), H = G.ny + cny, data = new Float32Array(W * H * 4);
   const fine = bake(L, G.x0, G.y0, G.s, G.nx, G.ny, true, data, 0, W);
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
-  addDrifts(L, data, W, G);
   addShapedSnow(L, data, W, G);
   // Swept clear round the solids (stoops, steps): no drifts heaped over them.
   for (const b of L.solids ?? []) {
@@ -146,6 +118,13 @@ export function bakeSnowMap(L) {
       if (i < 0 || j < 0 || i >= G.nx || j >= G.ny || !L.solidsAt(x, y, 0.6)?.some((q) => !q.wall)) continue;
       const k = (j * W + i) * 4; data[k + 1] = Math.min(data[k + 1], 0.07);
     }
+  }
+  // Then the snow settles: drifts on the wind, sliding off the steep places, ploughed streets
+  // (settle.js). (?settle=0: the depths as the rules give them, for comparison.)
+  if (!/[?&]settle=0/.test(globalThis.location?.search ?? '')) {
+    const lots = L.lots ?? [...L.houses, ...(L.fillers ?? [])];
+    const a = settleSnow(data, W, fine, { lots }), b = settleSnow(data, W, coarse, { lots });
+    console.log(`snow settled: ${a.ms + b.ms} ms`);
   }
   markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);

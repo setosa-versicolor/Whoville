@@ -173,10 +173,15 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
   // The game reads snow depth too (wading, tripping, footprints): include the baked drifts.
   {
     const F = map.fine, data = map.tex.image.data, W = map.tex.image.width, base = L.snowDepthAt;
+    // (Bilinear, as the cover draws it. Where the rules give a thin or no layer, a stair, a deck,
+    // the river, the swept ground round steps, they're exact, so they're kept as they are.)
     L.snowDepthAt = (x, y) => {
-      const d = base(x, y), i = Math.round((x - F.x0) / F.s), j = Math.round((y - F.y0) / F.s);
-      if (i < 0 || j < 0 || i >= F.nx || j >= F.ny) return d;
-      return Math.max(d, data[(j * W + i) * 4 + 1]);
+      const d = base(x, y);
+      if (d <= 0.1) return d;
+      const fx = (x - F.x0) / F.s, fy = (y - F.y0) / F.s, i = Math.floor(fx), j = Math.floor(fy);
+      if (i < 0 || j < 0 || i >= F.nx - 1 || j >= F.ny - 1) return d;
+      const u = fx - i, v = fy - j, at = (a, b) => data[((j + b) * W + i + a) * 4 + 1];
+      return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
     };
   }
   const mainFlakes = [];
