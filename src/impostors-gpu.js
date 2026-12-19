@@ -29,7 +29,9 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
   const cols = Math.floor(size / TW), rows = Math.floor(size / TH);
   const keys = [...protos.keys()];
   if (keys.length * VIEWS > cols * rows) throw new Error('impostor atlas too small');
-  const mk = (type) => { const rt = new THREE.RenderTarget(size, size, { type, depthBuffer: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter }); rt.texture.generateMipmaps = true; return rt; };
+  // (The atlases are only copied into, never drawn into: no depth buffer, which at 4096² would be
+  // 64 MB each.)
+  const mk = (type) => { const rt = new THREE.RenderTarget(size, size, { type, depthBuffer: false, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter }); rt.texture.generateMipmaps = true; return rt; };
   const rtC = mk(THREE.HalfFloatType), rtM = mk(THREE.UnsignedByteType);
   // Each view is shot into a tile-sized target, then copied into its place in the atlas.
   const tile = (type) => new THREE.RenderTarget(TW, TH, { type, depthBuffer: true });

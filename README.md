@@ -130,8 +130,9 @@ two in, and **G** summons one on demand.
 - **Frame rate:** the resolution adapts. It stays sharp (up to 2× pixel ratio) while frames are
   quick and steps down a notch during a sustained slow stretch, then back up; `?dpr=1.5` (or
   any number) pins it. Big town-wide meshes and the forest are cut into tiles at load, so the
-  parts out of view aren't drawn; `?chunks=0` keeps them whole. See
-  `docs/performance-review.md`.
+  parts out of view aren't drawn; `?chunks=0` keeps them whole. Big static geometry stores
+  each distinct vertex once (about 400 MB less GPU memory, same picture; `?weld=0` to compare).
+  See `docs/performance-review.md`.
 
 - **WebGPU renderer (the default):** the game runs on three.js's WebGPU renderer (`src/gpu.js`),
   falling back to WebGL 2 by itself where WebGPU isn't available; `?gpu=0` gives the older

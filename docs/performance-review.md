@@ -27,7 +27,7 @@ windows' view of the town is a second full render, and three.js redraws every sh
 each camera.
 
 GPU memory reported by the renderer: about 1.28 GB (600 MB vertex data, 660 MB textures and
-render targets).
+render targets). Now about 0.73 GB (item 10).
 
 ## Fixed (same picture, less work)
 
@@ -74,6 +74,24 @@ render targets).
    undone at once and not tried again for a minute, so the picture isn't blurred for nothing.
    `?dpr=1.5` (any number) pins the ratio instead.
 
+10. **GPU memory: 1.29 GB → 0.73 GB.** Measured by logging every buffer and texture the
+   renderer allocates:
+   - *Each distinct vertex stored once* (`src/weld.js`). The town's buildings, walls and
+     streets are built from flat-shaded pieces merged without an index, so a corner shared by
+     six triangles was stored six times, with all its attributes. After loading, each big
+     static geometry gets an index and keeps one copy of each vertex that is identical bit for
+     bit. Every triangle and every value the GPU reads stays the same, so the picture can't
+     change. Vertex data went from 600 MB to 170 MB (plus 12 MB more index data), and the GPU
+     can reuse a vertex it has just transformed. `?weld=0` turns it off for comparison.
+   - *No depth buffers on the impostor atlases.* The two 4096² atlases of distant-building
+     snapshots are only copied into, never drawn into, yet each carried a 64 MB depth buffer.
+
+   What's left: 525 MB of textures and render targets (the impostor atlas, 4096² with mipmaps,
+   is 255 MB of it, the baked wall atlas 81 MB; the screen-sized
+   targets of the post-processing grow with resolution) and 170 MB of vertices. Shrinking
+   those further (8-bit normals, 8-bit colours, a smaller atlas) would change the picture,
+   if only slightly, so it's left alone.
+
 Result: the daytime test frame went from 684 → 566 draw calls and **18.4M → 12.4M triangles**
 with fixes 1–7, and to **8.9M** with the tiles. At night, with the lamp shadow on, the tiles took
 the frame from 17.3M to 12.1M triangles (sun shadow 4.3M, lamp shadow 2.6M), for about 120 more
@@ -111,19 +129,13 @@ Two options, both with some visual cost:
 - **Half-resolution AO** (`aoPass.resolutionScale = 0.5`): usually hard to tell apart, and
   roughly a quarter of the AO cost.
 
-### 4. GPU memory, about 1.3 GB (medium impact, no visual change, medium effort)
-Vertex data is 600 MB, stored as full 32-bit floats. The largest single mesh has 1.5M vertices
-(71 MB). Storing normals as 8-bit, colours as 8-bit and UVs as 16-bit values would save
-roughly 40% of the vertex memory with no visible change. On laptops whose integrated GPU shares
-system memory, running near the limit causes exactly the stalls and hangs you described.
-
-### 5. Possible stutters from shader compilation (suspected, not confirmed here)
+### 4. Possible stutters from shader compilation (suspected, not confirmed here)
 Pipelines are compiled the first time something is drawn. Content that first appears mid-game
 (a level's props, the constables' beams, the first gale's effects) may compile then. Calling
 `renderer.compileAsync` on level content during the briefing would rule this out. A real GPU
 trace (Chrome performance panel → GPU track) would confirm it.
 
-### 6. Smaller items
+### 5. Smaller items
 - With the room lit, the bakery's window view still renders the whole town at half resolution
   every frame. On phones it already updates every other frame. Doing that on desktop too would
   barely show.

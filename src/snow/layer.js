@@ -24,6 +24,7 @@ export class SnowLayer {
       geo.rotateX(-Math.PI / 2);
       geo.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array((segs + 1) ** 2), 1));
       const mesh = new THREE.Mesh(geo, this.material);
+      mesh.userData.noWeld = true;   // (refilled vertex by vertex as Chuck moves: see weld.js)
       mesh.receiveShadow = true;
       mesh.visible = false;
       this.group.add(mesh);

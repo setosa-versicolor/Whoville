@@ -25,6 +25,7 @@ import { warmUp, freeUploaded } from './gpumem.js';
 import { makeStory } from './story.js';
 import { makeFlyCam } from './flycam.js';
 import { chunkStatic } from './chunks.js';
+import { weldStatic } from './weld.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -462,6 +463,9 @@ post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(re
 // aren't drawn (chunks.js). ?chunks=0 keeps them whole.
 if (params.get('chunks') !== '0') { const t0 = performance.now(), r = chunkStatic(scene); console.log(`split ${r.split} town-wide meshes into ${r.tiles} tiles (${Math.round(performance.now() - t0)} ms): ${r.which.join(", ")}`); }
 if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); await loadStep('Letting it snow…', 0.85); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
+// Each distinct vertex stored once (see weld.js): about two thirds less vertex memory, same picture.
+// After the material conversion, which reads some geometry vertex by vertex. (?weld=0 to compare.)
+if (params.get('weld') !== '0') { const t0 = performance.now(), r = weldStatic(scene); console.log(`welded ${r.welded} geometries, ${Math.round(r.savedMB)} MB less vertex data (${Math.round(performance.now() - t0)} ms)`); }
 post.setNight(mode === 'night');
 function resize() {
   const w = innerWidth, h = innerHeight;
