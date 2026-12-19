@@ -73,7 +73,9 @@ two in, and **G** summons one on demand.
   snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up
   snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows Chuck
   and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
-  Pressed snow is bluer. Fresh snowfall fills prints back in over a few minutes. The depth
+  The sides of prints and trenches are solid snow that slumps a little, as loose powder does, so
+  you never see through the blanket however deep he wades. Pressed snow is bluer. Fresh
+  snowfall fills prints back in over a few minutes. The depth
   varies: deep powder in the open, packed on streets, thin on stairs and the bridge. He sinks
   into it, and deep snow slows him down.
 - **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get

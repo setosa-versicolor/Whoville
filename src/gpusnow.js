@@ -191,42 +191,49 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const sample = mapSampler(map);
   const size = trail.size, tex = trail.texture;
   const trailAt = (xz) => textureLevel(tex, vec2(xz.x.div(size), float(1).sub(xz.y.div(size))), 0);
+  // The shape the mesh takes: the trail softened over a few centimetres, as loose snow slumps.
+  // The walls of a print then lean a little, so the mesh follows them smoothly, without the
+  // sawtooth a sheer cliff leaves between its vertices.
+  const sr = 0.07;
+  const trailSoft = (xz) => trailAt(xz).mul(0.4).add(trailAt(xz.add(vec2(sr, 0))).add(trailAt(xz.sub(vec2(sr, 0)))).add(trailAt(xz.add(vec2(0, sr)))).add(trailAt(xz.sub(vec2(0, sr)))).mul(0.15));
   const xzOf = (lp) => lp.xz.add(center);
   const fadeFar = (xz) => smoothstep(60, 90, length(xz.sub(center)));
   const fadeTrail = (xz) => float(1).sub(smoothstep(22, 30, length(xz.sub(player))));
-  const heightAt = (xz) => {
-    const m = sample(xz), t = trailAt(xz), ft = fadeTrail(xz);
-    const depth = m.y;
-    const h = m.x.add(depth.mul(float(1).sub(clamp(t.r, 0, 1).mul(0.85).mul(ft)))).add(clamp(t.g, 0, 1.5).mul(0.22).mul(ft));
-    return h.sub(fadeFar(xz).mul(depth.add(0.35)));   // far away it tucks under the ground's own snow
-  };
   const xz = xzOf(positionLocal);
   // The smooth shape of the snow, for the vertex normal: taken a map cell apart, so the slope
   // eases across cells instead of jumping at their edges (that drew the grid as creases).
   // Footprints add their own slope per pixel, below.
-  const baseAt = (q) => { const m = sample(q); return m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35))); };
+  const baseAt = (q) => { const m = sample(q); return m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35))); };   // far away it tucks under the ground's own snow
   const e = 1.0;
-  const hC = heightAt(xz), hL = baseAt(xz.sub(vec2(e, 0))), hR = baseAt(xz.add(vec2(e, 0))), hD = baseAt(xz.sub(vec2(0, e))), hU = baseAt(xz.add(vec2(0, e)));
+  const hL = baseAt(xz.sub(vec2(e, 0))), hR = baseAt(xz.add(vec2(e, 0))), hD = baseAt(xz.sub(vec2(0, e))), hU = baseAt(xz.add(vec2(0, e)));
   const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
-  const m0 = sample(xz), t0 = trailAt(xz), ft0 = fadeTrail(xz);
+  const m0 = sample(xz), ft0 = fadeTrail(xz), t0 = trailSoft(xz);
+  // The surface before anything pressed into it: walls and steps are judged on this, never on the
+  // prints, so the sides of a deep print or trench stay solid snow instead of opening into holes.
+  const hBase = m0.x.add(m0.y).sub(fadeFar(xz).mul(m0.y.add(0.35)));
+  // Pressed down by prints (to 15% of the depth at most), pushed up by rims and mounds.
+  const hC = hBase.sub(m0.y.mul(clamp(t0.r, 0, 1)).mul(0.85).mul(ft0)).add(clamp(t0.g, 0, 1.5).mul(0.22).mul(ft0));
   // Packed into one varying: GPUs allow only ~16 values between the vertex and pixel stages, and
   // with the shadow lookups five separate ones overflowed it (the cover then silently didn't draw).
   // (Each value gets its own slot: packing two into one number broke where the GPU blended it
   // between vertices, drawing thin false lines along every step in the packed value.)
   const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, m0.z));
-  const vNS = varying(vec4(objN, m0.w));
-  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.w;
+  // (The normal travels as x and z only, y rebuilt below, to make room for the base height.)
+  const vNS = varying(vec4(objN.x, objN.z, m0.w, hBase));
+  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.z, vBase = vNS.w;
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
   mat.positionNode = vec3(xz.x, hC, xz.y);
   // Footprints shade per pixel: the trail's slope read straight from the map, added to the
   // smooth terrain normal from the vertices (crisp prints, whatever the mesh density).
   const pxH = (q) => { const t = texture(tex, vec2(q.x.div(size), float(1).sub(q.y.div(size)))); return clamp(t.g, 0, 1.5).mul(0.22).sub(clamp(t.r, 0, 1).mul(0.85).mul(vPack.z)); };
-  const pe = 0.04, wq = positionWorld.xz, ftp = fadeTrail(wq);
+  const pe = 0.05, wq = positionWorld.xz, ftp = fadeTrail(wq);
   const gx = pxH(wq.add(vec2(pe, 0))).sub(pxH(wq.sub(vec2(pe, 0)))).div(2 * pe).mul(ftp);
   const gz = pxH(wq.add(vec2(0, pe))).sub(pxH(wq.sub(vec2(0, pe)))).div(2 * pe).mul(ftp);
-  const vN = vNS.xyz;
+  const vN = vec3(vNS.x, float(1).sub(vNS.x.mul(vNS.x)).sub(vNS.y.mul(vNS.y)).max(0.04).sqrt(), vNS.y);
   mat.normalNode = transformNormalToView(normalize(vN.div(vN.y.max(0.2)).sub(vec3(gx, 0, gz))));
+  // The cut sides of prints and trenches: snow seen side-on, a little bluer and dimmer than the top.
+  const cut = smoothstep(0.8, 3.0, length(vec2(gx, gz)));
   const wp = positionWorld;
   const pr = clamp(vPress, 0, 1);
   // Streets: trampled, with wheel tracks and the odd cobble peeking through; slush at the edges.
@@ -247,11 +254,13 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   col = mix(col, col.mul(vec3(0.5, 0.5, 0.53)), wet);
   col = mix(col, col.mul(vec3(0.62, 0.68, 0.78)), ice);
   col = mix(col, vec3(0.52, 0.62, 0.86), pr.mul(0.85)).mul(float(1).sub(pr.mul(0.25))).mul(clamp(vRim, 0, 1).mul(0.06).add(1));
+  col = mix(col, col.mul(vec3(0.84, 0.89, 0.98)), cut.mul(0.7));
   // Prints and lumps in the light; snow cut away where it would hang down a wall.
   mat.colorNode = Fn(() => {
     // Where the ground is too steep to hold snow (a wall, a step between two legs of a hairpin; the
     // bake marks those), the cover gives way.
-    const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
+    const bp = vec3(positionWorld.x, vBase, positionWorld.z);
+    const fN = normalize(cross(dFdx(bp), dFdy(bp)));
     If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
     return col;
   })();

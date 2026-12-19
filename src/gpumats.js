@@ -299,10 +299,13 @@ export function snowLayerNodeMaterial(layer) {
   });
   m.positionNode = positionLocal.add(vec3(0, snowH(p), 0));
   m.normalNode = transformNormalToView(varying(objN));
-  // Where the blanket would stretch down a wall, there is no snow.
+  // Where the blanket would stretch down a wall, there is no snow. (Judged on the snow before
+  // anything pressed into it, so the sides of deep prints stay solid instead of opening up.)
+  const vBase = varying(positionLocal.y.add(fade.mul(depthA)));
   const base = m.colorNode;
   m.colorNode = Fn(() => {
-    const fN = normalize(cross(dFdx(positionWorld), dFdy(positionWorld)));
+    const bp = vec3(positionWorld.x, vBase, positionWorld.z);
+    const fN = normalize(cross(dFdx(bp), dFdy(bp)));
     If(abs(fN.y).lessThan(0.4), () => { Discard(); });
     return base;
   })();

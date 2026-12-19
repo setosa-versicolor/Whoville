@@ -40,7 +40,7 @@ export class SnowLayer {
       sh.vertexShader = /* glsl */ `
 attribute float aDepth;
 uniform sampler2D uTrail; uniform float uTrailSize, uTrailRes, uFadeR; uniform vec2 uCenter;
-varying float vPress; varying float vRim; varying float vDepth; varying vec3 vSnowWorld;
+varying float vPress; varying float vRim; varying float vDepth; varying vec3 vSnowWorld; varying vec3 vSnowBase;
 float snowH(vec2 xz, float depth, float fade) {
   vec4 t = textureLod(uTrail, xz / uTrailSize, 0.0);
   return fade * (depth * (1.0 - 0.85 * clamp(t.r, 0.0, 1.0)) + 0.22 * clamp(t.g, 0.0, 1.5));
@@ -60,11 +60,12 @@ float snowH(vec2 xz, float depth, float fade) {
   vec4 trS = textureLod(uTrail, position.xz / uTrailSize, 0.0);
   vPress = trS.r * fade; vRim = trS.g * fade;
   vDepth = aDepth;`)
-        .replace('#include <project_vertex>', '#include <project_vertex>\n  vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = 'varying float vPress; varying float vRim; varying float vDepth;\n' + sh.fragmentShader
+        .replace('#include <project_vertex>', '#include <project_vertex>\n  vSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vSnowBase = (modelMatrix * vec4(position.x, position.y + fade * aDepth, position.z, 1.0)).xyz;');
+      sh.fragmentShader = 'varying float vPress; varying float vRim; varying float vDepth; varying vec3 vSnowBase;\n' + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', /* glsl */ `#include <clipping_planes_fragment>
-  // Where the blanket would stretch down a wall, there is no snow.
-  vec3 fN = normalize(cross(dFdx(vSnowWorld), dFdy(vSnowWorld)));
+  // Where the blanket would stretch down a wall, there is no snow. (Judged on the snow before
+  // anything pressed into it, so the sides of deep prints stay solid instead of opening up.)
+  vec3 fN = normalize(cross(dFdx(vSnowBase), dFdy(vSnowBase)));
   if (abs(fN.y) < 0.4) discard;`)
         .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
   float packedSnow = 1.0 - smoothstep(0.22, 0.32, vDepth);
