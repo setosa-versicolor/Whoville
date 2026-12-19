@@ -282,7 +282,10 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
     if (lamps) {
       const L = uniformArray(lamps.uLamps.value, 'vec3'), count = reference('value', 'float', lamps.uLampCount);
       const side = normalize(cross(d, vec3(0, 1, 0)));
-      Loop(lamps.uLamps.value.length, ({ i }) => {
+      // Only where it can show (wet or icy patches, at night): elsewhere the loop over the lamps
+      // ran for every pixel of snow on screen and was multiplied by nothing. (Just arithmetic in
+      // the branch, no texture reads, so it's allowed to differ from pixel to pixel.)
+      If(shine.mul(uNight).greaterThan(0.001), () => { Loop(lamps.uLamps.value.length, ({ i }) => {
         const lp = L.element(i);
         const m = vec3(lp.x, wp.y.mul(2).sub(lp.y), lp.z);            // the lamp's mirror image
         const dm = normalize(m.sub(cameraPosition)).sub(d);
@@ -290,7 +293,7 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
         const fall = float(1).div(length(lp.sub(wp)).mul(length(lp.sub(wp))).mul(0.004).add(1));
         const streak = exp(ah.div(0.01).pow(2).add(av.div(0.09).pow(2)).negate()).mul(3.2).add(exp(ah.div(0.03).pow(2).add(av.div(0.2).pow(2)).negate()).mul(0.5));
         sum.addAssign(vec3(1.0, 0.72, 0.42).mul(streak).mul(fall).mul(step(float(i), count.sub(0.5))).mul(uNight));
-      });
+      }); });
     }
     // Water and ice reflect little straight down and nearly everything at a glance.
     const F = float(0.03).add(pow(float(1).sub(Vc.y.max(0)), 5).mul(0.97));

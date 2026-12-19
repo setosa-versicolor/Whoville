@@ -235,11 +235,13 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     const mk = (geoms, mat) => {
       const g = mergeGeometries(geoms);
       g.setAttribute('aFade', p.fade);
-      const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; im.frustumCulled = false; return im;
+      g.computeBoundingSphere();   // (for culling the instances, below; worked out while the positions are here)
+      const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; return im;
     };
     for (const g of p.parts.snow) if (g.attributes.color) g.deleteAttribute('color');
     p.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
     p.meshes = { body: mk(p.parts.body, lotBody), glow: mk(p.parts.glow, lotGlow), snow: mk(p.parts.snow, lotSnow) };
+    p.slot = []; p.lastK = 0;   // which building each instance showed last frame (so unchanged ones aren't re-sent)
     p.meshes.body.castShadow = p.meshes.body.receiveShadow = true;
     p.meshes.snow.castShadow = true;
     group.add(p.meshes.body, p.meshes.glow, p.meshes.snow);
@@ -266,6 +268,8 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   const A = cards?.geometry.attributes;
   const fwd = new THREE.Vector3(), to = new THREE.Vector3(), lastCam = new THREE.Vector3(1e9, 0, 0);
   for (const it of all) it.fade = 0;
+  const cardSlot = []; let lastFar = 0;
+  const sphere = new THREE.Sphere();
   let lastT = null;
   function updateLOD(camera, time) {
     mats.setTime(time);
@@ -277,8 +281,8 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     // Half the diagonal field of view, plus a margin so turning a little is already covered.
     const tv = Math.tan((camera.fov * Math.PI) / 360), halfD = Math.atan(tv * Math.hypot(1, camera.aspect)) + 0.3;
     const cosView = Math.cos(Math.min(Math.PI, halfD));
-    for (const p of protos.values()) p.k = 0;
-    let far = 0;
+    for (const p of protos.values()) { p.k = 0; p.dirty = false; p.fadeDirty = false; }
+    let far = 0, cardsDirty = false, cardFadeDirty = false;
     for (const it of all) {
       to.subVectors(it.center, camPos); to.y += 4;                // aim at the middle of the building
       const d3 = to.length(), c = d3 > 1e-3 ? to.dot(fwd) / d3 : 1;
@@ -289,30 +293,52 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
       it.near = it.near ? d < R + HYST : d < R;
       it.fade = snap ? (it.near ? 1 : 0) : it.fade + (it.near ? 1 : -1) * (dt / FADE_S);
       it.fade = Math.max(0, Math.min(1, it.fade));
+      // Only what changed is written (and later sent to the GPU): most frames, nothing does.
       if (it.fade > 0) {
         const p = it.p, k = p.k++;
-        p.meshes.body.setMatrixAt(k, it.mtx); p.meshes.body.setColorAt(k, it.tint);
-        p.meshes.glow.setMatrixAt(k, it.mtx); p.meshes.snow.setMatrixAt(k, it.mtx);
-        p.fade.setX(k, it.fade);
+        if (p.slot[k] !== it) {
+          p.slot[k] = it; p.dirty = true;
+          p.meshes.body.setMatrixAt(k, it.mtx); p.meshes.body.setColorAt(k, it.tint);
+          p.meshes.glow.setMatrixAt(k, it.mtx); p.meshes.snow.setMatrixAt(k, it.mtx);
+        }
+        if (p.fade.getX(k) !== it.fade) { p.fade.setX(k, it.fade); p.fadeDirty = true; }
       }
       if (it.fade < 1 && cards) {
-        A.aPos.setXYZ(far, it.center.x, it.center.y, it.center.z);
-        A.aInfo.setXYZW(far, it.b.facing, it.card[0], it.card[1], it.card[2]);
-        A.aTile.setX(far, it.card[3]);
-        A.aTint.setXYZ(far, it.tint.r, it.tint.g, it.tint.b);
-        A.aFade.setX(far, it.fade);
+        if (cardSlot[far] !== it) {
+          cardSlot[far] = it; cardsDirty = true;
+          A.aPos.setXYZ(far, it.center.x, it.center.y, it.center.z);
+          A.aInfo.setXYZW(far, it.b.facing, it.card[0], it.card[1], it.card[2]);
+          A.aTile.setX(far, it.card[3]);
+          A.aTint.setXYZ(far, it.tint.r, it.tint.g, it.tint.b);
+        }
+        if (A.aFade.getX(far) !== it.fade) { A.aFade.setX(far, it.fade); cardFadeDirty = true; }
         far++;
       }
     }
     for (const p of protos.values()) {
-      for (const m of Object.values(p.meshes)) {
-        m.count = p.k;
-        m.instanceMatrix.needsUpdate = true;
-        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (p.k !== p.lastK) { p.dirty = true; p.lastK = p.k; }
+      if (p.dirty) {
+        // Bounds round just the buildings shown, so a prototype none of whose buildings are in
+        // view (or in a shadow's view) isn't drawn at all.
+        const B = p.meshes.body;
+        B.count = p.k;
+        if (p.k) B.computeBoundingSphere(); else (B.boundingSphere ??= new THREE.Sphere()).makeEmpty();
+        sphere.copy(B.boundingSphere); if (p.k) sphere.radius += 1;   // (a little margin for the snow caps' overhang)
+        for (const m of Object.values(p.meshes)) {
+          m.count = p.k;
+          (m.boundingSphere ??= new THREE.Sphere()).copy(sphere);
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }
       }
-      p.fade.needsUpdate = true;
+      if (p.fadeDirty || p.dirty) p.fade.needsUpdate = true;
     }
-    if (cards) { cards.geometry.instanceCount = far; for (const k of ['aPos', 'aInfo', 'aTile', 'aTint', 'aFade']) A[k].needsUpdate = true; }
+    if (cards) {
+      if (far !== lastFar) { cardsDirty = true; lastFar = far; }
+      cards.geometry.instanceCount = far;
+      if (cardsDirty) for (const k of ['aPos', 'aInfo', 'aTile', 'aTint']) A[k].needsUpdate = true;
+      if (cardsDirty || cardFadeDirty) A.aFade.needsUpdate = true;
+    }
   }
   const smoke = chimneySmoke(smokeTops, { perChimney: lite ? 2 : 3 });
   group.add(smoke.mesh);

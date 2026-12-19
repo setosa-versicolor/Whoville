@@ -68,6 +68,7 @@ export class TrailMap {
     }
     this.queue = [];
     this.needsClear = true;
+    this.decayT = 0;
   }
 
   // A footprint at three.js (x, z), long axis along `heading` (world angle), sizes in meters.
@@ -82,13 +83,22 @@ export class TrailMap {
   mound(x, z, radius, height) { this.queue.push({ x, z, rot: 0, len: radius * 2, wid: radius * 2, press: 0, rim: height, mode: 1 }); }
 
   update(renderer, dt) {
+    // Refilling is slow (minutes), so it's applied in steps of half a second rather than every frame:
+    // one pass over the map instead of thirty. (Per frame the change was also below what the map's
+    // half-float numbers can hold, so prints barely refilled at all on fast machines.)
+    this.decayT += dt;
+    const decay = this.decayT >= 0.5;
+    if (!decay && !this.queue.length && !this.needsClear) return;
     const prevRT = renderer.getRenderTarget(), prevAuto = renderer.autoClear;
     const prevColor = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
     renderer.autoClear = false;
     renderer.setRenderTarget(this.rt);
     if (this.needsClear) { renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false); this.needsClear = false; }
-    this.decayMat.uniforms.uK.value = 1 - Math.exp(-dt * this.refill);
-    renderer.render(this.decayScene, this.camera);
+    if (decay) {
+      this.decayMat.uniforms.uK.value = 1 - Math.exp(-this.decayT * this.refill);
+      renderer.render(this.decayScene, this.camera);
+      this.decayT = 0;
+    }
 
     // Expand stamps into wrapped copies, then draw in batches of the pool size.
     const draws = [];

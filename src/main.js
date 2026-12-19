@@ -270,6 +270,9 @@ if (params.get('mode') === 'day') { mode = 'day'; applyMode(); }
 
 // ---------- HUD ----------
 const $ = (id) => document.getElementById(id);
+// Per-frame HUD text: written only when it changes (each write makes the browser lay the page out again).
+const setText = (id, text) => { const e = $(id); if (e.__text !== text) { e.__text = text; e.textContent = text; } };
+const setHTML = (id, html) => { const e = $(id); if (e.__html !== html) { e.__html = html; e.innerHTML = html; } };
 let paused = true, playMode = null;
 let lairInside = false, lairFound = false, lairSnow, lairDim = 0, jumpLabel = 'jump';
 let houseTags = null, sackTags = null;   // (menus up: Chuck waits)
@@ -360,9 +363,14 @@ function whereAmI() {
 }
 
 const minimapBase = { key: null, canvas: null };
+// Its size, kept up to date by the browser: reading clientWidth every frame, just after the HUD's
+// text has changed, made the browser lay out the whole page there and then, once a frame.
+const minimapSize = { w: 0, h: 0 };
+new ResizeObserver(() => { minimapSize.w = minimap.clientWidth; minimapSize.h = minimap.clientHeight; }).observe(minimap);
 function drawMinimap() {
   if (!minimap.classList.contains('on')) return;   // hidden (tap the map button)
-  const w = minimap.clientWidth, h = minimap.clientHeight, dpr = Math.min(devicePixelRatio, 2);
+  const { w, h } = minimapSize, dpr = Math.min(devicePixelRatio, 2);
+  if (!w || !h) return;
   if (minimap.width !== w * dpr) { minimap.width = w * dpr; minimap.height = h * dpr; }
   const c = mctx;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -523,8 +531,11 @@ function frameBody() {
   // The opening's close-up: the spotlight lends Chuck a warm key light, as if from a lantern.
   const key = story.key;
   if (key) { lampSpot.position.copy(key.pos); lampSpot.target.position.copy(key.target); lampSpot.target.updateMatrixWorld(); lampSpot.color.set('#ffc27a'); lampSpot.angle = 0.55; lampSpot.penumbra = 1; lampSpot.distance = 14; lampSpot.intensity = Math.max(lampSpot.intensity, key.k * 16); }
+  // An unlit spotlight casts no shadow worth drawing: skip its shadow map (a whole extra pass over
+  // the town) by day and away from the lamps. (Turning castShadow itself off would rebuild every shader.)
+  lampSpot.shadow.autoUpdate = lampSpot.intensity > 0.001;
   heist.update(dt);
-  $('sacks').textContent = `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`;
+  setText('sacks', `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`);
   $('balance').classList.toggle('on', player.load > 0);
   // Compass to the sled (while carrying, or with sacks lying about), or else to wherever a
   // level's guide points (e.g. the bakery, until he has the pie).
@@ -537,7 +548,7 @@ function frameBody() {
       // Angle of the sled relative to where the camera looks (world angles; screen up = ahead).
       const rel = Math.atan2(dy, dx) - player.yaw;
       $('compassArrow').style.transform = `rotate(${-rel * 180 / Math.PI - 90}deg)`;
-      $('compassText').textContent = d < 6 ? `${to.name}: right here!` : `${to.name} · ${Math.round(d)} m`;
+      setText('compassText', d < 6 ? `${to.name}: right here!` : `${to.name} · ${Math.round(d)} m`);
     }
   }
   $('balanceFill').style.width = `${Math.min(100, player.balance * 100)}%`;
@@ -604,8 +615,8 @@ function frameBody() {
   }
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
-  $('clock').textContent = mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`;
-  $('where').textContent = `${whereAmI()} · ${wind.describe()}`;
+  setText('clock', mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`);
+  setText('where', `${whereAmI()} · ${wind.describe()}`);
   drawMinimap();
   if (performance.now() > topT) { topT = performance.now() + 250; placeTopPanels(); }
   missions.beforeRender(renderer, camera, dt);   // (views through windows into somewhere else: the bakery's)
@@ -756,11 +767,11 @@ function syncTopbar() {
 function toggleMap() { minimap.classList.toggle('on'); minimap.classList.remove('big'); syncTopbar(); }
 function updateHud() {
   const lv = game.level; if (!lv) return;
-  $('hudTime').textContent = fmt(game.timeLeft);
+  setText('hudTime', fmt(game.timeLeft));
   $('hudTime').classList.toggle('low', game.timeLeft < 20);
-  $('hudName').textContent = `Level ${lv.id} · ${lv.name}`;
-  $('hudGoals').innerHTML = game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('')
-    + (lv.maxSeen ? `<span class="g">Spotted <b>${game.seen}/${lv.maxSeen}</b></span>` : '');
+  setText('hudName', `Level ${lv.id} · ${lv.name}`);
+  setHTML('hudGoals', game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('')
+    + (lv.maxSeen ? `<span class="g">Spotted <b>${game.seen}/${lv.maxSeen}</b></span>` : ''));
 }
 function openMenu() { show('menu'); }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
