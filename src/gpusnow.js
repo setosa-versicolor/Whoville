@@ -228,11 +228,19 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const U0 = 0.3;
   const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
   const P = g.attributes.position;
-  for (let k = 0; k < P.count; k++) for (const c of [0, 2]) {
-    const u = c === 0 ? P.getX(k) : P.getZ(k), o = Math.max(0, Math.abs(u) - U0) / (1 - U0);
-    const w = R * (A * u + Math.sign(u) * (1 - A) * o * o * o);
-    c === 0 ? P.setX(k, w) : P.setZ(k, w);
+  const warp = (u) => { const o = Math.max(0, Math.abs(u) - U0) / (1 - U0); return R * (A * u + Math.sign(u) * (1 - A) * o * o * o); };
+  // How far apart the vertices are round each one (m): the trail map is averaged over that much
+  // for the mesh's shape (see trailSoft), else a print's edge running across the coarse outer
+  // grid is snapped to it, a staircase of steps.
+  const spacing = new Float32Array(P.count), du = 2 / N;
+  for (let k = 0; k < P.count; k++) {
+    const ux = P.getX(k), uz = P.getZ(k);
+    const sx = Math.max(Math.abs(warp(ux + du) - warp(ux)), Math.abs(warp(ux) - warp(ux - du)));
+    const sz = Math.max(Math.abs(warp(uz + du) - warp(uz)), Math.abs(warp(uz) - warp(uz - du)));
+    spacing[k] = Math.max(sx, sz);
+    P.setX(k, warp(ux)); P.setZ(k, warp(uz));
   }
+  g.setAttribute('aSpacing', new THREE.BufferAttribute(spacing, 1));
   g.computeBoundingSphere(); g.boundingSphere.radius = 1e5;
   const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
   const sample = mapSampler(map);
@@ -242,8 +250,15 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   // The shape the mesh takes: the trail softened over a few centimetres, as loose snow slumps.
   // The walls of a print then lean a little, so the mesh follows them smoothly, without the
   // sawtooth a sheer cliff leaves between its vertices.
-  const sr = 0.07;
-  const trailSoft = (xz) => trailAt(xz).mul(0.4).add(trailAt(xz.add(vec2(sr, 0))).add(trailAt(xz.sub(vec2(sr, 0)))).add(trailAt(xz.add(vec2(0, sr)))).add(trailAt(xz.sub(vec2(0, sr)))).mul(0.15));
+  // Where the vertices are farther apart than that, it's averaged over the gap between them (a
+  // 3×3 tent), so an edge becomes a smooth ramp between vertices instead of steps along the grid.
+  // (The pixels still shade every print's edge crisply, from the trail map itself.)
+  const sr = max(float(0.07), attribute('aSpacing', 'float').mul(0.5));
+  const trailSoft = (xz) => {
+    let sum = trailAt(xz).mul(4);
+    for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) sum = sum.add(trailAt(xz.add(vec2(sr.mul(a), sr.mul(b)))).mul(w));
+    return sum.div(16);
+  };
   const xzOf = (lp) => lp.xz.add(center);
   const fadeFar = (xz) => smoothstep(60, 90, length(xz.sub(center)));
   const fadeTrail = (xz) => float(1).sub(smoothstep(22, 30, length(xz.sub(player))));
