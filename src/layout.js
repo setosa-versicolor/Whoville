@@ -804,9 +804,17 @@ export function buildLayout(town) {
   };
 
   // ---------- walkable surfaces ----------
+  // The ground underfoot: the terrain, but never below the bank's own curve beside the river. The
+  // terrain is a mesh of triangles, and the ones straddling the river's edge slope down from the
+  // bank to the riverbed under the ice, a ditch up to ~1.6 m deep just outside the ice that he
+  // dropped into (and out of sight under the snow) stepping off it.
+  const land = (x, y) => {
+    const h = L.terrainHeight(x, y), d = L.riverDist(x, y);
+    return d >= riverSpec.half && d < riverSpec.half + 5 ? Math.max(h, L.bankZ(d)) : h;
+  };
   const bridgeZ = (y) => 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0));
   L.surfaces = (x, y) => {
-    const out = [L.terrainHeight(x, y)];
+    const out = [land(x, y)];
     towerHeights(x, y, (z) => out.push(z));
     if (L.onBalcony(x, y)) out.push(balc.z);
     if (L.onIce(x, y)) out.push(L.ICE_Z);
@@ -818,7 +826,7 @@ export function buildLayout(town) {
   };
   // The ground and the fixed walkways only (no solids): what the snow blanket lies on.
   L.groundSurface = (x, y) => {
-    let best = L.terrainHeight(x, y);
+    let best = land(x, y);
     towerHeights(x, y, (z) => { if (z > best) best = z; });
     if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
     if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
@@ -826,7 +834,7 @@ export function buildLayout(town) {
     return best;
   };
   L.topSurface = (x, y) => {
-    let best = L.terrainHeight(x, y);
+    let best = land(x, y);
     towerHeights(x, y, (z) => { if (z > best) best = z; });
     if (L.onBalcony(x, y)) best = Math.max(best, balc.z);
     if (L.onBridge(x, y)) best = Math.max(best, bridgeZ(y));
