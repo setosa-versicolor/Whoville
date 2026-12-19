@@ -7,14 +7,20 @@ import { TAU, clamp, wrap, geo } from './missionkit.js';
 // pile the sacks onto the toboggan parked at the top of the road, then ride it all the way down
 // the Zig-Zag's hairpins to the sled waiting at the bottom.
 //
-// Riding: steer left and right, brake (back), push off (forward) from a standstill; the hill does
-// the rest, and the toboggan gets fast. Take the hairpins too fast and you fly off the edge: a
+// Riding: steer left and right, brake (the Brake button, Space, or back), push off (forward) from
+// a standstill; the hill does the rest, and the toboggan gets fast. It's a body on runners: the
+// slope pulls it, the runners slide easily lengthwise and grip sideways only as hard as friction
+// allows, so a bend taken too fast skids wide. Take the hairpins too fast and you fly off the edge: a
 // short drop to the leg below is a shortcut, a long one (or a wall, a tree, a house) is a
 // crash, and the sacks go flying across the snow. Constables stand at two of the bends:
 // bowl them over! (They won't be pleased.) Hop off when you've stopped; the sacks stay on the
 // toboggan until you hop back on.
 // =====================================================================================
-const G = 20, FRICTION = 0.03, DRAG = 0.0032, BRAKE = 0.45, MAX = 26, AIR_G = 16, CRASH_VZ = -15, LEN = 2.4, DEEP = 0.22;
+const G = 20, FRICTION = 0.03, DRAG = 0.0032, BRAKE = 0.5, MAX = 26, AIR_G = 16, CRASH_VZ = -15, LEN = 2.4, DEEP = 0.22;
+// Runners' sideways grip (× the weight on them), the tightest arc (m) and quickest turn (rad/s) a
+// lean gives, the turn he can shove it round at a standstill, the top speed, the air's drag in
+// flight, and the speed into a wall that throws him off.
+const GRIP = 0.75, R_MIN = 4.6, TURN_MAX = 2.6, PIVOT = 0.9, VMAX = 32, AIR_DRAG = 0.002, CRASH_HIT = 7;
 
 function tobogganGeometry() {
   const p = [], wood = '#b9773c', dark = '#7a4a22';
@@ -51,7 +57,19 @@ export class Toboggan {
     this.pile = new THREE.Group(); this.group.add(this.pile); this.pileMeshes = [];
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.6, 0.05, 6, 40).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ffd166', transparent: true, opacity: 0.8 }));
     scene.add(this.ring); this.ring.visible = false;
+    // The Brake button, shown while he's riding (on phones and computers alike): hold it to dig
+    // his heels in.
+    if (typeof document !== 'undefined') {
+      const b = this.brakeBtn = document.createElement('button');
+      b.id = 'btnBrake'; b.className = 'tbtn'; b.innerHTML = 'Brake<small>hold · Space</small>';
+      const up = () => { this.brakeHeld = false; b.classList.remove('held'); };
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture?.(e.pointerId); this.brakeHeld = true; b.classList.add('held'); });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+      document.body.appendChild(b);
+    }
   }
+  showBrake(on) { this.brakeHeld = false; this.brakeBtn?.classList.toggle('show', on); this.brakeBtn?.classList.remove('held', 'on'); document.body.classList.toggle('riding', on); }
 
   // ---------- the level ----------
   start() {
@@ -78,6 +96,7 @@ export class Toboggan {
   stop() {
     const { player, heist } = this.ctx;
     if (player.ride) { player.ride = null; player.cargoView = null; player.showLoad(player.load); }
+    this.showBrake(false);
     this.riding = false; this.group.visible = false; this.ring.visible = false;
     heist.moveSled(); heist.guide = null;
   }
@@ -116,12 +135,14 @@ export class Toboggan {
     player.cargoView = (n) => this.setPile(n); player.showLoad(player.load);
     player.ride = { step: (dt) => this.step(dt), thrown: (why) => this.thrown(why) };
     player.heading = s.h; player.yaw = s.h; player.hv.x = player.hv.y = 0; player.balance = 0;
-    s.vx = s.vy = 0; s.vz = 0; s.air = false;
-    if (!this.tip.ride) { this.tip.ride = true; this.ctx.toast('Wheee! Steer left and right, back to brake. Slow down for the hairpins, or you’ll fly off the edge!'); }
+    s.vx = s.vy = 0; s.vz = 0; s.air = false; s.brakeK = 0; s.skid = 0;
+    this.showBrake(true);
+    if (!this.tip.ride) { this.tip.ride = true; this.ctx.toast('Wheee! Steer left and right; hold Brake (or Space) to slow down. Brake into the hairpins, or you’ll skid wide and fly off the edge!'); }
   }
   hopOff() {
     const { player } = this.ctx, s = this.s;
-    this.riding = false;
+    this.riding = false; this.showBrake(false);
+    player.holdBlock = true;   // (Space held to brake doesn't make him jump as he steps off)
     // He takes the sacks with him (to stash again, or carry, if the toboggan's stuck in a drift).
     player.ride = null; player.cargoView = null; this.setPile(0); player.showLoad(player.load);
     const side = s.h + Math.PI / 2;
@@ -130,7 +151,7 @@ export class Toboggan {
   // Thrown off (a crash, or collared): the toboggan stops where it is; the sacks have gone flying.
   thrown() {
     const { player } = this.ctx;
-    this.riding = false; this.s.vx = this.s.vy = this.s.vz = 0; this.s.air = false;
+    this.riding = false; this.showBrake(false); this.s.vx = this.s.vy = this.s.vz = 0; this.s.air = false;
     player.cargoView = null; this.setPile(0); this.stash = 0;
     this.s.z = this.ground(this.s.x, this.s.y, this.s.z + 1);
     this.place();
@@ -161,14 +182,23 @@ export class Toboggan {
   step(dt) {
     const { player, heist, folk, puffs } = this.ctx, s = this.s, k = player.keys;
     let steer = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-    let brake = k.has('KeyS') || k.has('ArrowDown'), push = k.has('KeyW') || k.has('ArrowUp');
-    if (Math.hypot(player.stick.x, player.stick.y) > 0.15) { steer = clamp(player.stick.x * 1.3, -1, 1); brake = player.stick.y < -0.45; push = player.stick.y > 0.45; }
+    let back = k.has('KeyS') || k.has('ArrowDown'), push = k.has('KeyW') || k.has('ArrowUp');
+    if (Math.hypot(player.stick.x, player.stick.y) > 0.15) { steer = clamp(player.stick.x * 1.3, -1, 1); back = player.stick.y < -0.45; push = player.stick.y > 0.45; }
+    // The brake: the Brake button (held), Space, or back on the keys or stick.
+    let brake = back || this.brakeHeld || k.has('Space');
     s.steer += (steer - s.steer) * Math.min(1, dt * 8);
     // Pulling up at the getaway sled: he digs his heels in (no crashing into it).
     const sl = this.ctx.heist.sled, ds = Math.hypot(sl.x - s.x, sl.y - s.y);
     if (ds < 9) { brake = true; if (ds < 5) steer = 0; }
-    const n = 3, h = dt / n;
-    for (let i = 0; i < n && player.ride; i++) this.sub(h, brake, push);
+    // The heels bite in over a moment, and lift at once.
+    s.brakeK = brake ? Math.min(1, (s.brakeK ?? 0) + dt * 4) : 0;
+    // Stopped and still holding back (not the Brake button), he shuffles it backwards (off a bank).
+    const sp0 = Math.hypot(s.vx, s.vy);
+    s.stillT = sp0 < 0.3 ? (s.stillT ?? 0) + dt : 0;
+    const shuffle = back && !push && s.stillT > 0.4;
+    this.brakeBtn?.classList.toggle('on', brake && sp0 > 0.5);
+    const n = 4, h = dt / n;
+    for (let i = 0; i < n && player.ride; i++) this.sub(h, brake, push, shuffle);
     if (!player.ride) return;
     // Bowl over anyone in the way.
     const sp = Math.hypot(s.vx, s.vy);
@@ -183,9 +213,16 @@ export class Toboggan {
     // Snow spraying from the runners.
     this.sprayT = (this.sprayT ?? 0) - dt;
     if (!s.air && sp > 5 && this.sprayT < 0) { this.sprayT = 0.06; puffs.kick(s.x - Math.cos(s.h) * 0.4, -(s.y - Math.sin(s.h) * 0.4), s.z + 0.1, s.h + Math.PI + s.steer * 0.6, true, 3 + Math.round(sp / 6)); }
+    // Heels dragging (braking) or the runners skidding wide throw up a spray of their own.
+    this.heelT = (this.heelT ?? 0) - dt;
+    if (!s.air && sp > 2 && this.heelT < 0 && (s.brakeK > 0.3 || s.skid > 0.02)) {
+      this.heelT = 0.05;
+      const bx = s.x - Math.cos(s.h) * 1.1, by = s.y - Math.sin(s.h) * 1.1, sx = -Math.sin(s.h) * 0.5, sy = Math.cos(s.h) * 0.5;
+      for (const k2 of [-1, 1]) puffs.kick(bx + sx * k2, -(by + sy * k2), s.z + 0.1, Math.atan2(s.vy, s.vx) + k2 * 0.5, true, 2 + Math.round(sp / 5));
+    }
     this.place();
     // Chuck, belly-down on top, his feet at the back of the toboggan.
-    const back = -LEN / 2 + 0.2, rz = s.z + s.lift + 0.22, fx = s.x + Math.cos(s.h) * back, fy = s.y + Math.sin(s.h) * back;
+    const tail = -LEN / 2 + 0.2, rz = s.z + s.lift + 0.22, fx = s.x + Math.cos(s.h) * tail, fy = s.y + Math.sin(s.h) * tail;
     player.pos = { x: fx, y: fy, z: rz };
     player.heading = s.h; player.hv.x = s.vx; player.hv.y = s.vy; player.vz = s.vz; player.onGround = !s.air;
     const m = player.model; m.rotation.order = 'YXZ';
@@ -200,41 +237,65 @@ export class Toboggan {
     player.rig.updateStack(dt, 0, 0, 0);
     player.updateCamera(dt);
   }
-  sub(dt, brake, push) {
+  // One slice of a step. The toboggan is a body on runners: the hill's slope pulls it along and
+  // sideways; the runners slide easily lengthwise and grip sideways, but only as hard as friction
+  // allows (with the weight pressing them into the snow), so a bend taken too fast skids wide.
+  sub(dt, brake, push, shuffle) {
     const { player, heist } = this.ctx, s = this.s;
     const fx = Math.cos(s.h), fy = Math.sin(s.h);
-    let v = s.vx * fx + s.vy * fy, u = -s.vx * fy + s.vy * fx;   // along the nose, and sideways
-    // Steering: turns more slowly the faster he goes (and not at all in the air).
-    // (Braking digs a heel in: he turns much tighter, which is how the hairpins are done.)
-    if (!s.air) s.h -= s.steer * dt * ((brake ? 3.4 : 2.3) - Math.min(1.2, Math.abs(v) / 14));
+    let v = s.vx * fx + s.vy * fy, u = -s.vx * fy + s.vy * fx;   // along the nose, and sideways (+ = to his left)
     if (!s.air) {
       const g0 = this.ground(s.x, s.y, s.z) ?? s.z;
       const ga = this.ground(s.x + fx * 0.8, s.y + fy * 0.8, s.z) ?? g0, gb = this.ground(s.x - fx * 0.8, s.y - fy * 0.8, s.z) ?? g0;
       const gl = this.ground(s.x - fy * 0.6, s.y + fx * 0.6, s.z) ?? g0, gr = this.ground(s.x + fy * 0.6, s.y - fx * 0.6, s.z) ?? g0;
-      const along = clamp((ga - gb) / 1.6, -0.8, 0.8), side = clamp((gl - gr) / 1.2, -0.6, 0.6);
-      s.pitch += (Math.atan(-along) - s.pitch) * Math.min(1, dt * 10);
-      s.roll += (Math.atan(side) * 0.6 + s.steer * Math.min(1, Math.abs(v) / 15) * 0.18 - s.roll) * Math.min(1, dt * 8);
+      // The slope under it: rise per metre ahead and to the left.
+      const along = clamp((ga - gb) / 1.6, -1, 1), side = clamp((gl - gr) / 1.2, -1, 1), q = 1 + along * along + side * side;
+      const N = G / Math.sqrt(q);   // how hard the snow pushes back (less on a steep slope)
       // Off the road the snow is deep and soft: he bogs down (the road's the only fast way down).
-      const deep = this.ctx.L.snowDepthAt(s.x, s.y) > 0.3, fr = FRICTION + (deep ? DEEP : 0) + (brake ? BRAKE : 0);
+      const deep = this.ctx.L.snowDepthAt(s.x, s.y) > 0.3;
       if (deep && Math.abs(v) > 3 && !this.tip.deep) { this.tip.deep = true; this.ctx.toast('Deep snow! It bogs the toboggan down. Stick to the road!'); }
-      let a = -G * along - Math.sign(v) * G * fr - DRAG * v * Math.abs(v);
+      // Steering: leaning bends the runners into an arc, tighter at low speed than at high (the
+      // radius never under R_MIN); braking digs a heel in for a tighter one, which is how the
+      // hairpins are done. Stopped, he can still shove the nose round with his hands.
+      const R = brake ? R_MIN * 0.65 : R_MIN, w = s.steer * Math.max(PIVOT, Math.min(Math.abs(v) / R, TURN_MAX));
+      s.h -= w * dt;
+      // Along the runners: the slope, the air, and friction (rolling, plus the drift's drag, plus
+      // the heels as they dig in), which only ever slows it, down to a stop.
+      const fric = (FRICTION + (deep ? DEEP : 0) + s.brakeK * BRAKE) * N;
+      let a = -G * along / q - DRAG * v * Math.abs(v);
       if (push && Math.abs(v) < 5) a += deep ? 6 : 4;
-      if (brake && !push && v < 0.6 && v > -1.2) a = -2.5;   // stopped: shuffling backwards (off a bank)
-      else if (Math.abs(v) < 0.3 && !push && Math.abs(along) < fr) { v = 0; a = 0; }
-      v = clamp(v + a * dt, -4, MAX);
-      // The runners grip: sideways sliding dies away (less so at speed: it drifts in the bends).
-      u = u * Math.exp(-dt * (7 - Math.min(4, Math.abs(v) / 5))) - G * side * 0.5 * dt;
+      if (shuffle && v < 0.6 && v > -1.2) v -= 2.5 * dt;   // shuffling backwards
+      else if (Math.abs(v) < 0.3 && !push && Math.abs(a) <= fric) v = 0;   // holds still on a gentle slope
+      else { v += a * dt; v = Math.sign(v) * Math.max(0, Math.abs(v) - fric * dt); }
+      v = clamp(v, -4, VMAX);
+      // Sideways: a side slope pulls it down; the runners' grip cancels sideways sliding, but by at
+      // most grip × weight each second. Beyond that it skids (heels in, it grips harder).
+      u -= G * side / q * dt;
+      const grip = (GRIP + (deep ? 0.4 : 0) + s.brakeK * 0.25) * N * dt;
+      s.skid = Math.max(0, Math.abs(u) - grip);
+      u = Math.sign(u) * s.skid;
+      // Tipped back and side to side with the slope, and leaning into the turn.
+      const lean = clamp((Math.abs(v) * w) / G, -1, 1);   // (sideways pull of the turn, in g)
+      s.pitch += (Math.atan(-along) - s.pitch) * Math.min(1, dt * 10);
+      s.roll += (Math.atan(side) * 0.6 + lean * 0.22 - s.roll) * Math.min(1, dt * 8);
+    } else {
+      // In the air: it flies on, nose dipping to follow its path.
+      const sp = Math.hypot(s.vx, s.vy);
+      v -= AIR_DRAG * v * Math.abs(v) * dt;
+      s.pitch += (Math.atan2(-s.vz, Math.max(4, sp)) * 0.7 - s.pitch) * Math.min(1, dt * 3);
     }
     s.vx = v * fx - u * fy; s.vy = v * fy + u * fx;
     const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
-    // Into something: a wall, a fence, a tree, a house.
+    // Into something: a wall, a fence, a tree, a house. Head-on at speed is a crash; a glancing
+    // blow just knocks it along the obstacle, losing the speed it had into it.
     if (heist.blocked(nx, ny, s.z + 0.5, s.x, s.y)) {
-      const sp = Math.hypot(s.vx, s.vy);
-      if (sp > 7) { this.crash('wall'); return; }
-      // A glancing knock: slide along it, slowed.
-      if (!heist.blocked(nx, s.y, s.z + 0.5, s.x, s.y)) { s.vy *= -0.2; s.vx *= 0.7; s.x = nx; }
-      else if (!heist.blocked(s.x, ny, s.z + 0.5, s.x, s.y)) { s.vx *= -0.2; s.vy *= 0.7; s.y = ny; }
+      const okX = !heist.blocked(nx, s.y, s.z + 0.5, s.x, s.y), okY = !heist.blocked(s.x, ny, s.z + 0.5, s.x, s.y);
+      const into = okX && !okY ? Math.abs(s.vy) : okY && !okX ? Math.abs(s.vx) : Math.hypot(s.vx, s.vy);
+      if (into > CRASH_HIT) { this.crash('wall'); return; }
+      if (okX && !okY) { s.vy *= -0.15; s.vx *= 0.85; s.x = nx; }
+      else if (okY && !okX) { s.vx *= -0.15; s.vy *= 0.85; s.y = ny; }
       else { s.vx *= -0.2; s.vy *= -0.2; }
+      if (into > 3) player.camShake = Math.max(player.camShake ?? 0, Math.min(0.6, into / 12));
       return;
     }
     s.x = nx; s.y = ny;
@@ -243,17 +304,31 @@ export class Toboggan {
     if (s.air) {
       s.vz -= AIR_G * dt; s.z += s.vz * dt;
       if (s.z <= g) {
-        if (s.vz < CRASH_VZ) { s.z = g; this.crash('fall'); return; }
-        player.rig.land(-s.vz); player.camShake = Math.max(player.camShake ?? 0, Math.min(1, -s.vz / 15));
-        if (s.vz < -6) this.ctx.puffs.burst(s.x, -s.y, g + 0.2, 30, 1.0);
-        s.z = g; s.vz = 0; s.air = false;
+        // Landing: what hurts is the speed into the slope, not the speed down. Onto a downhill
+        // that matches the fall it's soft (like a ski jump); onto the flat, it's a thump.
+        const sl = this.slopeAt(s.x, s.y, g), gz = sl.x * s.vx + sl.y * s.vy, n = Math.sqrt(1 + sl.x * sl.x + sl.y * sl.y);
+        const into = (s.vz - gz) / n;   // (negative: into the ground)
+        if (into < CRASH_VZ) { s.z = g; this.crash('fall'); return; }
+        player.rig.land(-into); player.camShake = Math.max(player.camShake ?? 0, Math.min(1, -into / 15));
+        if (into < -6) this.ctx.puffs.burst(s.x, -s.y, g + 0.2, 30, 1.0);
+        // The thump takes a little speed; the rest carries on along the slope.
+        const keep = 1 - Math.min(0.35, -into * 0.02);
+        s.vx *= keep; s.vy *= keep;
+        s.z = g; s.vz = gz * keep; s.air = false;
         if (!this.tip.jump) { this.tip.jump = true; this.ctx.toast('Big air! A little drop is fine, but a long one will throw you off.'); }
       }
     } else {
-      const dz = g - s.z;
-      if (dz < -Math.max(0.06, Math.hypot(s.vx, s.vy) * dt * 0.5)) { s.air = true; s.vz = (s.vz ?? 0) * 0.5 + Math.min(0, Math.tan(-s.pitch) * Math.hypot(s.vx, s.vy)); }
-      else { s.vz = dz / dt; s.z = g; }
+      // On the ground it follows the snow, until the snow falls away faster than it would fall
+      // itself (off a crest or an edge): then it flies, keeping the way it was heading.
+      const fall = s.z + s.vz * dt - 0.5 * AIR_G * dt * dt;
+      if (g < fall - 0.04 && g < s.z - 0.02) { s.air = true; s.z = fall; s.vz -= AIR_G * dt; }
+      else { s.vz = (s.vz * 0.5 + ((g - s.z) / dt) * 0.5); s.z = g; }
     }
+  }
+  // The snow's gradient (rise per metre in x and y) round (x, y).
+  slopeAt(x, y, z) {
+    const g = (a, b) => this.ground(a, b, z + 0.5) ?? z;
+    return { x: (g(x + 0.5, y) - g(x - 0.5, y)), y: (g(x, y + 0.5) - g(x, y - 0.5)) };
   }
   crash(why) {
     const { player } = this.ctx, s = this.s, sp = Math.hypot(s.vx, s.vy);
