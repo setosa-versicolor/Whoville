@@ -68,6 +68,7 @@ export function makePost(renderer, scene, camera, { lite = false, params } = {})
     render(dt = 0.016) { t += dt; grade.uniforms.uTime.value = t; composer.render(dt); },
     setSize(w, h) {
       const pr = renderer.getPixelRatio();
+      composer.setPixelRatio(pr);   // (the resolution can change while playing: see adaptResolution in main.js)
       composer.setSize(w, h);
       if (ao) ao.setSize(w * pr, h * pr);
       bloom.resolution.set(w * pr * bloomScale, h * pr * bloomScale);

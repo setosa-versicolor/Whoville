@@ -58,7 +58,26 @@ render targets).
 7. **Bakery: shadow maps once a frame.** From inside, the main view reuses the shadow maps the
    window view drew a moment earlier. The sun and lamp shadows don't depend on the camera.
 
-Result: the daytime test frame went from 684 → 566 draw calls and **18.4M → 12.4M triangles**.
+8. **Town-wide meshes cut into tiles** (`src/chunks.js`). At load, every static mesh more than
+   ~140 m across (the merged homes, retaining walls, streets, terrain, joinery, backdrop) is cut
+   into tiles by triangle position, with an adaptive quadtree: dense parts of town get small
+   tiles, empty land stays in one piece, and no tile holds more than ~60k triangles. The tiles
+   share the original material, so they look the same; the frustum just skips the ones out of
+   view, in the main view and in each shadow pass. The forest's instanced trees are split the
+   same way, about 400 trees a tile. `?chunks=0` turns it off for comparison. It costs about
+   ¾ s at load and adds draw calls (more, smaller pieces), but far fewer triangles.
+9. **Adaptive resolution.** The pixel ratio stays at its full 2× while frames are quick. If the
+   frame rate holds under ~40 fps for 1.5 s, it steps down by 0.25 (no lower than 60 % of full,
+   and never below 1×), and steps back up after 4 s of frames over ~52 fps. A level that proved
+   too slow is retried only after 20 s, then 40 s, up to 4 min, so it doesn't see-saw. If a step
+   down didn't make frames quicker (the processor, not the pixels, was the bottleneck), it is
+   undone at once and not tried again for a minute, so the picture isn't blurred for nothing.
+   `?dpr=1.5` (any number) pins the ratio instead.
+
+Result: the daytime test frame went from 684 → 566 draw calls and **18.4M → 12.4M triangles**
+with fixes 1–7, and to **8.9M** with the tiles. At night, with the lamp shadow on, the tiles took
+the frame from 17.3M to 12.1M triangles (sun shadow 4.3M, lamp shadow 2.6M), for about 120 more
+draw calls.
 Inside the bakery at night it went from **~35M → ~16M triangles**.
 
 ## Opportunities not yet taken (ranked)
@@ -78,52 +97,33 @@ Options, best first:
 - Separate day and night light sets, with both pipelines compiled behind the loading screen
   (`renderer.compileAsync`) so the first switch doesn't stutter.
 
-### 2. Town-wide meshes that can never be culled (high impact, no visual change, medium effort)
-Several meshes span the whole town, so they are drawn whole in the main view and in every
-shadow pass, even when almost all of them is behind the camera or outside the lamp's 40 m cone:
-
-| Mesh | Triangles |
-| --- | ---: |
-| Trees (3 instanced meshes, ~6,800 trees) | 1.43M |
-| The 223 homes, merged | 0.51M |
-| Distant mountains / backdrop | 0.42M |
-| Retaining walls | 0.37M |
-| Street, terrain and joinery meshes | ~0.8M |
-
-Splitting them into ~64 m tiles at load (and trees into per-tile instanced meshes, or a
-`BatchedMesh`) would let the frustum skip most of them, typically half of the main view's
-share and nearly all of the night spotlight's. It would also cut draw-call CPU cost.
-
-### 3. The sun's shadow map is redrawn from scratch every frame (high impact, larger project)
+### 2. The sun's shadow map is redrawn from scratch every frame (high impact, larger project)
 It draws about 5.8M triangles every frame, though nearly all of the casters never move. A
 standard fix is two maps: a static one redrawn only when Chuck has moved a few metres, and a
 small dynamic one for characters, sacks and snowballs. three's node system makes this a real
 project.
 
-### 4. Pixel count on high-DPI screens (high impact, your call)
+### 3. Pixel count on high-DPI screens (high impact)
 The pixel ratio goes up to 2, and ambient occlusion (GTAO), bloom and SMAA all run on top. On a
 2560×1600 laptop that is 4M pixels through the heaviest shaders (parallax walls, snow, fur).
-Two options, both with some visual cost, so they're your decision:
-- **Adaptive resolution:** stay at 2× while frames are fast, and step down to 1.5× or 1.25×
-  only during sustained slow stretches (a gale over the square at night). This targets the
-  "hangs on intense graphics" directly, and costs sharpness only while the machine is
-  struggling.
+Two options, both with some visual cost:
+- **Adaptive resolution:** done (item 9 above).
 - **Half-resolution AO** (`aoPass.resolutionScale = 0.5`): usually hard to tell apart, and
   roughly a quarter of the AO cost.
 
-### 5. GPU memory, about 1.3 GB (medium impact, no visual change, medium effort)
+### 4. GPU memory, about 1.3 GB (medium impact, no visual change, medium effort)
 Vertex data is 600 MB, stored as full 32-bit floats. The largest single mesh has 1.5M vertices
 (71 MB). Storing normals as 8-bit, colours as 8-bit and UVs as 16-bit values would save
 roughly 40% of the vertex memory with no visible change. On laptops whose integrated GPU shares
 system memory, running near the limit causes exactly the stalls and hangs you described.
 
-### 6. Possible stutters from shader compilation (suspected, not confirmed here)
+### 5. Possible stutters from shader compilation (suspected, not confirmed here)
 Pipelines are compiled the first time something is drawn. Content that first appears mid-game
 (a level's props, the constables' beams, the first gale's effects) may compile then. Calling
 `renderer.compileAsync` on level content during the briefing would rule this out. A real GPU
 trace (Chrome performance panel → GPU track) would confirm it.
 
-### 7. Smaller items
+### 6. Smaller items
 - With the room lit, the bakery's window view still renders the whole town at half resolution
   every frame. On phones it already updates every other frame. Doing that on desktop too would
   barely show.

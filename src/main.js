@@ -475,6 +475,45 @@ visualViewport?.addEventListener('resize', resize);
 addEventListener('resize', resize);
 resize();
 
+// ---------- adaptive resolution ----------
+// Full sharpness (up to 2 pixels per screen point) whenever the machine keeps up. When a heavy
+// stretch (a gale over the lit square at night, say) holds the frame rate under ~40 fps, the
+// resolution steps down a notch, and steps back up once frames are quick again. A notch that
+// proved too slow is only retried after a while, waiting longer each time, so it doesn't see-saw.
+// ?dpr=1.5 (or any number) pins the resolution instead.
+const DPR_MAX = Math.min(devicePixelRatio, lite ? 1.5 : 2), DPR_MIN = Math.min(DPR_MAX, Math.max(1, DPR_MAX * 0.6));
+const dprPinned = Number(params.get('dpr')) > 0 ? Number(params.get('dpr')) : 0;
+const res = { dpr: renderer.getPixelRatio(), ft: 1 / 60, slow: 0, fast: 0, hold: 5, last: 0, failed: new Map(), check: null, noDropUntil: 0 };
+if (dprPinned) { res.dpr = dprPinned; renderer.setPixelRatio(dprPinned); resize(); }
+function adaptResolution() {
+  const now = performance.now(), raw = res.last ? (now - res.last) / 1000 : 0;
+  res.last = now;
+  if (dprPinned || document.hidden || raw <= 0 || raw > 0.5) return;   // (a hidden tab, or a one-off hitch)
+  if ((res.hold -= raw) > 0) return;                                   // settling: just loaded, or just changed
+  res.ft += (raw - res.ft) * Math.min(1, raw / 0.75);                  // frame time, smoothed over ~¾ s
+  res.slow = res.ft > 1 / 40 ? res.slow + raw : 0;
+  res.fast = res.ft < 1 / 52 ? res.fast + raw : 0;
+  const set = (v) => {
+    res.dpr = Math.round(v * 100) / 100; res.slow = res.fast = 0; res.hold = 2.5; res.ft = 1 / 60;
+    renderer.setPixelRatio(res.dpr); resize();
+  };
+  // A step down that didn't make frames quicker (the slowness wasn't from drawing pixels: too much
+  // going on for the processor, say) only blurred the picture: undo it, and don't try again for a minute.
+  if (res.check && (res.check.t -= raw) <= 0) {
+    const { from, ft } = res.check; res.check = null;
+    if (res.ft > ft * 0.9) { res.noDropUntil = now + 60000; set(from); return; }
+  }
+  if (!res.check && res.slow > 1.5 && res.dpr > DPR_MIN + 0.01 && !(now < res.noDropUntil)) {
+    const f = res.failed.get(res.dpr), from = res.dpr, ft = res.ft;
+    res.failed.set(res.dpr, { at: now, wait: Math.min(240, f ? f.wait * 2 : 20) });
+    set(Math.max(DPR_MIN, res.dpr - 0.25));
+    res.check = { from, ft, t: 2 };                                    // judged 2 s after the settling hold
+  } else if (res.fast > 4 && res.dpr < DPR_MAX - 0.01) {
+    const up = Math.min(DPR_MAX, res.dpr + 0.25), f = res.failed.get(Math.round(up * 100) / 100);
+    if (!f || now - f.at > f.wait * 1000) set(up);
+  }
+}
+
 // ---------- loop ----------
 const timer = new THREE.Clock();
 let t = 0;
@@ -484,6 +523,7 @@ function frame() {
   requestAnimationFrame(frame);
 }
 function frameBody() {
+  adaptResolution();
   const dt = Math.min(timer.getDelta(), 0.05);
   t += dt; clock += dt;
   wind.update(dt);
@@ -865,7 +905,7 @@ window.__flightState = () => {
   const i = renderer.info, P = player.pos;
   return { mode: playMode, level: game?.level?.id ?? null, night: mode === 'night', paused, lite, gpu: renderer.backendName ?? (GPU ? 'webgpu?' : 'webgl'),
     pos: [Math.round(P.x), Math.round(P.y), Math.round(P.z)], indoors: !!player.indoors, load: player.load, folk: folk.agents.filter((a) => a.active).length,
-    canvas: `${canvas.width}x${canvas.height}`,
+    canvas: `${canvas.width}x${canvas.height}`, dpr: res.dpr,
     mem: { geo: i.memory?.geometries, tex: i.memory?.textures, calls: i.render?.calls, tris: i.render?.triangles, freedMB } };
 };
 window.__flight?.phase('playing');

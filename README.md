@@ -127,6 +127,12 @@ two in, and **G** summons one on demand.
   Phones get half-resolution bloom and the grade, without AO. `&post=0` turns it all off,
   and `&ao=0` turns off just the AO.
 
+- **Frame rate:** the resolution adapts. It stays sharp (up to 2× pixel ratio) while frames are
+  quick and steps down a notch during a sustained slow stretch, then back up; `?dpr=1.5` (or
+  any number) pins it. Big town-wide meshes and the forest are cut into tiles at load, so the
+  parts out of view aren't drawn; `?chunks=0` keeps them whole. See
+  `docs/performance-review.md`.
+
 - **WebGPU renderer (the default):** the game runs on three.js's WebGPU renderer (`src/gpu.js`),
   falling back to WebGL 2 by itself where WebGPU isn't available; `?gpu=0` gives the older
   WebGL renderer. It has its own node-based post-processing (ambient occlusion, bloom, tone
