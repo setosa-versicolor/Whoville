@@ -50,6 +50,15 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   a damped spring chasing the stage's pose, so it overshoots and follows through. In snow, a
   fast landing in deep powder (or a sprint through it) trips him face-first; on packed streets
   and ice he skids instead.
+- **Quirks:** when nothing else is going on he does little things at random, never the same
+  one twice in a row. Standing still: picking his nose (and flicking it), scratching an ear,
+  yawning, looking around, tapping a foot, drumming his fingers, sniffing, grumbling or
+  straightening his scarf. Walking: rubbing his belly, sneezing (a spray of snow and a sound),
+  scratching an ear or looking back. Wading through deep powder: flinging up an armful of snow,
+  shaking his head or sneezing. Each tumble picks its own variations (a windmill, hop or grab
+  stagger; a plough, starfish or paddling slide; lying flat, making a snow angel, pounding the
+  snow or lying dazed), and he gets up with a shake, by brushing himself off or wobbling dizzily.
+  Belly slides come in styles too: superman, penguin, waving, chin-down kicking and swimming.
 - **Snow coat:** after a fall he's caked white (fur, face and clumps of snow stuck on him).
   It fades over about 15 seconds, the clumps dropping off one at a time.
 - **The sled:** it waits at the bottom of the Crumpit trail by the bridge. Walk up to it and

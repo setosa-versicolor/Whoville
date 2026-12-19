@@ -113,6 +113,10 @@ export class Sound {
     this.tone({ t: 0.5, f: 80, to: 40, dur: 0.3, gain: 0.35 });
     this.burst({ t: 0.5, dur: 0.4, f: 900, q: 0.5, gain: 0.2, type: 'lowpass' });
   }
+  // Chuck's quirks: the build-up of a sneeze (ah… ah…), the sneeze, and a big yawn.
+  sneezeIn() { if (this.ready) { this.tone({ f: 330, to: 470, dur: 0.32, type: 'triangle', gain: 0.03 }); this.tone({ t: 0.4, f: 360, to: 560, dur: 0.38, type: 'triangle', gain: 0.04 }); } }
+  sneeze() { if (this.ready) { this.burst({ dur: 0.28, f: 2600, to: 1200, q: 0.6, gain: 0.22 }); this.tone({ f: 520, to: 190, dur: 0.16, type: 'square', gain: 0.035 }); } }
+  yawn() { if (this.ready) { this.tone({ f: 200, to: 290, dur: 0.6, type: 'triangle', gain: 0.05 }); this.tone({ t: 0.6, f: 290, to: 150, dur: 0.8, type: 'triangle', gain: 0.045 }); } }
   grab() {
     if (!this.ready) return;
     // Rustle of a sack, and a sly little two-note pluck.

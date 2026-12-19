@@ -421,6 +421,7 @@ export class Player {
       speed: hsp, vx: this.hv.x, vy: this.hv.y, vz: this.vz, heading: this.heading, pos: this.pos, rootZ, depth, look: this.turnLook,
       accF: this.acc.f, accL: this.acc.l, crouch: this.crouchT > 0 ? 1 : 0, ground: this.footGround, mood: this.mood, belly: this.belly ? 1 : 0, onIce: this.onIceNow,
       throwT: this.throwing ? this.throwing.t : -1,
+      quirks: !this.disguise,
       lay: this.belly || this.rig.S?.belly.v > 0.01 ? this.bellyLay(dt, hsp, depth) : null,
     });
     this.vel.set(this.hv.x, this.vz, -this.hv.y);
@@ -464,7 +465,7 @@ export class Player {
     this.heading = dirT;
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
     this.load = 0; this.showLoad(0); this.balance = 0;
-    this.rig.joints();
+    this.rig.joints(); this.rig.pickFall();
     this.onTumble?.(reason);
   }
 
@@ -511,7 +512,7 @@ export class Player {
       case 'lie': {       // lies there, then lifts his head and shakes the snow off his face
         move(6);
         T.pitch += (Math.PI / 2 - T.pitch) * Math.min(1, dt * 6); T.roll *= 1 - Math.min(1, dt * 4);
-        if (T.t > 0.95) { next('push'); T.p0 = T.pitch; }
+        if (T.t > (this.rig.lieDur ?? 0.95)) { next('push'); T.p0 = T.pitch; }
         break;
       }
       case 'push': {      // push up on his arms
@@ -532,8 +533,10 @@ export class Player {
         if (T.t > 0.55) {
           this.hv.x = this.hv.y = 0; this.tumble = null; this.vz = 0;
           this.rig.endFlop();
-          this.rig.shakeT = 0.7;
-          this.onShake?.(this.pos.x, this.pos.y, this.pos.z, 0.8);
+          // Back on his feet: a big dog-like shake, or brushing himself off, or a dizzy moment.
+          const r = Math.random();
+          if (r < 0.45) { this.rig.shakeT = 0.7; this.onShake?.(this.pos.x, this.pos.y, this.pos.z, 0.8); }
+          else this.rig.startQuirk(r < 0.75 ? 'brush' : 'dizzy');
           this.rig.setCover(this.rig.cover * 0.65);
           this.onGetUp?.();
         }

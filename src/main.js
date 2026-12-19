@@ -747,6 +747,34 @@ player.onTumbleRest = (x, y, z, heading, ice) => {
   trail.stamp(...at(1.1), heading, 2.4, 1.0, 1, 0.7);
   for (const s of [-1, 1]) trail.stamp(...at(2.35, s * 0.55), heading + s * 0.75, 1.1, 0.35, 1, 0.5);
 };
+// Chuck's quirks (character.js): the sneeze's spray, the powder he flings up, snow dusted off.
+player.rig.onQuirk = (name) => {
+  const r = player.rig, rnd = Math.random, outdoors = !player.indoors;
+  if (name === 'sneezeIn') sound.sneezeIn();
+  if (name === 'yawn') sound.yawn();
+  if (name === 'sneeze') {
+    sound.sneeze();
+    const m = r.mouthWorld(), fx = Math.cos(player.heading), fz = -Math.sin(player.heading);
+    for (let k = 0; k < 26; k++) {
+      const s = 1.5 + rnd() * 2.5;
+      puffs.spawn(m.x, m.y, m.z, fx * s + (rnd() - 0.5) * 1.2, -0.4 + rnd(), fz * s + (rnd() - 0.5) * 1.2, 0.5 + rnd() * 0.6, 0.05 + rnd() * 0.08, mode === 'night' ? 0.3 : 0.45, 2, 2.5);
+    }
+  }
+  if (name === 'fling' && outdoors) {
+    // Up it goes, and most of it comes down on him.
+    for (const sd of [-1, 1]) {
+      const p = r.handWorld(sd);
+      for (let k = 0; k < 18; k++) puffs.spawn(p.x, p.y + 0.1, p.z, (rnd() - 0.5) * 2, 3 + rnd() * 2.5, (rnd() - 0.5) * 2, 1.3 + rnd(), 0.08 + rnd() * 0.12, 0.85, 6, 1.0);
+    }
+    r.snow = Math.min(0.17, r.snow + 0.15);   // (a dusting: under what makes him stop to shake)
+    sound.plow(0.7);
+  }
+  if (name === 'shake' && outdoors) puffs.shakeOff(player.pos.x, -player.pos.y, player.pos.z, 0.2);
+  if (name === 'brush' && (r.cover > 0.05 || r.snow > 0.05)) {
+    for (const sd of [-1, 1]) { const p = r.handWorld(sd); for (let k = 0; k < 4; k++) puffs.spawn(p.x, p.y, p.z, (rnd() - 0.5) * 1.5, rnd(), (rnd() - 0.5) * 1.5, 0.7, 0.06 + rnd() * 0.06, 0.8, 5, 1.2); }
+    r.setCover(r.cover * 0.85); r.snow *= 0.8;
+  }
+};
 // Clumps of snow dropping off him as his coat fades.
 player.rig.onClumpFall = (p) => {
   puffs.spawn(p.x, p.y, p.z, (Math.random() - 0.5) * 0.6, 0.3, (Math.random() - 0.5) * 0.6, 3, 0.18 + Math.random() * 0.1, 0.95, 9.8, 0.2, 0);

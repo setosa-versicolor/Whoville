@@ -16,6 +16,22 @@ const TILT_Q = new THREE.Quaternion();   // (scratch)
 const SKIN = '#5d9a34', DARK = '#3f6e22';
 const rand = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
+// Quirks: what he may do now and then, by what he's doing, how long each takes (s), and how
+// long he goes between them (s, a random time in the range).
+const QUIRKS = {
+  idle: ['nose', 'ear', 'yawn', 'look', 'tap', 'drum', 'sniff', 'grumble', 'scarf'],
+  walk: ['belly', 'sneeze', 'ear', 'lookback'],
+  wade: ['fling', 'headshake', 'sneeze'],
+  run: ['lookback'],
+};
+const QUIRK_DUR = { nose: 3.4, ear: 2.4, yawn: 2.6, look: 2.8, tap: 2.6, drum: 2.6, sniff: 2.0, grumble: 2.4, scarf: 2.4, belly: 2.8, sneeze: 1.8, fling: 1.8, headshake: 1.0, lookback: 1.0, brush: 1.9, dizzy: 2.4 };
+const QUIRK_PACE = { idle: [2.5, 5.5], walk: [6, 13], wade: [5, 10], run: [7, 14] };
+// Belly-slide styles, and how he falls (a style for each stage of a tumble).
+const BELLY_STYLES = ['superman', 'penguin', 'wave', 'chin', 'swim'];
+export const FALL_STYLES = { stagger: ['windmill', 'hop', 'grab'], slide: ['plough', 'starfish', 'paddle'], lie: ['flat', 'angel', 'pound', 'dazed'] };
+// A random entry, not the same as last time.
+function pick(list, last) { let k; do k = list[Math.floor(Math.random() * list.length)]; while (k === last && list.length > 1); return k; }
+
 function mat(color, extra = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...extra }); }
 function capsule(r, len, color) {
   const g = new THREE.CapsuleGeometry(r, len, 6, 12);
@@ -605,7 +621,20 @@ export class CharacterRig {
   // Target pose for a tumble stage. t: seconds into the stage; pitch: his body pitch.
   tumbleTargets(stage, t, pitch) {
     const T = { ...this.limp }, both = (f) => { for (const s of ['L', 'R']) f(s, s === 'L' ? -1 : 1); };
+    const style = this.fallStyle ?? {};
     if (stage === 'stagger') {
+      if (style.stagger === 'hop') {
+        // Hopping on one foot, the other knee up, arms reaching out ahead to catch himself.
+        both((s, sd) => { T['sh' + s + 'x'] = -1.7 + Math.sin(t * 15 + sd) * 0.35; T['sh' + s + 'z'] = sd * 0.5; T['el' + s] = -0.2; });
+        Object.assign(T, { hipLx: 0.1 + Math.max(0, Math.sin(t * 15)) * 0.25, kneeL: 0.35, ankL: 0.25, hipRx: -1.5, kneeR: 1.9, ankR: 0.3, hipLz: -0.05, hipRz: 0.15, torsox: 0.3, headx: -0.35, heady: 0 });
+        return { T, k: 150, c: 11 };
+      }
+      if (style.stagger === 'grab') {
+        // Arms flung back, chest out, head thrown back: whoa-whoa-WHOA.
+        both((s, sd) => { T['sh' + s + 'x'] = 0.9 + Math.sin(t * 19 + sd) * 0.3; T['sh' + s + 'z'] = sd * 0.7; T['el' + s] = -0.1; });
+        Object.assign(T, { hipLx: -0.9, kneeL: 0.6, ankL: 0.3, hipRx: 0.5, kneeR: 0.7, ankR: -0.2, hipLz: -0.1, hipRz: 0.1, torsox: -0.18, headx: -0.55, heady: Math.sin(t * 13) * 0.3 });
+        return { T, k: 140, c: 11 };
+      }
       both((s, sd) => { T['sh' + s + 'x'] = Math.sin(t * 17 + (sd > 0 ? Math.PI : 0)) * 2.3 - 0.8; T['sh' + s + 'z'] = sd * 1.1; T['el' + s] = -0.5; });
       Object.assign(T, { hipLx: -1.0, kneeL: 0.5, ankL: 0.3, hipRx: 0.7, kneeR: 1.0, ankR: -0.2, hipLz: -0.1, hipRz: 0.1, torsox: 0.22, headx: 0.35, heady: Math.sin(t * 11) * 0.45 });
       return { T, k: 140, c: 11 };
@@ -617,6 +646,22 @@ export class CharacterRig {
     }
     // Lying face-down, angles for a limb to lie along the ground (body pitched 90 degrees):
     // shoulder x near -PI points the arm ahead along the snow, hip x near 0 the leg behind.
+    if (stage === 'slide' && style.slide === 'starfish') {
+      // Spread-eagled, arms and legs stuck out wide and stiff, skimming along.
+      both((s, sd) => { T['sh' + s + 'x'] = -Math.PI + 0.25; T['sh' + s + 'z'] = sd * 1.35; T['el' + s] = 0; T['hip' + s + 'x'] = 0.1; T['hip' + s + 'z'] = sd * 0.75; T['knee' + s] = 0.08; T['ank' + s] = 0.6; });
+      Object.assign(T, { headx: -0.7, heady: 0, torsox: 0, torsoz: 0 });
+      return { T, k: 90, c: 9 };
+    }
+    if (stage === 'slide' && style.slide === 'paddle') {
+      // Paddling at the snow with both arms in turn, as if that would slow him down.
+      both((s, sd) => {
+        const a = t * 9 + (sd > 0 ? Math.PI : 0);
+        T['sh' + s + 'x'] = -Math.PI + 0.9 + Math.sin(a) * 0.8; T['sh' + s + 'z'] = sd * (0.55 + Math.cos(a) * 0.25); T['el' + s] = -0.4 - Math.max(0, Math.cos(a)) * 0.6;
+        T['hip' + s + 'x'] = 0.15; T['hip' + s + 'z'] = sd * 0.2; T['knee' + s] = 0.4 + Math.sin(a * 1.3) * 0.4; T['ank' + s] = 0.4;
+      });
+      Object.assign(T, { headx: -0.6, heady: 0, torsox: 0, torsoz: 0 });
+      return { T, k: 80, c: 8 };
+    }
     if (stage === 'slide') {
       // Ploughing along: arms flung forward and a little up, heels kicked up behind, flailing.
       both((s, sd) => {
@@ -626,15 +671,38 @@ export class CharacterRig {
       Object.assign(T, { headx: -0.55, heady: 0, torsox: 0, torsoz: 0 });
       return { T, k: 70, c: 8 };
     }
+    if (stage === 'lie' && style.lie === 'angel') {
+      // Might as well make a snow angel: arms and legs sweeping out and in.
+      const w = 0.5 - 0.5 * Math.cos(Math.min(t, (this.lieDur ?? 1) - 0.5) * 6.5);
+      both((s, sd) => {
+        T['sh' + s + 'x'] = -Math.PI / 2 - 0.1; T['sh' + s + 'z'] = sd * (0.35 + 1.2 * w); T['el' + s] = 0;
+        T['hip' + s + 'x'] = -0.05; T['hip' + s + 'z'] = sd * (0.12 + 0.45 * w); T['knee' + s] = 0.05; T['ank' + s] = 0.9;
+      });
+      Object.assign(T, { headx: -0.35, heady: 0, torsox: 0, torsoz: 0 });
+      return { T, k: 60, c: 9 };
+    }
+    if (stage === 'lie' && style.lie === 'pound') {
+      // Pounding the snow with his fists and kicking his feet: a proper tantrum.
+      both((s, sd) => {
+        const a = t * 15 + (sd > 0 ? Math.PI : 0);
+        T['sh' + s + 'x'] = -Math.PI + 0.55 + Math.sin(a) * 0.35; T['sh' + s + 'z'] = sd * 0.6; T['el' + s] = -0.9 + Math.sin(a) * 0.6;
+        T['hip' + s + 'x'] = -0.05; T['hip' + s + 'z'] = sd * 0.2; T['knee' + s] = 0.5 + Math.sin(a * 0.9 + 1) * 0.5; T['ank' + s] = 0.8;
+      });
+      Object.assign(T, { headx: 0.05 + Math.sin(t * 15) * 0.1, heady: Math.sin(t * 7) * 0.3, torsox: 0, torsoz: Math.sin(t * 15) * 0.05 });
+      return { T, k: 110, c: 10 };
+    }
     if (stage === 'lie') {
       // Flat out in the snow: arms in a loose V along the ground, legs straight, cheek on the
-      // snow. Then he lifts his head and shakes the snow off his face.
+      // snow. Then he lifts his head and shakes the snow off his face. (Dazed: the head lolls
+      // round a while first.)
       both((s, sd) => {
         T['sh' + s + 'x'] = -Math.PI + 0.1; T['sh' + s + 'z'] = sd * 0.85; T['el' + s] = 0.05;
         T['hip' + s + 'x'] = -0.08; T['hip' + s + 'z'] = sd * 0.22; T['knee' + s] = 0.06; T['ank' + s] = 0.9;
       });
       Object.assign(T, { headx: 0.15, heady: this.lieTurn ?? 1.0, torsox: 0, torsoz: 0 });
-      if (t > 0.55) { T.headx = -0.9; T.heady = Math.sin(t * 22) * 0.6 * Math.max(0, 1 - (t - 0.55) / 0.45); }
+      const t0 = (this.lieDur ?? 0.95) - 0.4;
+      if (style.lie === 'dazed' && t < t0) { T.headx = -0.45 + Math.cos(t * 4.5) * 0.25; T.heady = Math.sin(t * 4.5) * 0.7; }
+      if (t > t0) { T.headx = -0.9; T.heady = Math.sin(t * 22) * 0.6 * Math.max(0, 1 - (t - t0) / 0.45); }
       return { T, k: 55, c: 11 };
     }
     if (stage === 'push') {
@@ -656,6 +724,13 @@ export class CharacterRig {
     return { T, k: 70, c: 9 };
   }
 
+  // A new tumble: a style for each stage, and how long he lies there.
+  pickFall() {
+    const last = this.fallStyle ?? {};
+    this.fallStyle = Object.fromEntries(Object.entries(FALL_STYLES).map(([k, l]) => [k, pick(l, last[k])]));
+    this.lieDur = { flat: 0.95, angel: 1.9, pound: 1.5, dazed: 1.7 }[this.fallStyle.lie];
+    this.quirk = null;
+  }
   tumblePose(dt, stage, t, pitch) {
     const J = this.joints(), { T, k, c } = this.tumbleTargets(stage, t, pitch);
     this.t += dt;
@@ -885,6 +960,7 @@ export class CharacterRig {
       }
       an += A.ankle(leg.side);
       const bl = this.S.belly.v; hx = hx * (1 - bl) + 0.15 * bl; hz = hz * (1 - bl) + leg.side * 0.1 * bl; kn = kn * (1 - bl) + 0.15 * bl; an = an * (1 - bl) + 0.6 * bl;   // belly-sliding: legs out behind
+      kn += (this.bellyKick ?? 0) * (0.65 + 0.6 * Math.sin(this.t * 7 + leg.side * 1.6));   // (kicking his feet, chin in hands or swimming)
       leg.hip.rotation.x = hx; leg.hip.rotation.z = hz; leg.knee.rotation.x = kn; leg.ankle.rotation.x = an;
       // Toes: flat while planted; trailing (curled down) as the foot peels off, then cocked up
       // as it swings through to land heel first; splayed up in the air, curled down belly-sliding.
@@ -932,20 +1008,14 @@ export class CharacterRig {
     if (this.glance) { this.glance.t += dt; const u = this.glance.t / 0.85; if (u >= 1) this.glance = null; else glance = Math.sin(Math.PI * u) * this.glance.side; }
     out.headY = gazeYaw * out.gazeW * (1 - Math.abs(glance)) + glance * 1.5;
     out.torsoYaw = glance * 0.35;
-    // Idle fidgets, one after another once he's been still a few seconds.
-    let fid = 0, kind = null;
-    if (this.idleT > 4) {
-      const k = this.idleT - 4, slot = Math.floor(k / 3.4), u = (k % 3.4) / 2.6;
-      kind = ['tap', 'drum', 'sniff', 'grumble', 'scarf'][(slot + (this.fidgetSeed ??= Math.floor(Math.random() * 5))) % 5];
-      fid = u < 1 ? Math.sin(Math.PI * u) : 0;
-    }
-    fid = S.fidget.step(fid, dt);
-    if (kind === 'tap') ankle += 0;                             // (the tapping foot is set below)
-    if (kind === 'drum') for (const sd of [-1, 1]) addArm(sd, -0.85, -sd * 0.45, -1.7 + Math.sin(t * 22 + sd * 1.3) * 0.12, fid);
-    if (kind === 'sniff') { out.headX -= 0.3 * fid; out.headY += Math.sin(t * 11) * 0.06 * fid; }
-    if (kind === 'grumble') { out.headY += Math.sin(t * 8) * 0.3 * fid; out.hunch += 0.12 * fid; for (const sd of [-1, 1]) addArm(sd, 0, sd * 0.25, -0.3, fid); }
-    if (kind === 'scarf') addArm(1, -2.0, -0.25, -2.0 + Math.sin(t * 9) * 0.1, fid);
-    const tapFoot = kind === 'tap' ? fid * Math.max(0, Math.sin(t * 13)) * 0.35 : 0;
+    // Quirks: now and then, at random, he does something of his own accord (picks his nose,
+    // scratches an ear, sneezes, flings up a armful of powder...), chosen by what he's doing.
+    const belly0 = S.belly.v;
+    const where = c.quirks === false || sneak > 0.3 || c.throwT >= 0 || !c.onGround || belly0 > 0.05 || (c.slide ?? 0) > 0.05 || this.reaction || (mood.shiver ?? 0) > 0.3 ? null
+      : !moving ? 'idle' : run ? 'run' : c.depth > 0.3 ? 'wade' : 'walk';
+    const Q = this.quirkPose(dt, c, where, addArm, out);
+    const tapFoot = Q.tap;
+    ankle += Q.ankle;
     // A reaction: the smug hand-rub after a pilfer, head tilted, shoulders up.
     let rw = 0;
     if (this.reaction) { this.reaction.t += dt; const u = this.reaction.t / this.reaction.dur; if (u >= 1) this.reaction = null; else rw = Math.sin(Math.PI * Math.min(1, u * 1.3)); }
@@ -957,11 +1027,24 @@ export class CharacterRig {
     for (const sd of [-1, 1]) addArm(sd, -0.55, -sd * 0.35, -1.9, shiv * (1 - rw) * (moving ? 0.4 : 1));
     out.hunch += shiv * 0.12;
     out.squint = S.squint.step(mood.squint ?? 0, dt);
+    out.squint = Math.max(out.squint, Q.squint);
     // Belly-slide: arms out in front like a sledding superhero; no fidgets.
     const belly = S.belly.v;
     // (On a toboggan: hands down to grip its side rails instead, elbows a little bent.)
     const grip = c.grip ?? 0;
-    for (const sd of [-1, 1]) addArm(sd, -2.6, -sd * 0.25, 0.15, belly * (1 - grip));
+    // (Each slide in a style of his own: superhero, penguin, waving, chin in hands, swimming.)
+    if (belly < 0.15) this.bellyStyle = null;
+    else if (!this.bellyStyle) this.bellyStyle = pick(BELLY_STYLES, this.lastBelly), this.lastBelly = this.bellyStyle;
+    const bw = belly * (1 - grip), bs = this.bellyStyle ?? 'superman';
+    this.bellyKick = 0;
+    for (const sd of [-1, 1]) {
+      if (bs === 'superman') addArm(sd, -2.6, -sd * 0.25, 0.15, bw);
+      else if (bs === 'penguin') addArm(sd, 0.35, sd * 0.12, 0, bw);                               // arms back along his sides
+      else if (bs === 'wave') sd < 0 ? addArm(sd, -2.6, -sd * 0.2, 0.15, bw) : addArm(sd, -2.0 + Math.sin(t * 10) * 0.45, sd * 1.0, -0.5 + Math.sin(t * 10 + 1) * 0.3, bw);
+      else if (bs === 'chin') addArm(sd, -1.75, -sd * 0.42, -2.35, bw);                            // chin in his hands, feet kicking
+      else { const a = (t * 2.6) % 1, pull = Math.sin(Math.PI * a); addArm(sd, -2.9 + pull * 1.2, sd * (0.15 + pull * 1.1), -0.2 - pull * 0.9, bw); }   // breaststroke
+    }
+    if (bs === 'chin' || bs === 'swim') this.bellyKick = bw;
     for (const sd of [-1, 1]) addArm(sd, -1.2, sd * 0.1, -0.35, belly * grip);
     // Slipping about on ice: arms windmill for balance.
     const wm = S.windmill.step(c.onIce && !c.belly && c.speed > 1 ? Math.min(1, c.speed / 4) : 0, dt);
@@ -988,6 +1071,118 @@ export class CharacterRig {
     out.ankle = (side) => ankle + (side > 0 ? tapFoot : 0);
     return out;
   }
+
+  // ---------- quirks ----------
+  // Start one now (the game asks for one after a tumble: brushing himself off, or dizzy).
+  startQuirk(kind) {
+    const d = QUIRK_DUR[kind]; if (!d) return;
+    this.quirk = { kind, t: 0, dur: d * (0.85 + Math.random() * 0.3), side: Math.random() < 0.5 ? -1 : 1, fired: {}, where: 'any' };
+  }
+  // The current quirk's pose, added through addArm and onto out (head, hunch, drop, torso).
+  // where: 'idle' | 'walk' | 'wade' | 'run' | null (nothing allowed now). Each place has its own
+  // list and its own pace: idle ones come every few seconds once he's been standing a moment,
+  // walking ones every several seconds, and never the same one twice running.
+  quirkPose(dt, c, where, addArm, out) {
+    const res = { ankle: 0, tap: 0, squint: 0 }, t = this.t;
+    let q = this.quirk;
+    // A change of activity cuts the current one short (it eases out over a moment).
+    if (q && q.where !== 'any' && q.where !== where) q.t = Math.max(q.t, q.dur - 0.3);
+    if (q && !where && q.where === 'any' && !c.onGround) q.t = Math.max(q.t, q.dur - 0.3);
+    if (!q) {
+      if (where !== this.quirkWhere) { this.quirkWhere = where; this.quirkWait = where ? QUIRK_PACE[where][0] * (0.6 + Math.random() * 0.8) : 0; }
+      if (where && (this.quirkWait -= dt) <= 0) {
+        const kind = pick(QUIRKS[where], this.lastQuirk);
+        this.lastQuirk = kind;
+        this.startQuirk(kind); this.quirk.where = where;
+        const [lo, hi] = QUIRK_PACE[where];
+        this.quirkWait = lo + Math.random() * (hi - lo);
+      }
+      q = this.quirk;
+      if (!q) return res;
+    }
+    q.t += dt;
+    const u = q.t, D = q.dur, sd = q.side;
+    if (u >= D) { this.quirk = null; return res; }
+    const ss = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
+    const env = ss(0, 0.3, u) * ss(0, 0.35, D - u);                     // in and out
+    const win = (a, b, r = 0.15) => ss(a - r, a, u) * (1 - ss(b, b + r, u));   // a phase within it
+    const fire = (name, at, info) => { if (u >= at && !q.fired[name]) { q.fired[name] = true; this.onQuirk?.(name, info ?? this); } };
+    switch (q.kind) {
+      case 'nose': {      // a good dig, a look at the result, and a flick
+        const dig = win(0.3, D - 0.9), flick = win(D - 0.75, D - 0.4, 0.1);
+        addArm(sd, -2.05, -sd * 0.85, -2.3 + Math.sin(t * 17) * 0.07 * dig, env * (1 - flick));
+        addArm(sd, -1.2, sd * 0.55, -0.6, env * flick);
+        out.headX += 0.14 * env; out.headY += sd * 0.12 * dig; out.headZ += -sd * 0.08 * dig; res.squint = 0.55 * dig;
+        break;
+      }
+      case 'ear': {       // a vigorous scratch behind one ear, head leaning into it, eyes shut in bliss
+        const k = win(0.35, D - 0.35);
+        addArm(sd, -2.45 + Math.sin(t * 25 + 1) * 0.07 * k, sd * 0.85, -2.25 + Math.sin(t * 25) * 0.22 * k, env);
+        out.headZ += sd * 0.22 * env; out.headX += 0.06 * env; res.squint = 0.9 * k;
+        if (!c.moving) res.ankle += 0.1 * k;
+        break;
+      }
+      case 'yawn': {      // a big stretch, up on his toes
+        for (const s2 of [-1, 1]) addArm(s2, -2.95, s2 * 0.35, -0.2, env);
+        out.hunch -= 0.24 * env; out.headX -= 0.38 * env; out.drop -= 0.03 * env; res.ankle += 0.3 * env; res.squint = env;
+        fire('yawn', 0.4);
+        break;
+      }
+      case 'look': {      // inspects his claws, then buffs them on his chest
+        const buff = win(D * 0.6, D - 0.3);
+        addArm(sd, -1.55, -sd * 0.45, -1.8, env * (1 - buff));
+        addArm(sd, -0.7 + Math.sin(t * 16) * 0.12 * buff, -sd * 0.5, -1.9, env * buff);
+        out.headX += 0.3 * env; out.headY += sd * 0.3 * env * (1 - buff);
+        break;
+      }
+      case 'tap': res.tap = env * Math.max(0, Math.sin(t * 13)) * 0.35; out.headY += Math.sin(t * 1.3) * 0.2 * env; break;   // impatient foot
+      case 'drum': for (const s2 of [-1, 1]) addArm(s2, -0.85, -s2 * 0.45, -1.7 + Math.sin(t * 22 + s2 * 1.3) * 0.12, env); break;
+      case 'sniff': out.headX -= 0.3 * env; out.headY += Math.sin(t * 11) * 0.06 * env; break;
+      case 'grumble': out.headY += Math.sin(t * 8) * 0.3 * env; out.hunch += 0.12 * env; for (const s2 of [-1, 1]) addArm(s2, 0, s2 * 0.25, -0.3, env); break;
+      case 'scarf': addArm(1, -2.0, -0.25, -2.0 + Math.sin(t * 9) * 0.1, env); break;
+      case 'belly': {     // walking along rubbing his tummy (thinking about pie)
+        addArm(sd, -0.3 + Math.sin(t * 7) * 0.12, -sd * 0.55 + Math.cos(t * 7) * 0.1, -1.25, env);
+        out.headX += 0.1 * env; res.squint = 0.45 * env;
+        break;
+      }
+      case 'sneeze': {    // ah... ah... (head back, eyes screwing up) ...CHOO! (doubled over, hands to his snout)
+        const wind = ss(0.05, 0.85, u) * (1 - ss(0.86, 0.92, u)), choo = win(0.9, 1.2, 0.05), after = ss(1.15, 1.6, u);
+        out.headX += -0.42 * wind + 0.6 * choo; out.hunch += -0.16 * wind + 0.42 * choo; res.squint = Math.max(wind, choo);
+        for (const s2 of [-1, 1]) addArm(s2, -0.35 * wind - 1.85 * choo, s2 * 0.15 * wind - s2 * 0.34 * choo, -0.4 * wind - 2.2 * choo, env);
+        out.headY += Math.sin(t * 24) * 0.22 * after * env;
+        fire('sneezeIn', 0.05); fire('sneeze', 0.92);
+        break;
+      }
+      case 'fling': {     // scoops an armful of powder and flings it up over his head (and wears it)
+        const scoop = win(0.05, 0.45, 0.12), up = win(0.5, 0.8, 0.1), shake = win(0.95, D - 0.2);
+        for (const s2 of [-1, 1]) { addArm(s2, -0.45, s2 * 0.12, -0.25, env * scoop); addArm(s2, -3.0, s2 * 0.5, -0.15, env * up); }
+        out.hunch += 0.45 * scoop - 0.22 * up; out.drop += 0.08 * scoop; out.headX -= 0.3 * up;
+        out.headY += Math.sin(t * 21) * 0.45 * shake; res.squint = Math.max(up, shake);
+        fire('fling', 0.62);
+        fire('shake', 1.0);
+        break;
+      }
+      case 'headshake': out.headY += Math.sin(t * 22) * 0.5 * env; out.torsoYaw += Math.sin(t * 22 + 0.5) * 0.12 * env; res.squint = env; fire('shake', 0.25); break;
+      case 'lookback': out.headY += sd * 1.25 * env; out.torsoYaw += sd * 0.35 * env; break;   // a glance over his shoulder
+      case 'brush': {     // after a tumble: brushing the snow off his chest and arms
+        const a = Math.sin(t * 13);
+        for (const s2 of [-1, 1]) addArm(s2, -0.9 + a * s2 * 0.25, -s2 * 0.42, -1.65 + Math.cos(t * 13) * 0.2, env);
+        out.headX += 0.28 * env; out.hunch += 0.1 * env;
+        if (((u * 3.5) | 0) !== q.lastBrush && env > 0.5) { q.lastBrush = (u * 3.5) | 0; this.onQuirk?.('brush', this); }
+        break;
+      }
+      case 'dizzy': {     // after a tumble: head going round, swaying, arms out to steady himself
+        const k = env * (1 - ss(0, D, u) * 0.6);
+        out.headY += Math.sin(t * 5.5) * 0.35 * k; out.headZ += Math.cos(t * 5.5) * 0.25 * k; out.shiver += Math.sin(t * 5.5 + 1) * 0.09 * k;
+        for (const s2 of [-1, 1]) addArm(s2, -0.3, s2 * 0.55, -0.2, k);
+        res.squint = 0.5 * k;
+        break;
+      }
+    }
+    return res;
+  }
+  // A hand's world position (side -1 left, 1 right), three.js coordinates.
+  handWorld(side, out = new THREE.Vector3()) { return this.arms[side < 0 ? 0 : 1].hand.getWorldPosition(out); }
 
   // Secondary motion: things hanging off him lag behind his movements and carry on after.
   //   fur: each region's strands are pushed opposite to that region's acceleration (a spring
