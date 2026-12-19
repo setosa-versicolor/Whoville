@@ -326,6 +326,7 @@ class Bakery {
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(rt); renderer.render(scene, pt.vcam); renderer.setRenderTarget(prev);
     pt.ext.visible = showExt; this.group.visible = showRoom;
+    return inside;   // (looking out at the town: that drew this frame's shadow maps, which the main view can reuse)
   }
 
   // ---------- the room's physics ----------
@@ -868,5 +869,5 @@ export class Missions {
   }
   get(id) { return this.list[id] ?? null; }
   // Before each frame is drawn: the bakery's windows (see Bakery.beforeRender).
-  beforeRender(renderer, camera, dt) { this.list.bakery.beforeRender(renderer, camera, dt); }
+  beforeRender(renderer, camera, dt) { return this.list.bakery.beforeRender(renderer, camera, dt); }
 }

@@ -619,8 +619,14 @@ function frameBody() {
   setText('where', `${whereAmI()} · ${wind.describe()}`);
   drawMinimap();
   if (performance.now() > topT) { topT = performance.now() + 250; placeTopPanels(); }
-  missions.beforeRender(renderer, camera, dt);   // (views through windows into somewhere else: the bakery's)
+  const lookedOut = missions.beforeRender(renderer, camera, dt);   // (views through windows into somewhere else: the bakery's)
+  // From inside the bakery its windows show the town, drawn just now with this frame's shadow
+  // maps. Those don't depend on the camera, so the main view reuses them rather than drawing
+  // the sun's and the lamp's shadows a second time.
+  const sunAuto = sun.shadow.autoUpdate, spotAuto = lampSpot.shadow.autoUpdate;
+  if (lookedOut) sun.shadow.autoUpdate = lampSpot.shadow.autoUpdate = false;
   post.render(dt);
+  sun.shadow.autoUpdate = sunAuto; lampSpot.shadow.autoUpdate = spotAuto;
   // Things first drawn just now: let go of their JavaScript copies too (gpumem.js).
   if (memSave && (sweepT += dt) > 4) { sweepT = 0; freedMB += Math.round(freeUploaded(scene, renderer) / 1048576); }
 }
