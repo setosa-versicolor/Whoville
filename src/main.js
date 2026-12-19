@@ -135,6 +135,28 @@ const nearLamps = [], lampTmp = new THREE.Vector3();
 const bulbLights = [];
 let bulbTick = 0;
 if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLight('#ffffff', 0, 4.5, 2); scene.add(bl); bulbLights.push(bl); }
+// By day the lights above are all at intensity 0, but the renderer still works through every
+// one of them for every pixel. So when none of them is lit (by day, outside the shops, with no
+// constable's beacon or lair lantern burning) they leave the scene altogether, and come back the
+// moment one is needed. Only two sets ever occur (all of them, or none), and the warm-up behind
+// the loading screen prepares the shaders for both, so the switch doesn't stall. ?dayoff=0 keeps
+// them in all day.
+const dayOff = params.get('dayoff') !== '0', nightSet = [];
+let nightOn = true, nightHold = 0;
+function collectNightLights() {   // (every lamp, bulb, beacon and lantern light: not the sun or the sky)
+  nightSet.length = 0;
+  scene.traverse((o) => { if ((o.isPointLight || o.isSpotLight) && (o.layers.mask & 1)) nightSet.push(o); });
+}
+function showNightLights(on) { if (on === nightOn) return; nightOn = on; for (const l of nightSet) l.visible = on; }
+function updateNightLights() {
+  if (!dayOff) return;
+  if (!nightSet.length) collectNightLights();
+  let lit = mode === 'night' || !!indoorLights;
+  for (let i = 0; !lit && i < nightSet.length; i++) lit = nightSet[i].intensity > 0.001;
+  const now = performance.now();
+  if (lit) nightHold = now + 2000;   // (out a couple of seconds after the last one goes dark)
+  showNightLights(now < nightHold);
+}
 let indoorLights = null;   // (inside a shop: its own lights, borrowed from the pool)
 function updateLampLights(time) {
   if (indoorLights) {
@@ -582,6 +604,7 @@ function frameBody() {
   // An unlit spotlight casts no shadow worth drawing: skip its shadow map (a whole extra pass over
   // the town) by day and away from the lamps. (Turning castShadow itself off would rebuild every shader.)
   lampSpot.shadow.autoUpdate = lampSpot.intensity > 0.001;
+  updateNightLights();
   heist.update(dt);
   setText('sacks', `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`);
   $('balance').classList.toggle('on', player.load > 0);
@@ -897,10 +920,13 @@ tap($('pickStory'), () => { show(null); paused = true; story.start(openMenu); })
 houses.releaseBuild?.();   // (the house build pieces: drawn from the merged meshes now)
 const memSave = GPU && !params.has('keepgeo');
 let freedMB = 0;
+if (dayOff) collectNightLights();   // (all of them exist by now)
 if (memSave) {
-  try { freedMB = Math.round(await warmUp(scene, renderer, () => post.render(0), (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
+  try { freedMB = Math.round(await warmUp(scene, renderer, () => { if (dayOff) { showNightLights(false); post.render(0); showNightLights(true); } post.render(0); }, (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
   catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); }
 }
+// (Without the slice-by-slice warm-up, at least prepare what's in view for both light sets.)
+if (dayOff && !(memSave && renderer.backend?.isWebGPUBackend)) { showNightLights(false); post.render(0); showNightLights(true); post.render(0); }
 await loadStep('Almost ready…', 1);
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)

@@ -132,6 +132,8 @@ two in, and **G** summons one on demand.
   any number) pins it. Big town-wide meshes and the forest are cut into tiles at load, so the
   parts out of view aren't drawn; `?chunks=0` keeps them whole. Big static geometry stores
   each distinct vertex once (about 400 MB less GPU memory, same picture; `?weld=0` to compare).
+  By day the lamp, bulb and beacon lights leave the scene while none of them is lit
+  (`?dayoff=0` keeps them in).
   See `docs/performance-review.md`.
 
 - **WebGPU renderer (the default):** the game runs on three.js's WebGPU renderer (`src/gpu.js`),

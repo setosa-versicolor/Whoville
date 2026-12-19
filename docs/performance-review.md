@@ -92,6 +92,14 @@ render targets). Now about 0.73 GB (item 10).
    those further (8-bit normals, 8-bit colours, a smaller atlas) would change the picture,
    if only slightly, so it's left alone.
 
+11. **Night lights out of the scene by day.** The 17 lamp, bulb, beacon and lantern lights sat at
+   intensity 0 all day, still worked through for every pixel. Whenever none of them is lit (by
+   day, outside the shops, no beacon or lair lantern burning), they now leave the scene, and
+   return the moment one is needed. Only two light sets ever occur, and the loading-screen
+   warm-up prepares the shaders for both, so switching doesn't stall. Day frames came out
+   about 20 % quicker on the software renderer used for testing (which, like a weak GPU,
+   pays per pixel); the picture is the same. `?dayoff=0` keeps them in all day.
+
 Result: the daytime test frame went from 684 → 566 draw calls and **18.4M → 12.4M triangles**
 with fixes 1–7, and to **8.9M** with the tiles. At night, with the lamp shadow on, the tiles took
 the frame from 17.3M to 12.1M triangles (sun shadow 4.3M, lamp shadow 2.6M), for about 120 more
@@ -107,6 +115,7 @@ lantern. three.js's WebGPU renderer evaluates **every light for every lit pixel*
 material, including lights at intensity 0 and pixels far beyond a light's range. By day all 19
 are at intensity 0, and they still cost full price. At 2× pixel ratio that is likely the largest
 per-pixel cost in the game.
+*By day this is now fixed (item 11); at night all 19 are still evaluated everywhere.*
 Options, best first:
 - three's tiled lighting (`TiledLighting` / `TiledLightsNode` in the addons) gives each screen
   tile its own short light list.
