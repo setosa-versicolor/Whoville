@@ -331,24 +331,34 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   // eases across cells instead of jumping at their edges (that drew the grid as creases).
   // Footprints add their own slope per pixel, below.
   const baseAt = (q) => { const m = sample(q); return m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35))); };   // far away it tucks under the ground's own snow
-  const e = 1.0;
+  // (Taken farther apart out where the vertices are, so it's as smooth as the shape they make.)
+  const e = max(float(1.0), attribute('aSpacing', 'float'));
   const hL = baseAt(xz.sub(vec2(e, 0))), hR = baseAt(xz.add(vec2(e, 0))), hD = baseAt(xz.sub(vec2(0, e))), hU = baseAt(xz.add(vec2(0, e)));
-  const objN = normalize(vec3(hL.sub(hR), 2 * e, hD.sub(hU)));
+  const objN = normalize(vec3(hL.sub(hR), e.mul(2), hD.sub(hU)));
   const m0 = sample(xz), ft0 = fadeTrail(xz), t0 = trailSoft(xz);
+  // The snow's depth averaged over the gap between vertices (a 3×3 tent, as trailSoft): out
+  // where they're farther apart than the snow map's cells, a steep drift read at single points
+  // would come out a different shape each time the mesh moves on with him (the vertices land on
+  // different spots), so steep banks seemed to crawl and their edges to grow teeth.
+  const dsr = attribute('aSpacing', 'float').mul(0.5);
+  let dSum = m0.y.mul(4);
+  for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) dSum = dSum.add(sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)))).y.mul(w));
+  const d0 = dSum.div(16);
   // The surface before anything pressed into it: walls and steps are judged on this, never on the
   // prints, so the sides of a deep print or trench stay solid snow instead of opening into holes.
-  const hBase = m0.x.add(m0.y).sub(fadeFar(xz).mul(m0.y.add(0.35)));
+  const hBase = m0.x.add(d0).sub(fadeFar(xz).mul(d0.add(0.35)));
   // Pressed down by prints (to 15% of the depth at most), pushed up by rims and mounds.
   // (G below 0: snow that slid away, see makeSlump.)
-  const hC = hBase.sub(m0.y.mul(clamp(t0.r, 0, 1)).mul(0.85).mul(ft0)).add(clamp(t0.g, m0.y.div(-0.22), GMAX).mul(0.22).mul(ft0));
+  const hC = hBase.sub(d0.mul(clamp(t0.r, 0, 1)).mul(0.85).mul(ft0)).add(clamp(t0.g, d0.div(-0.22), GMAX).mul(0.22).mul(ft0));
   // Packed into one varying: GPUs allow only ~16 values between the vertex and pixel stages, and
   // with the shadow lookups five separate ones overflowed it (the cover then silently didn't draw).
   // (Each value gets its own slot: packing two into one number broke where the GPU blended it
   // between vertices, drawing thin false lines along every step in the packed value.)
   const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, m0.z));
   // (The normal travels as x and z only, y rebuilt below, to make room for the base height.)
-  const vNS = varying(vec4(objN.x, objN.z, m0.w, hBase));
-  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.z, vBase = vNS.w;
+  // (w: the ground itself, under the snow, for where the cover gives way: see colorNode.)
+  const vNS = varying(vec4(objN.x, objN.z, m0.w, m0.x));
+  const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.z, vGround = vNS.w;
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
   mat.positionNode = vec3(xz.x, hC, xz.y);
@@ -399,8 +409,10 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   // Prints and lumps in the light; snow cut away where it would hang down a wall.
   mat.colorNode = Fn(() => {
     // Where the ground is too steep to hold snow (a wall, a step between two legs of a hairpin; the
-    // bake marks those), the cover gives way.
-    const bp = vec3(positionWorld.x, vBase, positionWorld.z);
+    // bake marks those), the cover gives way. (Judged on the ground, not the snow on it: a tall
+    // drift banked steeply against a house is snow, and was cut away in triangles, showing what
+    // was under it.)
+    const bp = vec3(positionWorld.x, vGround, positionWorld.z);
     const fN = normalize(cross(dFdx(bp), dFdy(bp)));
     If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
     return col;
