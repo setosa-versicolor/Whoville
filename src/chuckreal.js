@@ -62,14 +62,16 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = 
 // A fur mesh made ready for the hair-card look: wider cards (each holds many hairs now), with
 // tangents for the stretched highlight.
 // len: how much longer than the game's (the coat 1.55: longer and fuller; the velvet and brows less).
+// (Marked on the mesh: a geometry's clones share its userData object.)
 export function prepRealFur(mesh, { len = 1.55 } = {}) {
-  prepFurMesh(mesh);
-  if (mesh.geometry.userData.real) return;
-  const g = mesh.geometry;
+  if (!mesh.isInstancedMesh || mesh.userData.realFur || mesh.geometry.attributes.aLen) return;
+  const g = mesh.geometry = mesh.geometry.clone();
   g.scale(1.5, len, 1);   // (wider, as it holds many hairs; and longer)
   g.computeVertexNormals(); g.computeTangents();
-  g.userData.real = true;
+  prepFurMesh(mesh);      // (the per-strand values, and everything packed into few buffers)
+  mesh.userData.realFur = true;
 }
+
 
 // The fur's material: the game's own (its sway in the wind, inertia, snow), relit as hair.
 // color: this fur's own colour (linear rgb), in place of the coat's (the velvet on his face is

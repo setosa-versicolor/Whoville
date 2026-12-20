@@ -331,6 +331,25 @@ export function prepFurMesh(mesh) {
   mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(len, 1));
   mesh.geometry.setAttribute('aUp', new THREE.InstancedBufferAttribute(up, 1));
   mesh.geometry.setAttribute('aPatch', new THREE.InstancedBufferAttribute(patch, 1));
+  packFur(mesh.geometry);
+}
+// WebGPU on phones allows only 8 vertex buffers per draw, and fur reads up to 11 attributes (the
+// draw is refused over 8, and the fur not drawn). So the per-vertex attributes share one buffer,
+// and the per-strand ones (length, upness, patch) another: 4 buffers with the instance matrix and
+// colour.
+function packFur(g) {
+  const pack = (names, instanced) => {
+    const list = names.map((n) => [n, g.attributes[n]]).filter(([, a]) => a && !a.isInterleavedBufferAttribute);
+    if (list.length < 2) return;
+    const count = list[0][1].count, stride = list.reduce((s, [, a]) => s + a.itemSize, 0), data = new Float32Array(count * stride);
+    let off = 0;
+    for (const [, a] of list) { for (let i = 0; i < count; i++) for (let k = 0; k < a.itemSize; k++) data[i * stride + off + k] = a.getComponent(i, k); off += a.itemSize; }
+    const ib = instanced ? new THREE.InstancedInterleavedBuffer(data, stride, 1) : new THREE.InterleavedBuffer(data, stride);
+    off = 0;
+    for (const [n, a] of list) { g.setAttribute(n, new THREE.InterleavedBufferAttribute(ib, a.itemSize, off)); off += a.itemSize; }
+  };
+  pack(['position', 'normal', 'uv', 'color', 'aT', 'tangent'], false);
+  pack(['aLen', 'aUp', 'aPatch'], true);
 }
 // lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for backlight.
 export function furNodeMaterial(src, { lamps = null } = {}) {
