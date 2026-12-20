@@ -333,8 +333,7 @@ export function prepFurMesh(mesh) {
   mesh.geometry.setAttribute('aPatch', new THREE.InstancedBufferAttribute(patch, 1));
 }
 // lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for backlight.
-// clean: no frost at all while he has none (the studio's realistic look; see the note on frost).
-export function furNodeMaterial(src, { lamps = null, clean = false } = {}) {
+export function furNodeMaterial(src, { lamps = null } = {}) {
   const U = src.userData.fur, m = new THREE.MeshStandardNodeMaterial();
   copyBasics(m, src);
   const uWind = reference('value', 'vec3', U.uWind), uTime = reference('value', 'float', U.uTime), uGust = reference('value', 'float', U.uGust);
@@ -350,10 +349,8 @@ export function furNodeMaterial(src, { lamps = null, clean = false } = {}) {
   if (U.uInertia && new URLSearchParams(location.search).get('inertia') !== '0') sway = sway.add(reference('value', 'vec3', U.uInertia));
   m.vertexNode = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(wp.add(sway.mul(tip).mul(hairLen)), 1)));
   let snowy = uSnow.mul(smoothstep(-0.2, 0.7, upness)).mul(smoothstep(0.35, 0.9, aT));
-  // (Note: with no cover at all, strands whose patch value is under 0.35 still come out partly
-  // frosted; clean takes that away.)
-  let frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1));
-  if (clean) frost = frost.mul(smoothstep(0, 0.05, uCover));
+  // (none at all with no cover: the patches under 0.35 started part-frosted)
+  const frost = smoothstep(patchK.sub(0.35), patchK.add(0.1), uCover.mul(1.1)).mul(smoothstep(0, 0.05, uCover));
   snowy = max(snowy, frost.mul(mix(0.55, 0.97, smoothstep(0.1, 0.9, aT))));
   // Slush soaks the fur on his feet and lower legs: darker, slicker, clumped.
   const wetK = U.uWet ? reference('value', 'float', U.uWet).mul(float(1).sub(smoothstep(0.15, 0.55, wp.y.sub(reference('value', 'float', U.uFeetY))))) : float(0);

@@ -188,7 +188,8 @@ function furMaterial(uniforms) {
     float patchK = 0.5;
   #endif
   // Soft, uneven frosting: neighbouring patches blend, tips whitest, roots still a little green.
-  float frost = smoothstep(patchK - 0.35, patchK + 0.1, uCover * 1.1);
+  // (none at all with no cover: the patches under 0.35 started part-frosted)
+  float frost = smoothstep(patchK - 0.35, patchK + 0.1, uCover * 1.1) * smoothstep(0.0, 0.05, uCover);
   vSnowy = max(vSnowy, frost * mix(0.55, 0.97, smoothstep(0.1, 0.9, aT)));
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;`);

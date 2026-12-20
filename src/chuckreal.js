@@ -74,7 +74,7 @@ export function prepRealFur(mesh) {
 // color: this fur's own colour (linear rgb), in place of the coat's (the velvet on his face is
 // his skin's green, without the coat's dark roots and pale tips; his brows are brown).
 export function realFurMaterial(src, { color = null } = {}) {
-  const base = furNodeMaterial(src, { clean: true }), C = hairCardTextures();
+  const base = furNodeMaterial(src), C = hairCardTextures();
   const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide });
   m.vertexNode = base.vertexNode;
   const a = texture(C.alpha, uv()), t = attribute('aT', 'float');
