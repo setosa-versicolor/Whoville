@@ -86,7 +86,8 @@ export class Snowballs {
         }
         if (hitA) { this.splat(s, 30, 0.6); if (this.folk.hit(hitA)) this.onHit?.(hitA); break; }
         // The ground, a wall, a tree trunk.
-        if (z < L.topSurface(x, y) + L.snowDepthAt(x, y) * 0.5 || this.heist.blocked(x, y, z, ox, oy)) { this.splat(s); break; }
+        if (z < L.topSurface(x, y) + L.snowDepthAt(x, y) * 0.5) { this.onGround?.(x, y, Math.atan2(s.v.y, s.v.x), Math.hypot(s.v.x, s.v.y, s.v.z)); this.splat(s); break; }
+        if (this.heist.blocked(x, y, z, ox, oy)) { this.splat(s); break; }
       }
       if (s.live) s.mesh.position.set(s.p.x, s.p.z, -s.p.y);
     }

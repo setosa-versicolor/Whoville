@@ -359,6 +359,17 @@ export class Townsfolk {
       if (a.person.action === 'walk' || a.person.action === 'run' || a.person.action === 'panic') this.separate(a, live);
       if (a.alarm?.carry?.length) this.placeCarry(a);
       a.z += (this.ground(a.x, a.y) - a.z) * Math.min(1, dt * 12);
+      // Footprints: a boot every stride, left and right in turn. (Only near Chuck: the snow keeps
+      // prints just round him, and a print farther off would land in the wrong place.)
+      const moved = Math.hypot(a.x - ox, a.y - oy);
+      if (this.onStep && moved > 0 && moved < 1 && a.stun <= 0) {
+        a.stride = (a.stride ?? Math.random() * 0.6) + moved;
+        const run = moved / dt > 3.2, len = run ? 0.95 : 0.66;
+        if (a.stride > len) {
+          a.stride -= len; a.foot = -(a.foot || 1);
+          if (a.dist < 26) this.onStep(a.x - Math.sin(a.heading) * a.foot * 0.14, a.y + Math.cos(a.heading) * a.foot * 0.14, a.z, a.heading, a.foot, run, a.officer);
+        }
+      }
     }
 
     // Level of detail: the nearest few as full rigs, the rest as one mesh each.

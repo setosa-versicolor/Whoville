@@ -99,12 +99,16 @@ two in, and **G** summons one on demand.
 
 - **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
   snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up
-  snow (rims, mounds). A dense snow blanket, about 12 cm between points, follows Chuck
+  snow (rims, mounds). Powder mostly squashes down, so only a little is shoved up round a print.
+  Everyone leaves marks, not just Chuck: the townsfolk's and constables' boots, the toboggan's
+  flat groove (and two furrows behind it when he brakes with his heels), and the dent where a
+  snowball lands. A dense snow blanket, about 12 cm between points, follows Chuck
   and reads the trail map in its vertex shader, so prints have real depth, shading and rims.
   The sides of prints and trenches are solid snow that slumps a little, as loose powder does, so
   you never see through the blanket however deep he wades. Pressed snow is bluer. Fresh
-  snowfall fills prints back in over a few minutes. He sinks into the snow, and deep snow
-  slows him down.
+  snowfall fills prints back in over a few minutes: faster while it snows hard, and faster in
+  sheltered spots (the deep drifts by houses and walls) than out in the open, where the wind
+  wears heaps down instead. He sinks into the snow, and deep snow slows him down.
 - **Settled snow** (`settle.js`): how deep the snow lies is simulated once, at load, rather
   than set by rule. A snowfall on the wind leaves less on exposed ground and builds drifts in
   the lee of houses, walls and ridges, with a gentle unevenness over it all (but never in front
@@ -117,10 +121,13 @@ two in, and **G** summons one on demand.
 - **Loose snow, live** (`gpusnow.js`): round Chuck, disturbed snow keeps moving. Wherever it
   stands steeper than snow can hold, loose snow slides to its lower neighbours: the walls of a
   trench he ploughs slump into it, tall rims and flung clumps crumble, a clump from a roof
-  spreads, and snow knocked loose on a slope runs downhill. Snow is a little sticky, so a
-  footprint's crisp edge holds. No snow is made or lost; snow sliding into a print fills it,
-  and pressed snow stays put. It runs on the GPU for a few seconds after each disturbance,
-  within about 20 m of him (`?slump=0` turns it off; not on `?gpu=0`).
+  spreads, and snow knocked loose on a slope runs downhill. It depends on the snow's age:
+  freshly stirred-up powder barely sticks and slumps to about 36°, and snow already sliding
+  keeps going down to about 27°, so a slide that starts on a slope runs on down it; after half
+  a minute it has set, and holds a steep wall. Small lumps in a rim survive (steepness is
+  judged over a few cells). No snow is made or lost; snow sliding into a print fills it, and
+  pressed snow stays put. It runs on the GPU for a few seconds after each disturbance, in a
+  square about 26 m across round him (`?slump=0` turns it off; not on `?gpu=0`).
 - **Falling snow** (`flakes.js`): GPU flakes that fall at their own speeds, tumble, and get
   shoved together by gusts. **Spindrift** streams along the ground when it blows hard.
 - **Roof snow** (`houses.js`, `particles.js`): heavy overhanging caps with sagging lips, drips

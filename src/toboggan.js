@@ -179,6 +179,26 @@ export class Toboggan {
     // (local +z is the nose: s.h in world terms)
   }
 
+  // Its track in the snow: the flat bottom presses a wide, shallow groove (it rides on top of the
+  // snow, so mostly squashing it down), and when he brakes his heels plough two furrows behind.
+  track() {
+    const s = this.s, tr = this.ctx.trail;
+    if (!tr || s.air) { this.trk = null; return; }
+    const t = this.trk ??= { x: s.x, y: s.y, h: s.h };
+    const dl = Math.hypot(s.x - t.x, s.y - t.y);
+    if (dl > 2.5) { Object.assign(t, { x: s.x, y: s.y, h: s.h }); return; }   // (put back at the top: start afresh)
+    if (dl < 0.35) return;
+    const d = this.ctx.L.snowDepthAt(s.x, s.y);
+    if (d > 0.05) {
+      tr.furrow(t.x, -t.y, s.x, -s.y, 0.82, 0.2, 0.12);
+      if (s.brakeK > 0.3) {
+        const back = (x, y, h, k) => [x - Math.cos(h) * 1.15 - Math.sin(h) * k * 0.42, y - Math.sin(h) * 1.15 + Math.cos(h) * k * 0.42];
+        for (const k of [-1, 1]) { const a = back(t.x, t.y, t.h, k), b = back(s.x, s.y, s.h, k); tr.furrow(a[0], -a[1], b[0], -b[1], 0.2, 0.6 * s.brakeK, 0.5); }
+      }
+    }
+    Object.assign(t, { x: s.x, y: s.y, h: s.h });
+  }
+
   // ---------- riding ----------
   step(dt) {
     const { player, heist, folk, puffs } = this.ctx, s = this.s, k = player.keys;
@@ -223,6 +243,7 @@ export class Toboggan {
       for (const k2 of [-1, 1]) puffs.kick(bx + sx * k2, -(by + sy * k2), s.z + 0.1, Math.atan2(s.vy, s.vx) + k2 * 0.5, true, 2 + Math.round(sp / 5));
     }
     this.place();
+    this.track();
     // Chuck, belly-down on top, his feet at the back of the toboggan.
     const tail = -LEN / 2 + 0.2, rz = s.z + s.lift + 0.22, fx = s.x + Math.cos(s.h) * tail, fy = s.y + Math.sin(s.h) * tail;
     player.pos = { x: fx, y: fy, z: rz };

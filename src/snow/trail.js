@@ -13,8 +13,8 @@ varying vec2 vUv;
 uniform float uPress, uRim, uMode;
 void main() {
   vec2 q = (vUv - 0.5) * 2.0 * 1.7;          // footprint edge at |q| = 1
-  if (uMode < 0.5) {
-    // Foot: a rounded oval, slightly wider at the toe.
+  if (uMode < 0.5 || uMode > 2.5) {
+    // Foot (or boot): a rounded oval, slightly wider at the toe.
     q.y *= 1.0 + 0.18 * q.x;
     float d = length(q);
     float press = (1.0 - smoothstep(0.72, 1.0, d)) * uPress;
@@ -72,8 +72,9 @@ export class TrailMap {
   }
 
   // A footprint at three.js (x, z), long axis along `heading` (world angle), sizes in meters.
-  // extra (WebGPU): { side: -1 left / 1 right, kick: 0 walking .. 1 running, seed } shape the print.
-  stamp(x, z, heading, len, wid, press, rim, extra = {}) { this.queue.push({ x, z, rot: -heading, len, wid, press, rim, mode: 0, side: extra.side ?? 0, kick: extra.kick ?? 0, seed: extra.seed ?? Math.random() }); }
+  // extra (WebGPU): { side: -1 left / 1 right, kick: 0 walking .. 1 running, seed } shape the print;
+  // boot: a townsperson's boot (an oval sole and heel, no toes), also a snowball's dent.
+  stamp(x, z, heading, len, wid, press, rim, extra = {}) { this.queue.push({ x, z, rot: -heading, len, wid, press, rim, mode: extra.boot ? 3 : 0, side: extra.side ?? 0, kick: extra.kick ?? 0, seed: extra.seed ?? Math.random() }); }
   // A stretch of trench plowed through deep snow, from (x0, z0) to (x1, z1) (WebGPU; a print otherwise).
   furrow(x0, z0, x1, z1, wid, press, rim) {
     const len = Math.hypot(x1 - x0, z1 - z0) + wid * 0.6;
@@ -101,6 +102,8 @@ export class TrailMap {
     if (this.needsClear) { renderer.setClearColor(0x000000, 0); renderer.clear(true, false, false); this.needsClear = false; }
     if (decay) {
       this.decayMat.uniforms.uK.value = 1 - Math.exp(-this.decayT * this.refill);
+      // (The WebGPU refill varies with shelter and the snowfall: see gpusnow.js makeRefill.)
+      if (this.decayMat.uniforms.uDT) { this.decayMat.uniforms.uDT.value = this.decayT * this.refill; this.decayMat.uniforms.uFall.value = this.wind?.snowfall ?? 0.5; }
       renderer.render(this.decayScene, this.camera);
       this.decayT = 0;
     }
@@ -171,7 +174,8 @@ TrailMap.prototype.toGPU = function (T, N) {
     const heel = ell(vec2(-0.48, 0), vec2(0.42, 0.44)), sole = ell(vec2(0.12, 0), vec2(0.55, 0.52));
     const toe = (y) => ell(vec2(0.74, y), vec2(0.2, 0.17));
     const toes = min(min(toe(-0.32), toe(0.0)), toe(0.32));
-    const dFoot = min(min(heel, sole), toes.mul(1.05)).add(nz(q0, 3.5, 1).mul(0.14)).add(nz(q0, 9, 2).mul(0.05));
+    const boot = min(heel, ell(vec2(0.18, 0), vec2(0.72, 0.5)));
+    const dFoot = select(u.uMode.greaterThan(2.5), boot, min(min(heel, sole), toes.mul(1.05))).add(nz(q0, 3.5, 1).mul(0.14)).add(nz(q0, 9, 2).mul(0.05));
     const inFoot = float(1).sub(smoothstep(0.78, 1.0, dFoot));
     // Walking sinks the heel; running digs in the toes. Packed snow is clumpy, not smooth.
     const heelT = smoothstep(0.3, -0.6, q0.x), toeT = smoothstep(0.2, 0.8, q0.x);
@@ -209,7 +213,11 @@ TrailMap.prototype.toGPU = function (T, N) {
       .mul(smoothstep(-0.3, 0.4, wn(10, 7)).mul(0.9).add(0.3)).mul(u.uRim);
     // ---- a mound (a clump that fell from a roof or branch) ----
     const mound = float(1).sub(smoothstep(0, 1, length(q0).div(1.6).add(nz(q0, 3, 8).mul(0.15)))).mul(u.uRim);
-    mat.colorNode = select(u.uMode.lessThan(0.5), vec4(press, rim, 0, 1), select(u.uMode.lessThan(1.5), vec4(0, mound, 0, 1), vec4(fPress, fRim, 0, 1)));
+    // B: how fresh the snow is (just stirred up: loose and quick to slide, see gpusnow.js makeSlump),
+    // 1 wherever anything was pressed or heaped. A: moving, 1 where snow was shoved up or thrown.
+    const on = (a) => clamp(a.mul(12), 0, 1);
+    const isPrint = u.uMode.lessThan(0.5).or(u.uMode.greaterThan(2.5));
+    mat.colorNode = select(isPrint, vec4(press, rim, on(max(press, rim)), on(rim)), select(u.uMode.lessThan(1.5), vec4(0, mound, on(mound), on(mound)), vec4(fPress, fRim, on(max(fPress, fRim)), on(fRim))));
     mat.uniforms = u;   // same shape as the GLSL version: .uniforms.uPress.value etc.
     m.material = mat; m.geometry = geo;
   }
