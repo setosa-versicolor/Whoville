@@ -201,7 +201,7 @@ function furMaterial(uniforms) {
 // grow in locks: a few strands from around one spot, combed the same way with their tips drawn
 // together, each lock its own shade (some yellower, some bluer), so the coat reads as shaggy
 // tufts rather than an even lawn.
-function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand, lock = 5, tint = 1 }) {
+export function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand, lock = 5, tint = 1 }) {
   const sampler = new MeshSurfaceSampler(new THREE.Mesh(geom)).build();
   const inst = new THREE.InstancedMesh(strand, material, count);
   const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3(), lockDir = new THREE.Vector3();
@@ -374,6 +374,8 @@ export class CharacterRig {
     this.skinMats = [skin, dark, furMat, headFurMat];
     const furOpts = { material: furMat, strand }, headFurOpts = { material: headFurMat, strand };
     const root = this.root = new THREE.Group();
+    // The head's parts, for the studio's sculpted head (chuckhead.js) to swap out.
+    const parts = this.headParts = { eyes: [], ears: [], fur: [], strand, headFurMat, skin, dark };
 
     // Hips and hunched torso.
     const hips = this.hips = new THREE.Group(); hips.position.y = 0.96; root.add(hips);
@@ -387,14 +389,15 @@ export class CharacterRig {
     // Head: skull, muzzle, nose, scowl, heavy-lidded eyes, angled brows, floppy ears.
     const head = this.head = new THREE.Group(); head.position.set(0, 0.93, 0.05); torso.add(head);
     const skullGeo = new THREE.SphereGeometry(0.27, 24, 18); skullGeo.scale(1, 1.08, 1.02); skullGeo.translate(0, 0.22, 0);
-    head.add(new THREE.Mesh(skullGeo, skin));
+    head.add(parts.skull = new THREE.Mesh(skullGeo, skin));
     const muzzleGeo = new THREE.SphereGeometry(0.17, 20, 14); muzzleGeo.scale(1.25, 0.72, 1); muzzleGeo.translate(0, 0.13, 0.19);
     const muzzleMat = this.muzzleMat = mat('#6fae42', { map: coat.map, normalMap: coat.normal, normalScale: new THREE.Vector2(0.5, 0.5) });   // (short fine fur)
-    head.add(new THREE.Mesh(muzzleGeo, muzzleMat)); this.skinMats.push(muzzleMat);
+    head.add(parts.muzzle = new THREE.Mesh(muzzleGeo, muzzleMat)); this.skinMats.push(muzzleMat);
     // A big lumpy potato nose, ruddy from the cold.
     const noseMat = mat('#94604c', { roughness: 0.55 });
     const nose = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), noseMat); nose.scale.set(1.25, 0.92, 1); nose.position.set(0, 0.195, 0.345); head.add(nose);
     const lump = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), noseMat); lump.position.set(0.04, 0.172, 0.368); head.add(lump);
+    parts.nose = [nose, lump];
     // A lopsided frown over a pouty underbite, with one snaggle tooth poking up.
     const lipMat = mat('#5c9636');
     const mouth = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
@@ -402,6 +405,7 @@ export class CharacterRig {
     head.add(mouth);
     const lip = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.1, 4, 10), lipMat); lip.rotation.z = Math.PI / 2; lip.scale.z = 0.7; lip.position.set(0.012, 0.052, 0.322); head.add(lip);
     const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.046, 8), mat('#f1e6c0', { roughness: 0.4 })); tooth.position.set(0.048, 0.092, 0.345); tooth.rotation.set(0.35, 0, -0.18); head.add(tooth);
+    Object.assign(parts, { mouth, lip, tooth });
     // Big, mismatched, heavy-lidded eyes: one droops lower than the other, the pupils are large
     // and soft (lit, not glowing), and they drift a touch inward. Grumpy, but you'd forgive him.
     const irisMat = mat('#b07a2a', { roughness: 0.35 }), pupilMat = mat('#141008', { roughness: 0.2 });
@@ -422,7 +426,8 @@ export class CharacterRig {
       const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.1, 4, 8), dark);
       brow.position.set(s * 0.105, s < 0 ? 0.405 : 0.385, 0.25); brow.rotation.z = Math.PI / 2 + s * (s < 0 ? 0.1 : 0.3); head.add(brow);
       // ...bushy: tufts of darker hair sprouting off them.
-      grow(brow, brow.geometry, Math.round(46 * furScale), { ...headFurOpts, len: [0.035, 0.06], lie: 0.15, lock: 4, tint: 0.62 });
+      const browFur = grow(brow, brow.geometry, Math.round(46 * furScale), { ...headFurOpts, len: [0.035, 0.06], lie: 0.15, lock: 4, tint: 0.62 });
+      parts.eyes.push({ side: s, r, eye, look, iris, pupil, glint, lid, brow, browFur });
       // Long, rounded, floppy ears: a soft flattened oval, with a paler cupped inside.
       const earGeo = new THREE.SphereGeometry(1, 20, 14); earGeo.scale(0.088, 0.185, 0.04); earGeo.translate(0, 0.165, 0);
       const innerGeo = new THREE.SphereGeometry(1, 18, 12); innerGeo.scale(0.058, 0.135, 0.02); innerGeo.translate(0, 0.175, 0.024);
@@ -430,7 +435,8 @@ export class CharacterRig {
       const pivot = new THREE.Group(); pivot.position.set(s * 0.22, 0.36, -0.02); head.add(pivot);
       const ear = new THREE.Mesh(earGeo, skin);
       ear.rotation.set(-0.35, 0, -s * 1.35); pivot.add(ear);
-      ear.add(new THREE.Mesh(innerGeo, this.earInner ??= mat('#86a85a', { roughness: 0.7 })));
+      const inner = new THREE.Mesh(innerGeo, this.earInner ??= mat('#86a85a', { roughness: 0.7 })); ear.add(inner);
+      parts.ears.push({ side: s, ear, inner, earGeo });
       // Fur round the rim and on the back (not in the cup), and a soft tuft at the tip.
       grow(ear, earGeo, Math.round(80 * furScale), { ...headFurOpts, len: [0.03, 0.055], lie: 0.2, skip: (p, n) => n.z > 0.55 && Math.abs(p.x) < 0.05 });
       grow(ear, earGeo, Math.round(26 * furScale), { ...headFurOpts, len: [0.05, 0.08], lie: 0, lock: 6, skip: (p) => p.y < 0.31 });
@@ -438,8 +444,8 @@ export class CharacterRig {
     }
     // Fur on the head, but not over the face; a long shaggy mop on top.
     const faceSkip = (p, n) => n.z > 0.35 && p.y < 0.42;
-    grow(head, skullGeo, Math.round(700 * furScale), { ...headFurOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip });
-    grow(head, skullGeo, Math.round(240 * furScale), { ...headFurOpts, len: [0.17, 0.3], lie: 0.5, lock: 7, skip: (p, n) => n.y < 0.58 || n.z > 0.4 });
+    parts.fur.push(grow(head, skullGeo, Math.round(700 * furScale), { ...headFurOpts, len: [0.048, 0.09], lie: 0.48, skip: faceSkip }));
+    parts.fur.push(grow(head, skullGeo, Math.round(240 * furScale), { ...headFurOpts, len: [0.17, 0.3], lie: 0.5, lock: 7, skip: (p, n) => n.y < 0.58 || n.z > 0.4 }));
 
     // Scarf: a thick knitted ring around the neck, and two tails knotted at the front-left.
     const knit = knitTexture(); knit.wrapS = knit.wrapT = THREE.RepeatWrapping;

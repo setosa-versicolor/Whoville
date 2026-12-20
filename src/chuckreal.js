@@ -71,8 +71,10 @@ export function prepRealFur(mesh) {
 }
 
 // The fur's material: the game's own (its sway in the wind, inertia, snow), relit as hair.
-export function realFurMaterial(src) {
-  const base = furNodeMaterial(src), C = hairCardTextures();
+// color: this fur's own colour (linear rgb), in place of the coat's (the velvet on his face is
+// his skin's green, without the coat's dark roots and pale tips; his brows are brown).
+export function realFurMaterial(src, { color = null } = {}) {
+  const base = furNodeMaterial(src, { clean: true }), C = hairCardTextures();
   const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide });
   m.vertexNode = base.vertexNode;
   const a = texture(C.alpha, uv()), t = attribute('aT', 'float');
@@ -82,13 +84,15 @@ export function realFurMaterial(src) {
   const depth = smoothstep(0.0, 0.75, t);
   let col = olive(base.colorNode).mul(mix(float(0.5), float(1), depth)).mul(a.r.mul(1.5));
   col = mix(col, col.mul(vec3(1.12, 1.1, 0.72)), smoothstep(0.55, 1.0, t).mul(0.55));
+  if (color) col = vec3(...color).mul(mix(float(0.7), float(1.05), depth)).mul(a.r.mul(0.5).add(0.6));
+  const sheen = color ? vec3(...color).mul(1.6) : vec3(0.25, 0.32, 0.18);
   m.colorNode = col;
   m.aoNode = mix(float(0.35), float(1), depth);
   m.roughnessNode = float(0.5);
   m.anisotropyNode = vec2(0.9, 0);
-  m.specularIntensityNode = float(0.45);
+  m.specularIntensityNode = float(color ? 0.25 : 0.45);
   m.specularColorNode = vec3(0.85, 0.95, 0.7);
-  m.sheenNode = vec3(0.25, 0.32, 0.18);
+  m.sheenNode = sheen;
   m.sheenRoughnessNode = float(0.45);
   return m;
 }
