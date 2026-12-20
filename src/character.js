@@ -124,7 +124,7 @@ function leather() {
 // ---------- fur ----------
 // One strand: a thin tapering blade with a slight curl, length 1 along +y.
 function strandGeometry() {
-  const segs = 4, pos = [], col = [], t = [], idx = [];
+  const segs = 4, pos = [], col = [], t = [], uvs = [], idx = [];
   const root = new THREE.Color('#2f5a19'), tip = new THREE.Color('#a6d65a');
   for (let i = 0; i <= segs; i++) {
     const v = i / segs, w = 0.085 * (1 - v * 0.9), curl = 0.2 * v * v;
@@ -133,6 +133,7 @@ function strandGeometry() {
       const c = root.clone().lerp(tip, Math.pow(v, 0.8));
       col.push(c.r, c.g, c.b);
       t.push(v);
+      uvs.push((s + 1) / 2, v);   // (across, along: for the hair-card look, chuckreal.js)
     }
     if (i < segs) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
   }
@@ -140,6 +141,7 @@ function strandGeometry() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aT', new THREE.Float32BufferAttribute(t, 1));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(idx);
   g.computeVertexNormals();
   return g;
@@ -354,8 +356,10 @@ class ClothStrip {
 
 // ---------- the rig ----------
 export class CharacterRig {
-  constructor({ lite = false } = {}) {
-    const furScale = lite ? 0.45 : 1;
+  // fur: how many strands, relative to the full coat (the phone gets 0.45; the studio's
+  // realistic look more).
+  constructor({ lite = false, fur = null } = {}) {
+    const furScale = fur ?? (lite ? 0.45 : 1);
     this.uniforms = { uWind: { value: new THREE.Vector3() }, uInertia: { value: new THREE.Vector3() }, uTime: { value: 0 }, uGust: { value: 0 }, uSnow: { value: 0 }, uCover: { value: 0 }, uWet: { value: 0 }, uFeetY: { value: 0 } };
     // The head's fur (and the mop and ears) gets its own inertia, so it flings when he shakes his head.
     this.headU = { ...this.uniforms, uInertia: { value: new THREE.Vector3() } };
