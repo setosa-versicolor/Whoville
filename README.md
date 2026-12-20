@@ -421,9 +421,10 @@ three-fingered hands and a knitted mustard-and-plum scarf.
   shaggy mop sits on his head.
 - **Scarf:** a knitted ring with two fringed tails simulated as cloth (Verlet integration).
   The tails hang with gravity, flap in the wind, and don't pass through his body.
-- **Realistic look** (desktops; `src/chuckrealize.js`). Phones and the old WebGL renderer
-  keep the simpler model above, which is lighter to draw; `&chuck=game` shows it anywhere,
-  `&chuck=real` tries the realistic one on a phone.
+- **Realistic look** (`src/chuckrealize.js`) wherever WebGPU runs, phones included (with half
+  the strands and coarser sculpted meshes). Where the browser has no WebGPU and the renderer
+  falls back to WebGL 2 (or with `&gpu=0`), he keeps the simpler model above. `&chuck=game`
+  shows the simpler model anywhere; `&chuck=real` the realistic one even on the fallback.
   - *Fur* (`chuckreal.js`): a denser, longer coat of hair cards, each carrying fine tapered
     hairs shaded as round fibres, with a highlight stretched across them, shadowed roots and
     paler tips, graded from lime to olive.
