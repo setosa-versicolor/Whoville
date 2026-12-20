@@ -87,7 +87,7 @@ export function realFurMaterial(src, { color = null } = {}) {
   if (color) col = vec3(...color).mul(mix(float(0.7), float(1.05), depth)).mul(a.r.mul(0.5).add(0.6));
   const sheen = color ? vec3(...color).mul(1.6) : vec3(0.25, 0.32, 0.18);
   m.colorNode = col;
-  m.aoNode = mix(float(0.35), float(1), depth);
+  m.aoNode = mix(float(color ? 0.7 : 0.35), float(1), depth);
   m.roughnessNode = float(0.5);
   m.anisotropyNode = vec2(0.9, 0);
   m.specularIntensityNode = float(color ? 0.25 : 0.45);

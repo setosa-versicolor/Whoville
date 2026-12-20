@@ -456,6 +456,7 @@ export class CharacterRig {
     torso.add(ring);
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 10), new THREE.MeshStandardMaterial({ color: '#e0a526', roughness: 1 }));
     knot.position.set(-0.11, 0.8, 0.16); torso.add(knot);
+    this.scarfParts = { ring, knot };   // (for the studio's knitted scarf, chuckscarf.js)
     const scarfMat = new THREE.MeshStandardMaterial({ map: knit, side: THREE.DoubleSide, alphaTest: 0.5, roughness: 1 });
     this.tails = [new ClothStrip(3, 14, 0.15, 0.78, scarfMat), new ClothStrip(3, 12, 0.14, 0.62, scarfMat)];
     this.clothGroup = new THREE.Group();

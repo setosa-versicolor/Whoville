@@ -156,9 +156,36 @@ function eyeMaterial() {
   return m;
 }
 
+// An ear: the game's flattened oval, with a cup pressed into its front (aCup: how deep, 0..1),
+// pink skin in the cup and velvet green round the rim and on the back. Thin, so light glows
+// through the pink: brighter where it is thinnest, toward the middle of the cup.
+function earGeometry(green) {
+  const g = new THREE.SphereGeometry(1, 48, 36); g.scale(0.088, 0.185, 0.04); g.translate(0, 0.165, 0);
+  const p = g.attributes.position, n = p.count, col = new Float32Array(n * 3), cup = new Float32Array(n);
+  const pink = new THREE.Color('#c48a7c'), deep = new THREE.Color('#a4645c');
+  for (let i = 0; i < n; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const r2 = (x / 0.062) ** 2 + ((y - 0.18) / 0.142) ** 2, w = Math.max(0, 1 - r2);
+    const inCup = z > 0 ? Math.min(1, w * 4) : 0;   // (a soft rim, then the cup's floor)
+    if (z > 0) p.setZ(i, z - 0.05 * Math.sqrt(w) * inCup);
+    const t = Math.sqrt(w), mix = (a, b, k) => a + (b - a) * k;
+    const pr = mix(pink.r, deep.r, t), pg = mix(pink.g, deep.g, t), pb = mix(pink.b, deep.b, t);
+    col[i * 3] = mix(green[0], pr, inCup); col[i * 3 + 1] = mix(green[1], pg, inCup); col[i * 3 + 2] = mix(green[2], pb, inCup);
+    cup[i] = inCup * t;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aCup', new THREE.BufferAttribute(cup, 1));
+  g.computeVertexNormals();
+  return g;
+}
 function earMaterial() {
-  const m = new THREE.MeshPhysicalNodeMaterial({ color: '#b88679', roughness: 0.6 });
-  m.sheenNode = vec3(0.35, 0.22, 0.2); m.sheenRoughnessNode = float(0.4);
+  const m = new THREE.MeshPhysicalNodeMaterial();
+  const cup = attribute('aCup', 'float');
+  m.colorNode = vertexColor();
+  m.roughnessNode = float(0.7);
+  m.sheenNode = mix(vec3(0.22, 0.28, 0.15), vec3(0.4, 0.22, 0.2), cup); m.sheenRoughnessNode = float(0.45);
+  m.aoNode = mix(float(1), float(0.6), cup);
+  m.emissiveNode = vec3(0.1, 0.032, 0.022).mul(cup);   // (light through the thin skin)
   return m;
 }
 
@@ -236,6 +263,6 @@ export function sculptHead(rig, { furScale = 1 } = {}) {
   }
   // Ears: bigger, pink inside.
   const earMat = earMaterial();
-  for (const e of P.ears) { e.ear.scale.setScalar(1.25); e.inner.material = earMat; e.inner.scale.set(1.06, 1.04, 1.25); }
+  for (const e of P.ears) { e.ear.scale.setScalar(1.25); e.ear.geometry = earGeometry(green); e.ear.material = earMat; e.inner.visible = false; }
   return sculpt;
 }
