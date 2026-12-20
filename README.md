@@ -100,10 +100,11 @@ two in, and **G** summons one on demand.
 - **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
   snow (footprints, the trenches he wades, landing craters) and pushed-up snow (rims, mounds).
   Powder mostly squashes down, so only a little is shoved up round a print.
-  The snow Chuck moves is wherever his body actually touches it (`contact.js`): 21 spheres ride
-  on his skeleton (feet, shins, knees, thighs, hands, forearms, seat, belly and chest), and any
-  that dips below the snow carves a trench along its path, as wide as it cut the surface and as
-  deep as it went. In a skim of snow only his feet print it; knee-deep his feet and shins
+  The snow Chuck moves is wherever his body actually touches it (`contact.js`): his limbs are
+  tubes from joint to joint (thigh, shin and foot; upper arm and forearm) and his seat, belly
+  and chest spheres. Any piece that dips below the snow carves the ground it sweeps through, as
+  wide as it is from above (an upright leg cuts a narrow trench, an arm swept out flat a long
+  one) and as deep as it went. In a skim of snow only his feet print it; knee-deep his feet and shins
   plough through between steps; in a drift his thighs, seat and belly carve it too, and his
   hands where they trail. Only the topmost part of each limb shoves snow aside. He doesn't
   walk like a machine either: every step lands a little wider or longer, and lifts a little
