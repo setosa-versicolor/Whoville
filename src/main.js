@@ -26,6 +26,7 @@ import { makeStory } from './story.js';
 import { makeFlyCam } from './flycam.js';
 import { chunkStatic } from './chunks.js';
 import { weldStatic } from './weld.js';
+import { BodyContact } from './snow/contact.js';
 
 blockPageZoom();
 const params = new URLSearchParams(location.search);
@@ -234,24 +235,15 @@ player.onStep = (x, y, z, heading, side, run) => {
   trail.stamp(x, -y, heading + j() * 0.2 + side * 0.12, (run ? 0.62 : 0.5) * (1 + j() * 0.16), 0.26 * (1 + j() * 0.2), 0.9 + j() * 0.2, (0.3 + d * 0.6) * (1 + j() * 0.3), { side, kick: run ? 1 : 0.2 });
   puffs.kick(x, -y, z + d * 0.6, heading, run, Math.round((run ? 12 : 6) * Math.min(2.6, d / 0.25)));   // more spray the deeper it is
 };
-// In deep snow he plows a continuous trench: each stretch joins where he was to where he is.
-let furrow = 0, furrowFrom = null;
+// Wading: the snow he moves is wherever his body touches it (snow/contact.js), not a set trench.
+const contact = new BodyContact(player.rig, L, trail);
+let plowT = 0;
 player.onMove = (x, y, z, heading, dist) => {
-  furrow += dist;
-  if (furrow < 0.3 || !player.onGround) { if (!player.onGround) furrowFrom = null; return; }
-  furrow = 0;
-  const d = L.snowDepthAt(x, y);
-  if (d > 0.2 && Math.abs(L.topSurface(x, y) - z) < 0.4) {
-    const from = furrowFrom && Math.hypot(furrowFrom[0] - x, furrowFrom[1] - y) < 1.2 ? furrowFrom : [x - Math.cos(heading) * 0.3, y - Math.sin(heading) * 0.3];
-    trail.furrow(from[0], -from[1], x, -y, 0.62, 0.32, 0.22);
-    sound.plow(d);
-    furrowFrom = [x, y];
-    // The bow wave: powder shoved ahead and aside, heaped into berms either side of his trench.
-    if (d > 0.35) {
-      const c = Math.cos(heading), s2 = Math.sin(heading), h = Math.min(0.55, 0.18 + d * 0.36);   // (powder mostly squashes down: only a little is shoved aside)
-      for (const side of [-1, 1]) trail.mound(x + c * 0.5 - s2 * side * 0.55, -(y + s2 * 0.5 + c * side * 0.55), 0.22 + Math.random() * 0.08, h * (0.7 + Math.random() * 0.4));
-    }
-  } else furrowFrom = null;
+  plowT += dist;
+  if (plowT < 0.3 || !player.onGround) return;
+  plowT = 0;
+  const T = contact.touching;
+  if (T.leg + T.body + T.arm > 0) sound.plow(L.snowDepthAt(x, y));
 };
 player.onLand = (x, y, z, impact) => {
   sound.land(impact);
@@ -561,6 +553,7 @@ function frameBody() {
     sound.update(dt, { outdoors: !player.indoors && !lairInside, bandVol: Math.max(0, band) });
   }
   if ((!paused || story.active) && !fly.on) player.update(dt);   // (in the opening he stands and breathes)
+  if (!player.indoors && !player.ride) contact.update(player.pos.z); else contact.reset();
   // The jump button says what it would do: in the air it's a dive into a belly slide; sliding, getting up.
   { const a = player.jumpAction; if (a !== jumpLabel) { jumpLabel = a; $('btnJump').textContent = a === 'slide' ? 'Slide' : a === 'up' ? 'Get up' : 'Jump'; $('btnJump').classList.toggle('alt', a !== 'jump'); } }
   // The lair: the lantern lights up as he nears it, no snow falls indoors, and the first visit gets a cheer.
@@ -1014,5 +1007,5 @@ else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story, setDay };
+window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story, setDay, contact };
 requestAnimationFrame(frame);

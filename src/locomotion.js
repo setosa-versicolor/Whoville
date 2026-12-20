@@ -67,7 +67,7 @@ export class Gait {
   }
 
   // Where a foot rests relative to the body: beside it, plus an offset (world x, y).
-  restRel(ctx, side, dx = 0, dy = 0) { const h = ctx.heading; return { x: -Math.sin(h) * side * HIP_W + dx, y: Math.cos(h) * side * HIP_W + dy }; }
+  restRel(ctx, side, dx = 0, dy = 0, out = 0) { const h = ctx.heading, w = side * (HIP_W + out); return { x: -Math.sin(h) * w + dx, y: Math.cos(h) * w + dy }; }
   rest(ctx, side, fwd = 0) { const r = this.restRel(ctx, side, Math.cos(ctx.heading) * fwd, Math.sin(ctx.heading) * fwd); return { x: ctx.pos.x + r.x, y: ctx.pos.y + r.y }; }
   // How far ahead of the body (along the heading) a foot is, in metres.
   ahead(ctx, f) { return (f.p.x - ctx.pos.x) * Math.cos(ctx.heading) + (f.p.y - ctx.pos.y) * Math.sin(ctx.heading); }
@@ -86,6 +86,11 @@ export class Gait {
   // Start (or restart) a swing from wherever the foot is now.
   lift(ctx, f, idle, dur) {
     f.planted = false; f.idle = idle; f.dur = dur; f.s = 0;
+    // Nobody walks like a machine: each step lands a little wider or narrower, longer or shorter,
+    // and lifts a little higher or lower than the last; and his right leg is the stronger (it steps
+    // out wider, longer and higher; the left drags a bit).
+    const j = () => Math.random() - 0.5, R = f.side > 0;
+    f.jOut = (R ? 0.025 : 0.004) + j() * 0.06; f.jLen = (R ? 1.04 : 0.97) * (1 + j() * 0.16); f.jLift = (R ? 1.06 : 0.92) * (1 + j() * 0.2);
     f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.fromBodyZ = ctx.pos.z; f.pitch0 = f.pitch;
   }
 
@@ -106,7 +111,8 @@ export class Gait {
     // during one swing, and a foot left at the old height would fold up behind him.
     const fromZ = f.from.z + Math.min(0, ctx.pos.z - (f.fromBodyZ ?? ctx.pos.z));
     const base = fromZ + (tz - fromZ) * u;
-    const lift = Math.max(ctx.run ? 0.3 : 0.12, ctx.depth * 0.85 + 0.08, ctx.lift ?? 0);   // (lift: high knees, sneaking)
+    // (In deep snow he can't high-step clear of it all: past knee-deep the legs plough through.)
+    const lift = Math.max(ctx.run ? 0.3 : 0.12, Math.min(ctx.depth * 0.85 + 0.08, 0.1 + ctx.depth * 0.5) * (f.jLift ?? 1), ctx.lift ?? 0);   // (lift: high knees, sneaking)
     // Mid-swing it also clears the higher of the two footholds (a step up, a kerb).
     const clear = Math.max(fromZ, tz) + Math.min(0.06, lift);
     f.p.z = Math.max(base + lift * arc, base + (clear - base) * Math.min(1, arc * 1.6));
@@ -140,7 +146,7 @@ export class Gait {
       const Tst = Math.min(0.62 * cycle, sweep / v), d = Tst / cycle;
       this.cycle = cycle; this.Tst = Tst;
       // A foot lands half a stance ahead of the hip, so the body passes over it symmetrically.
-      const toRel = (f) => this.restRel(ctx, f.side, vx * Tst / 2, vy * Tst / 2);
+      const toRel = (f) => this.restRel(ctx, f.side, vx * Tst / 2 * (f.jLen ?? 1), vy * Tst / 2 * (f.jLen ?? 1), f.jOut ?? 0);
       if (this.mode !== 'walk') {
         // Setting off: the foot that's furthest behind swings first, while the other one is
         // mid-stance (under the body, about to be passed over).

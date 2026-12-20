@@ -915,10 +915,13 @@ export class CharacterRig {
     // Arms: swing against the legs, out for balance wading or in the air, back for a jump.
     for (const arm of this.arms) {
       const s = arm.side < 0 ? 'L' : 'R', sd = arm.side;
-      const swing = (0.3 + 0.5 * Math.min(1, amp)) * (run ? 1.3 : 1);
+      // (His arms don't swing alike: the right swings wider and freer, the left held in a little,
+      // and neither the same twice running.)
+      const odd = 1 + 0.07 * Math.sin(this.t * 0.73 + sd * 2.1) + 0.05 * Math.sin(this.t * 1.91 + sd);
+      const swing = (0.3 + 0.5 * Math.min(1, amp)) * (run ? 1.3 : 1) * (sd > 0 ? 1.1 : 0.86) * odd;
       // In the air the arms fling up and out for balance (higher as he comes down).
       let x = swing * fr[arm.side] * 0.9 - wade * 0.35 + air * 0.15 + crouch * 0.8;
-      let z = sd * (0.12 + wade * 0.45 + air * (1.25 + 0.3 * fall));
+      let z = sd * ((sd > 0 ? 0.15 : 0.1) + wade * (sd > 0 ? 0.5 : 0.4) * odd + air * (1.25 + 0.3 * fall));
       let el = -0.25 - 0.35 * Math.min(1, amp) - (run ? 0.55 : 0) - wade * 0.3 + air * 0.1;
       x = x * (1 - slide) - 0.3 * slide;
       z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide * (1 - (c.grip ?? 0));   // (not while gripping a toboggan)

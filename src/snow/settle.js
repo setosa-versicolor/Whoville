@@ -12,6 +12,9 @@
 //   1b. PEOPLE    the town moves its snow about: the ploughs push what falls on the streets and
 //      plazas out to their edges, in banks; everyone shovels a path from the front door out to
 //      the street, tossing the snow either side; and the roofs shed theirs off the back eaves.
+//   2b. FOOT TRAFFIC  all winter folk have walked about town: well-worn lines between neighbours'
+//      doors, short cuts across yards and plazas, and wandering tracks, some trodden a lot and
+//      some a little, each packing the snow down by how much it's been walked.
 //   3. PLOUGHED  streets and plazas keep their packed layer; snow that slides onto them is cleared
 //      away. The edge between packed and deep snow is softened, not a step along the map's cells.
 //
@@ -139,6 +142,9 @@ export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, 
     }
   }
 
+  // 2b. Foot traffic, trodden in after it has settled (see trample).
+  const feet = trample({ d, kind, lots, nx, ny, x0, y0, s, OPEN });
+
   // 3. The edges of the ploughed ground, softened: across the boundary between packed and open
   // snow (only), the depth is blended over a couple of metres, never across a wall or step.
   const P = new Float32Array(N);
@@ -171,7 +177,7 @@ export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, 
   }
 
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (kind[k] !== FIXED) data[at(i, j) + 1] = d[k]; }
-  return { ms: Math.round(performance.now() - t0), iters: it, moved: Math.round(moved), ...people };
+  return { ms: Math.round(performance.now() - t0), iters: it, moved: Math.round(moved), ...people, ...feet };
 }
 
 // The town's own snow-moving. d: depths (changed in place), kind: what each cell is (paths are
@@ -248,4 +254,67 @@ function shovel({ d, g, kind, lots, nx, ny, x0, y0, s, PACK, OPEN }) {
     }
   }
   return { ploughed: Math.round(ploughed), paths: paths.length };
+}
+
+// A small seeded random, so the town's tracks are the same every visit.
+function rng(seed) { return () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
+// Foot traffic over the winter: each walk lays its footfalls (a little either side of its line,
+// as people wander) into a count per cell; the snow then packs down by how trodden it is, from
+// barely dimpled to a hard-packed track. People keep to their lines, but turn back at walls and
+// shy away from the deep drifts.
+function trample({ d, kind, lots, nx, ny, x0, y0, s, OPEN }) {
+  const N = nx * ny, R = rng(90210), count = new Float32Array(N);
+  const cell = (x, y) => { const i = Math.round((x - x0) / s), j = Math.round((y - y0) / s); return i < 1 || j < 1 || i >= nx - 1 || j >= ny - 1 ? -1 : j * nx + i; };
+  const walkable = (k) => k >= 0 && (kind[k] === OPEN || kind[k] === 1);
+  const doors = lots.filter((l) => !l.unique).map((l) => { const f = l.facing ?? 0, hd = (l.d ?? l.size ?? 8) / 2; return { x: l.x + Math.cos(f) * (hd + 1.2), y: l.y + Math.sin(f) * (hd + 1.2) }; })
+    .filter((p) => walkable(cell(p.x, p.y)));
+  // One footfall: on the line or a stride's width either side of it.
+  const step = (x, y, hx, hy, w) => { const o = (R() - 0.5) * 0.7; const k = cell(x - hy * o, y + hx * o); if (k >= 0 && kind[k] === OPEN) count[k] += w; };
+  // Desire lines: neighbours visit neighbours, straight across, if nothing's in the way.
+  let lines = 0;
+  for (let a = 0; a < doors.length; a++) for (let b = a + 1; b < doors.length; b++) {
+    const A = doors[a], B = doors[b], L = Math.hypot(B.x - A.x, B.y - A.y);
+    if (L > 28 || L < 3 || R() < 0.35) continue;
+    const hx = (B.x - A.x) / L, hy = (B.y - A.y) / L, n = Math.ceil(L / (s * 0.5));
+    let ok = true;
+    for (let t = 1; t < n && ok; t++) ok = walkable(cell(A.x + hx * (t / n) * L, A.y + hy * (t / n) * L));
+    if (!ok) continue;
+    const w = 0.4 + R() * R() * 5, bow = (R() - 0.5) * 0.25 * L;   // (some well-trodden; and lines bow a little)
+    for (let t = 0; t <= n; t++) { const u = t / n, b4 = 4 * u * (1 - u) * bow; step(A.x + hx * u * L - hy * b4, A.y + hy * u * L + hx * b4, hx, hy, w); }
+    lines++;
+  }
+  // Wanderers: from a door or the edge of a street, off in some direction, meandering.
+  let open = 0; for (let k = 0; k < N; k++) if (kind[k] === OPEN) open++;
+  const starts = [];
+  for (let k = 0; k < N; k++) if (kind[k] === OPEN && (kind[k + 1] === 1 || kind[k - 1] === 1 || kind[k + nx] === 1 || kind[k - nx] === 1)) starts.push(k);
+  const walks = Math.round((open * s * s) / 90);
+  for (let wk = 0; wk < walks; wk++) {
+    let x, y, h = R() * Math.PI * 2, turn = 0;
+    if (doors.length && R() < 0.4) { const p = doors[(R() * doors.length) | 0]; x = p.x; y = p.y; }
+    else if (starts.length) {
+      // (off the street and away from it)
+      const k = starts[(R() * starts.length) | 0], i = k % nx; x = x0 + i * s; y = y0 + ((k - i) / nx) * s;
+      const ax = (kind[k - 1] === 1 ? 1 : 0) - (kind[k + 1] === 1 ? 1 : 0), ay = (kind[k - nx] === 1 ? 1 : 0) - (kind[k + nx] === 1 ? 1 : 0);
+      if (ax || ay) h = Math.atan2(ay, ax) + (R() - 0.5) * 2;
+    } else break;
+    const w = 0.3 + R() * R() * 2.5, len = 15 + R() * 70;
+    for (let t = 0; t < len; t += s * 0.5) {
+      turn = turn * 0.9 + (R() - 0.5) * 0.08; h += turn;
+      let nxp = x + Math.cos(h) * s * 0.5, nyp = y + Math.sin(h) * s * 0.5, k = cell(nxp, nyp);
+      if (!walkable(k)) { h += Math.PI * (0.6 + R() * 0.8); continue; }   // (a wall: turn back)
+      if (kind[k] === OPEN && d[k] > 0.9 && R() < 0.3) { h += (R() < 0.5 ? -1 : 1) * 0.7; continue; }   // (a drift: go round)
+      x = nxp; y = nyp; step(x, y, Math.cos(h), Math.sin(h), w);
+    }
+  }
+  // Packing down: a few passes press it a little; a worn track packs to about a third, not
+  // below a trodden layer. (Deep drifts get less of it: fewer folk wade through those.)
+  let trodden = 0;
+  for (let k = 0; k < N; k++) {
+    if (!count[k] || kind[k] !== OPEN) continue;
+    const c = count[k] / (1 + Math.max(0, d[k] - 0.6) * 2), f = 1 - Math.exp(-c / 3);
+    const to = Math.max(0.16, d[k] * 0.35);
+    if (to < d[k]) { d[k] += (to - d[k]) * f * 0.85; trodden++; }
+  }
+  return { lines, walks, trodden };
 }

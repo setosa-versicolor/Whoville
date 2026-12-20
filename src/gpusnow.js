@@ -124,7 +124,7 @@ export function bakeSnowMap(L) {
   if (!/[?&]settle=0/.test(globalThis.location?.search ?? '')) {
     const lots = L.lots ?? [...L.houses, ...(L.fillers ?? [])];
     const a = settleSnow(data, W, fine, { lots }), b = settleSnow(data, W, coarse, { lots });
-    console.log(`snow settled: ${a.ms + b.ms} ms (ploughed ${a.ploughed} m³, ${a.paths} paths dug, ${a.iters} rounds)`);
+    console.log(`snow settled: ${a.ms + b.ms} ms (ploughed ${a.ploughed} m³, ${a.paths} paths dug, ${a.lines} lines and ${a.walks} walks trodden (${a.trodden} cells), ${a.iters} rounds)`);
   }
   markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);

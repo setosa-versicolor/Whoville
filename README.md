@@ -98,8 +98,17 @@ blows at 45–65 km/h for 25–50 seconds, then dies away. The first gale arrive
 two in, and **G** summons one on demand.
 
 - **Footprints** (`trail.js`, `layer.js`): a world-space *trail map* texture records pressed
-  snow (footprints, the furrow he plows through deep powder, landing craters) and pushed-up
-  snow (rims, mounds). Powder mostly squashes down, so only a little is shoved up round a print.
+  snow (footprints, the trenches he wades, landing craters) and pushed-up snow (rims, mounds).
+  Powder mostly squashes down, so only a little is shoved up round a print.
+  The snow Chuck moves is wherever his body actually touches it (`contact.js`): 21 spheres ride
+  on his skeleton (feet, shins, knees, thighs, hands, forearms, seat, belly and chest), and any
+  that dips below the snow carves a trench along its path, as wide as it cut the surface and as
+  deep as it went. In a skim of snow only his feet print it; knee-deep his feet and shins
+  plough through between steps; in a drift his thighs, seat and belly carve it too, and his
+  hands where they trail. Only the topmost part of each limb shoves snow aside. He doesn't
+  walk like a machine either: every step lands a little wider or longer, and lifts a little
+  higher or lower, than the last; his right leg steps out wider and longer than his left,
+  and his right arm swings wider and freer.
   Everyone leaves marks, not just Chuck: the townsfolk's and constables' boots, the toboggan's
   flat groove (and two furrows behind it when he brakes with his heels), and the dent where a
   snowball lands. A dense snow blanket, about 12 cm between points, follows Chuck
@@ -116,6 +125,9 @@ two in, and **G** summons one on demand.
   what falls on the streets and plazas out to their edges in banks (or heap it in the gaps
   between the houses round a plaza), everyone digs a path from the front door out to the street
   and throws the snow either side, and the roofs shed theirs in a heap along the back walls.
+  Then everyone's been walking about all winter: worn lines between neighbours' doors, short
+  cuts and meandering tracks across yards and the open ground, some trodden hard and some barely
+  dimpled (and people go round the deepest drifts rather than wade them).
   Doorsteps stay clear. Then the snow slides: wherever it's steeper than snow can stand (about 35°) the
   loose snow runs downhill, off walls and steep banks, heaping at their feet and rounding every
   crest. Streets and plazas stay ploughed (snow that slides onto them is cleared), with soft
