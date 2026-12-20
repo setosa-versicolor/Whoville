@@ -284,6 +284,9 @@ function setMotion(kind) {
   rig.root.quaternion.set(0, 0, 0, 1);
   chuck.motion = { kind, t: 0, x: 0, y: 0, heading: chuck.face - Math.PI / 2, sp: 0, fired: 0, ...MOTIONS[kind] };
 }
+// (Face-down in the snow he comes up white all over, as in the game: 0.88. On the studio's white
+// floor that hides him, so &fallcover=0.4, say, for watching the motion.)
+const FALL_COVER = +(P.get('fallcover') ?? 0.88);
 const up3 = new THREE.Vector3(0, 1, 0), ax3 = new THREE.Vector3(1, 0, 0), az3 = new THREE.Vector3(0, 0, 1), q3 = new THREE.Quaternion(), q4 = new THREE.Quaternion();
 function stepChuck(dt) {
   const { rig, face } = chuck, M = chuck.motion;
@@ -319,7 +322,7 @@ function stepChuck(dt) {
         move(1.25);
         T.pitchV += (-(T.pitch - Math.PI / 2) * (T.landed ? 30 : 16) - T.pitchV * (T.landed ? 3.2 : 1.5)) * dt; T.pitch += T.pitchV * dt;
         T.rollV += (-T.roll * 14 - T.rollV * 3) * dt; T.roll += T.rollV * dt;
-        if (!T.landed && T.pitch > 1.25) { T.landed = true; T.pitchV *= 1.25; rig.setCover(0.88); rig.kickFlop(1.2); next('slide'); }
+        if (!T.landed && T.pitch > 1.25) { T.landed = true; T.pitchV *= 1.25; rig.setCover(FALL_COVER); rig.kickFlop(1.2); next('slide'); }
         if (T.landed && T.t > 0.5 && Math.hypot(T.vx, T.vy) < 0.35) { next('lie'); rig.lieTurn = Math.random() < 0.5 ? 1.05 : -1.05; }
         break;
       }
