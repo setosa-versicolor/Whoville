@@ -39,13 +39,15 @@ for (const [y, r] of [[0.0, 0.36], [0.22, 0.41], [0.45, 0.38], [0.66, 0.31]]) {
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; SURF.push([Math.sin(a) * (r + 0.03), y, Math.cos(a) * (r * 0.84 + 0.03)]); }
 }
 for (const _ of SURF) { TORSO.push(RAD.length); RAD.push(0.04); MASS.push(0.15); }
+// Grip on snow: fur slides (his front, back and head), hands and feet dig in.
+const GRIP = RAD.map((_, i) => i >= 21 || i === 0 || i === 9 || i === 10 ? 0.3 : [11, 13].includes(i) ? 0.5 : 0.75);
 const N = RAD.length;
 const LIMBS = [P.elL, P.haL, P.elR, P.haR, P.knL, P.anL, P.toL, P.knR, P.anR, P.toR];
 const FOOT_TOE = new THREE.Vector3(0, -0.06, 0.3);    // toe point, in the ankle's frame
 const LEN = { upper: 0.48, fore: 0.47, thigh: 0.46, shin: 0.45, foot: FOOT_TOE.length() };
 
 export class Ragdoll {
-  constructor(rig, { gravity = 9.81, friction = 0.55 } = {}) {
+  constructor(rig, { gravity = 9.81, friction = 1 } = {}) {
     this.rig = rig; this.g = gravity; this.mu = friction;
     this.p = Array.from({ length: N }, V3); this.q = Array.from({ length: N }, V3);   // now, before
     this.w = MASS.map((m) => 1 / m);
@@ -168,7 +170,11 @@ export class Ragdoll {
     // The caught foot is held back by the snow a moment longer (dragged, not stopped dead).
     if (this.tripT > 0) { this.tripT -= h; for (const i of this.caught ?? []) this.q[i].lerp(this.p[i], 1 - Math.exp(-25 * h)); }
     // Lying still: limbs settle (muscle, skin and snow damp them).
-    if (this.stage !== 'fall' && !this.driven) for (const i of LIMBS) this.q[i].lerp(this.p[i], 1 - Math.exp(-3 * h));
+    if (this.stage !== 'fall' && !this.driven) {
+      for (const i of LIMBS) this.q[i].lerp(this.p[i], 1 - Math.exp(-3 * h));
+      // ...and the whole of him, once down: soft snow and a soft body soak up the rocking.
+      if (this.stageT > 0.6) for (let i = 0; i < N; i++) this.q[i].lerp(this.p[i], 1 - Math.exp(-1.2 * h));
+    }
   }
 
   // Bones: fixed lengths, shared between the two ends by their masses.
@@ -242,8 +248,7 @@ export class Ragdoll {
     this.p[i].addScaledVector(d, wi / ws); this.p[j].addScaledVector(d, -wj / ws);
   }
 
-  // Joint limits: knees bend backward only, elbows forward/out only, hips and shoulders within
-  // their range.
+  // Joint limits: knees bend backward only, hips and shoulders within their range.
   limits() {
     const { p } = this, { up, fwd, right } = this.axes();
     const hinge = (a, b, c, dir) => {
@@ -252,9 +257,8 @@ export class Ragdoll {
       if (off < 0.015) { const d = dir.clone().multiplyScalar(0.015 - off); this.push(b, a, d.clone().multiplyScalar(0.5)); this.push(b, c, d.multiplyScalar(0.5)); }
     };
     hinge(P.hipL, P.knL, P.anL, fwd); hinge(P.hipR, P.knR, P.anR, fwd);
-    const back = fwd.clone().negate();
-    hinge(P.shL, P.elL, P.haL, back.clone().addScaledVector(right, 0.6).normalize());
-    hinge(P.shR, P.elR, P.haR, back.clone().addScaledVector(right, -0.6).normalize());
+    // (Elbows: the upper arm twists freely at the shoulder, so an elbow can bend whichever way
+    // the arm lies; only how far it folds is limited, in bones().)
     // A direction limit on a bone a->b: keep its direction within the given bounds.
     const cone = (a, b, len, ax, lo, hi) => {
       const d = V3().subVectors(p[b], p[a]).normalize(), x = d.dot(ax);
@@ -300,7 +304,7 @@ export class Ragdoll {
       // Coulomb friction (position-based): the slip along the ground this step is cancelled up
       // to mu times the push out of it.
       const slip = V3().subVectors(pt, q[i]); slip.addScaledVector(n, -slip.dot(n));
-      const sl = slip.length(), lim = this.mu * dn;
+      const sl = slip.length(), lim = this.mu * GRIP[i] * dn;
       if (sl < lim * 1.3) q[i].add(slip);                       // sticks
       else q[i].addScaledVector(slip, lim / sl);                // slides, slowing
     }
