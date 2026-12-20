@@ -147,7 +147,10 @@ export function sculptHandsFeet(rig, { furScale = 1 } = {}) {
   const drop = (o) => { o.parent.remove(o); if (o.isInstancedMesh) o.dispose(); };
 
   for (const arm of rig.arms) {
-    const { hand } = arm;
+    const { hand, shoulder } = arm;
+    // (the round top of the upper arm showed bare above the coat: fur over it too)
+    const upper = shoulder.children.find((o) => o.isMesh && !o.isInstancedMesh);
+    grow(shoulder, upper.geometry, Math.round(160 * furScale), { ...opts, len: [0.06, 0.1], lie: 0.55, skip: (q) => q.y < -0.1 });
     const palm = hand.children.find((o) => o.isMesh && !o.isInstancedMesh);
     palm.visible = false;
     hand.children.filter((o) => o.isInstancedMesh).forEach(drop);

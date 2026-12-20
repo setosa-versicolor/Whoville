@@ -61,11 +61,12 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = 
 
 // A fur mesh made ready for the hair-card look: wider cards (each holds many hairs now), with
 // tangents for the stretched highlight.
-export function prepRealFur(mesh) {
+// len: how much longer than the game's (the coat 1.55: longer and fuller; the velvet and brows less).
+export function prepRealFur(mesh, { len = 1.55 } = {}) {
   prepFurMesh(mesh);
   if (mesh.geometry.userData.real) return;
   const g = mesh.geometry;
-  g.scale(1.5, 1.3, 1);   // (wider, as it holds many hairs; and a longer, shaggier coat)
+  g.scale(1.5, len, 1);   // (wider, as it holds many hairs; and longer)
   g.computeVertexNormals(); g.computeTangents();
   g.userData.real = true;
 }
@@ -82,7 +83,7 @@ export function realFurMaterial(src, { color = null } = {}) {
   m.normalNode = normalMap(texture(C.normal, uv()));
   // Deep in the coat the roots are in each other's shadow; tips are paler and yellower.
   const depth = smoothstep(0.0, 0.75, t);
-  let col = olive(base.colorNode).mul(mix(float(0.5), float(1), depth)).mul(a.r.mul(1.5));
+  let col = olive(base.colorNode).mul(mix(float(0.62), float(1), depth)).mul(a.r.mul(1.5));
   col = mix(col, col.mul(vec3(1.12, 1.1, 0.72)), smoothstep(0.55, 1.0, t).mul(0.55));
   if (color) col = vec3(...color).mul(mix(float(0.7), float(1.05), depth)).mul(a.r.mul(0.5).add(0.6));
   const sheen = color ? vec3(...color).mul(1.6) : vec3(0.25, 0.32, 0.18);
