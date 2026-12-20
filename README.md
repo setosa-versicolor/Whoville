@@ -112,7 +112,11 @@ two in, and **G** summons one on demand.
 - **Settled snow** (`settle.js`): how deep the snow lies is simulated once, at load, rather
   than set by rule. A snowfall on the wind leaves less on exposed ground and builds drifts in
   the lee of houses, walls and ridges, with a gentle unevenness over it all (but never in front
-  of a door). Then the snow slides: wherever it's steeper than snow can stand (about 35°) the
+  of a door). The town moves its snow about too, a winter's worth of it: the ploughs push
+  what falls on the streets and plazas out to their edges in banks (or heap it in the gaps
+  between the houses round a plaza), everyone digs a path from the front door out to the street
+  and throws the snow either side, and the roofs shed theirs in a heap along the back walls.
+  Doorsteps stay clear. Then the snow slides: wherever it's steeper than snow can stand (about 35°) the
   loose snow runs downhill, off walls and steep banks, heaping at their feet and rounding every
   crest. Streets and plazas stay ploughed (snow that slides onto them is cleared), with soft
   edges, and stairs, decks and the bridge keep their thin layer. It takes about a second.

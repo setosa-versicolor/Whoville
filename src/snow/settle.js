@@ -9,6 +9,9 @@
 //      steeper than that, the loose snow slides to the lower neighbours, over and over until it
 //      all comes to rest. It slides off walls and steep banks and heaps up at their feet, and
 //      every crest and edge rounds over. A thin coat clings where it fell.
+//   1b. PEOPLE    the town moves its snow about: the ploughs push what falls on the streets and
+//      plazas out to their edges, in banks; everyone shovels a path from the front door out to
+//      the street, tossing the snow either side; and the roofs shed theirs off the back eaves.
 //   3. PLOUGHED  streets and plazas keep their packed layer; snow that slides onto them is cleared
 //      away. The edge between packed and deep snow is softened, not a step along the map's cells.
 //
@@ -31,7 +34,7 @@ function noise(x, y) {
 }
 const smooth = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 
-export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, iters = 400 } = {}) {
+export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, iters = 3000 } = {}) {
   const { x0, y0, s, nx, ny, row0 = 0 } = sec, N = nx * ny;
   const t0 = performance.now();
   const at = (i, j) => ((row0 + j) * W + i) * 4;
@@ -76,8 +79,8 @@ export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, 
       const rise = (top[jj * nx + ii] - g[k] - grade * r - 0.3) / r;
       if (rise > a) a = rise;
     }
-    // Exposed: a little less than the fall. In the lee of something: up to ~2.1×, most just behind it.
-    const lee = 0.85 + 1.25 * smooth(0.35, 2.0, a);
+    // Exposed: a little less than the fall. In the lee of something: up to ~2.5×, most just behind it.
+    const lee = 0.85 + 1.6 * smooth(0.35, 2.0, a);
     const x = x0 + i * s, y = y0 + j * s;
     const wob = 0.9 + 0.13 * noise(x / 9, y / 9) + 0.07 * noise(x / 3.5 + 17, y / 3.5);
     d[k] = Math.max(FALL * lee * wob, d[k]);   // (a builder's drift or ploughed bank, if it's deeper)
@@ -91,6 +94,9 @@ export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, 
         if (kind[k] === OPEN && r < R) d[k] = Math.min(d[k], FALL + (d[k] - FALL) * smooth(R - 1.2, R, r));
       }
   }
+
+  // People move snow too (before it slides, so the heaps they make slump into natural banks).
+  const people = shovel({ d, g, kind, lots, nx, ny, x0, y0, s, PACK, OPEN });
 
   // 2. Sliding, to rest. Loose snow (all but the coat) moves from each cell to its lower
   // neighbours wherever the surface between them is steeper than repose, in proportion to how
@@ -165,5 +171,81 @@ export function settleSnow(data, W, sec, { lots = [], wind = 200, repose = 0.7, 
   }
 
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const k = j * nx + i; if (kind[k] !== FIXED) data[at(i, j) + 1] = d[k]; }
-  return { ms: Math.round(performance.now() - t0), iters: it, moved: Math.round(moved) };
+  return { ms: Math.round(performance.now() - t0), iters: it, moved: Math.round(moved), ...people };
+}
+
+// The town's own snow-moving. d: depths (changed in place), kind: what each cell is (paths are
+// made PACK: trodden, and kept clear like the streets).
+function shovel({ d, g, kind, lots, nx, ny, x0, y0, s, PACK, OPEN }) {
+  const N = nx * ny, cell = (x, y) => { const i = Math.round((x - x0) / s), j = Math.round((y - y0) / s); return i < 1 || j < 1 || i >= nx - 1 || j >= ny - 1 ? -1 : j * nx + i; };
+  const path = new Uint8Array(N);
+  // Paths: from each front door straight out to the street (if one is within ~15 m), ~1.6 m wide.
+  const paths = [];
+  for (const l of lots) {
+    if (l.unique) continue;
+    const f = l.facing ?? 0, c = Math.cos(f), sn = Math.sin(f), hd = (l.d ?? l.size ?? 8) / 2;
+    const cells = [];
+    let reached = false;
+    for (let t = hd + 0.4; t < hd + 15; t += s * 0.5) {
+      const cx = l.x + c * t, cy = l.y + sn * t, k0 = cell(cx, cy);
+      if (k0 < 0) break;
+      if (kind[k0] === PACK) { reached = true; break; }
+      if (kind[k0] !== OPEN) break;
+      for (let w = -0.8; w <= 0.8; w += s * 0.5) { const k = cell(cx - sn * w, cy + c * w); if (k >= 0 && kind[k] === OPEN) cells.push([k, w < 0 ? -1 : 1, cx, cy]); }
+    }
+    if (reached) { paths.push({ cells, c, sn }); for (const [k] of cells) path[k] = 1; }
+    // (Nothing gets dumped on the doorstep either.)
+    const ox = l.x + c * (hd + 1.2), oy = l.y + sn * (hd + 1.2);
+    for (let y = oy - 2.2; y <= oy + 2.2; y += s * 0.5) for (let x = ox - 2.2; x <= ox + 2.2; x += s * 0.5) { const k = cell(x, y); if (k >= 0 && Math.hypot(x - ox, y - oy) < 2.2) path[k] = path[k] || 2; }
+  }
+  // Ploughing: each street or plaza cell's fall goes to the nearest open ground beside it (not a
+  // path), found by spreading out from the edges. Snow pushed more than ~25 m is carted away.
+  const src = new Int32Array(N).fill(-1), dist = new Float32Array(N);
+  let q = [];
+  for (let k = 0; k < N; k++) {
+    if (kind[k] !== OPEN || path[k]) continue;
+    const i = k % nx, j = (k - i) / nx;
+    if (i < 1 || j < 1 || i >= nx - 1 || j >= ny - 1) continue;
+    if (kind[k + 1] === PACK || kind[k - 1] === PACK || kind[k + nx] === PACK || kind[k - nx] === PACK) { src[k] = k; q.push(k); }
+  }
+  while (q.length) {
+    const nq = [];
+    for (const k of q) for (const o of [1, -1, nx, -nx]) {
+      const m = k + o;
+      if (m < 0 || m >= N || kind[m] !== PACK || src[m] >= 0) continue;
+      src[m] = src[k]; dist[m] = dist[k] + s; if (dist[m] < 25) nq.push(m);
+    }
+    q = nq;
+  }
+  // (The banks build up all winter: the ploughs have cleared a few storms' worth, the roofs too.)
+  const fall = 0.4, packed = 0.2, SEASON = 2.5, ROOF_SEASON = 1.5;
+  // (Pushed on a little past the edge, up onto the bank, so it isn't all sliding back into the road.)
+  let ploughed = 0;
+  for (let k = 0; k < N; k++) {
+    if (kind[k] !== PACK || src[k] < 0 || dist[k] >= 25) continue;
+    const t = src[k], ti = t % nx, tj = (t - ti) / nx, ki = k % nx, kj = (k - ki) / nx, dl = Math.hypot(ti - ki, tj - kj) || 1;
+    const push = Math.round(1.5 / s), ii = Math.round(ti + ((ti - ki) / dl) * push), jj = Math.round(tj + ((tj - kj) / dl) * push), m = jj * nx + ii;
+    const to = ii > 0 && jj > 0 && ii < nx - 1 && jj < ny - 1 && kind[m] === OPEN && !path[m] ? m : t;
+    d[to] += (fall - packed) * SEASON * 0.85;   // (a little packs down as it's pushed)
+    ploughed += (fall - packed) * SEASON * 0.85 * s * s;
+  }
+  // Shovelling: the path down to its trodden layer, the snow tossed a step to either side.
+  for (const { cells, c, sn } of paths) for (const [k, side, cx, cy] of cells) {
+    if (kind[k] !== OPEN || path[k] !== 1) continue;
+    const spare = d[k] - packed;
+    kind[k] = PACK; d[k] = packed;
+    if (spare <= 0) continue;
+    const t = cell(cx - sn * side * 1.9, cy + c * side * 1.9);
+    if (t >= 0 && kind[t] === OPEN && !path[t]) d[t] += spare;
+  }
+  // Roofs: the snow on the back half slides off the eave in a heap along the back wall.
+  for (const l of lots) {
+    const f = l.facing ?? 0, c = Math.cos(f), sn = Math.sin(f), hd = (l.d ?? l.size ?? 8) / 2, hw = (l.w ?? l.size ?? 8) / 2;
+    const per = (hd * fall * ROOF_SEASON * 0.8) / s;   // (per cell of eave)
+    for (let v = -hw + 0.3; v <= hw - 0.3; v += s) {
+      const k = cell(l.x - c * (hd + 0.6) - sn * v, l.y - sn * (hd + 0.6) + c * v);
+      if (k >= 0 && kind[k] === OPEN && !path[k]) d[k] += per;
+    }
+  }
+  return { ploughed: Math.round(ploughed), paths: paths.length };
 }
