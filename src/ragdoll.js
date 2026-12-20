@@ -39,8 +39,9 @@ for (const [y, r] of [[0.0, 0.36], [0.22, 0.41], [0.45, 0.38], [0.66, 0.31]]) {
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; SURF.push([Math.sin(a) * (r + 0.03), y, Math.cos(a) * (r * 0.84 + 0.03)]); }
 }
 for (const _ of SURF) { TORSO.push(RAD.length); RAD.push(0.04); MASS.push(0.15); }
-// Grip on snow: fur slides (his front, back and head), hands and feet dig in.
-const GRIP = RAD.map((_, i) => i >= 21 || i === 0 || i === 9 || i === 10 ? 0.3 : [11, 13].includes(i) ? 0.5 : 0.75);
+// Grip on snow: fur slides (his front, back and head), hands and feet dig in. (His head, a ball
+// of fur, skids along: if it gripped, a hard fall would pivot him right over it, heels over head.)
+const GRIP = RAD.map((_, i) => i === 9 || i === 10 ? 0.12 : i >= 21 || i === 0 ? 0.3 : [11, 13].includes(i) ? 0.5 : 0.75);
 const N = RAD.length;
 const LIMBS = [P.elL, P.haL, P.elR, P.haR, P.knL, P.anL, P.toL, P.knR, P.anR, P.toR];
 const FOOT_TOE = new THREE.Vector3(0, -0.06, 0.3);    // toe point, in the ankle's frame
@@ -77,7 +78,15 @@ export class Ragdoll {
   }
 
   // Start falling from his current pose, moving at vel (world m/s). trip: a foot is caught.
-  start({ vel = V3(), ground = () => 0, trip = true, onImpact = null } = {}) {
+  // push (world m/s): extra speed for his upper body, growing with height above his feet (the
+  // pile on his back toppling him; he goes over about his feet). pose: what his muscles do
+  // falling: 'brace' (arms out ahead to catch himself) or 'flail' (going over backward).
+  // give: seconds his arms and knees can hold him once they touch the ground (null: until he's down).
+  // fromGravity: the gravity his speed was gained under (the game's is far stronger than real,
+  // for snappy jumps): a drop's downward speed is scaled to what the same drop would give here,
+  // or a jump off a roof would hit like one off a four-storey building.
+  start({ vel = V3(), ground = () => 0, trip = true, push = null, pose = 'brace', fromGravity = null, give = null, onImpact = null } = {}) {
+    if (fromGravity && vel.y < 0) { vel = vel.clone(); vel.y *= Math.sqrt(this.g / fromGravity); }
     const r = this.rig; r.root.updateMatrixWorld(true);
     const wp = (o, x = 0, y = 0, z = 0) => o.localToWorld(V3().set(x, y, z));
     const hipsQ = r.hips.getWorldQuaternion(new THREE.Quaternion()), hipsP = r.hips.getWorldPosition(V3());
@@ -95,19 +104,26 @@ export class Ragdoll {
     // Nothing starts below the ground (pushed out at the first step, it would be a kick upward).
     for (let i = 0; i < N; i++) { const y0 = ground(this.p[i].x, this.p[i].z) + RAD[i]; if (this.p[i].y < y0) this.p[i].y = y0; }
     this.v0 = vel.clone();   // (set as each point's velocity on the first sub-step, which knows its length)
+    this.v0push = null;
+    if (push) {
+      const feet = Math.min(this.p[P.anL].y, this.p[P.anR].y);
+      this.v0push = this.p.map((pt) => push.clone().multiplyScalar(clamp((pt.y - feet) / 1.6, 0, 1.2)));
+    }
     this.pin.fill(null); this.target.fill(null);
     this.ground = ground; this.onImpact = onImpact;
-    this.t = 0; this.stage = 'fall'; this.stageT = 0; this.restT = 0; this.landed = false; this.active = true; this.twist = {};
+    this.t = 0; this.stage = 'fall'; this.stageT = 0; this.braceT = 0; this.give = give; this.restT = 0; this.landed = false; this.active = true; this.twist = {};
     if (trip) {
       // The foot coming through from behind catches (in the snow, on a kerb): it stops dead for
       // a moment, and the rest of him carries on over it.
-      const f = V3().copy(vel).setY(0).normalize();
-      const L = this.p[P.toL].dot(f) < this.p[P.toR].dot(f);
+      // (The foot that catches is the one down at the snow, planted or skimming it: running, the
+      // other may be kicked up high behind him. Level, the one further back.)
+      const f = V3().copy(vel).setY(0).normalize(), hL = this.p[P.toL].y, hR = this.p[P.toR].y;
+      const L = Math.abs(hL - hR) > 0.06 ? hL < hR : this.p[P.toL].dot(f) < this.p[P.toR].dot(f);
       this.caught = L ? [P.anL, P.toL] : [P.anR, P.toR];
       this.tripT = 0.1;
     } else { this.caught = null; this.tripT = 0; }
     this.solveTorso();
-    this.pose('brace');
+    this.pose(pose);
   }
 
   // Muscle tone toward a pose (targets in the hips' frame; k: how hard, per second).
@@ -123,6 +139,15 @@ export class Ragdoll {
         set(L ? P.knL : P.knR, s * 0.18, -0.4, 0.16, 4); set(L ? P.anL : P.anR, s * 0.18, -0.82, -0.12, 4);
       }
       this.neckK = 30; this.neckLift = 0.35;
+    } else if (kind === 'flail') {
+      // Going over backward: arms flung up and out, wheeling, to save himself; chin tucked to
+      // keep his head off the ground; knees come up. (The arm targets turn with time: muscles().)
+      for (const s of [-1, 1]) {
+        const L = s < 0;
+        set(L ? P.knL : P.knR, s * 0.2, -0.25, 0.38, 3); set(L ? P.anL : P.anR, s * 0.22, -0.62, 0.3, 3);
+      }
+      this.flail = { t: 0 };
+      this.neckK = 30; this.neckLift = -0.45;
     } else if (kind === 'limp') {
       this.neckK = 4; this.neckLift = 0;
     } else if (kind === 'lie') {
@@ -137,7 +162,7 @@ export class Ragdoll {
     dt = Math.min(dt, 1 / 20);
     const n = Math.max(2, Math.ceil(dt * 240)), h = dt / n;
     if (this.v0) {
-      for (let i = 0; i < N; i++) this.q[i].copy(this.p[i]).addScaledVector(this.v0, -h);
+      for (let i = 0; i < N; i++) { this.q[i].copy(this.p[i]).addScaledVector(this.v0, -h); if (this.v0push) this.q[i].addScaledVector(this.v0push[i], -h); }
       for (const i of this.caught ?? []) this.q[i].copy(this.p[i]).addScaledVector(this.v0, -h * 0.15);   // (the caught foot: nearly stopped)
       this.v0 = null;
     }
@@ -276,6 +301,11 @@ export class Ragdoll {
     };
     // Thighs: not far behind him (about 45°), and not folded up past his belly.
     for (const [hip, kn] of [[P.hipL, P.knL], [P.hipR, P.knR]]) { cone(hip, kn, LEN.thigh, fwd, -0.7, 1); cone(hip, kn, LEN.thigh, up, -1, 0.55); }
+    // Knees, getting up: each on its own side of him (a knee could wander right across).
+    if (this.stage === 'getup') for (const [kn, hip, s] of [[P.knL, P.hipL, -1], [P.knR, P.hipR, 1]]) {
+      const off = V3().subVectors(p[kn], p[P.pelvis]).dot(right) * s;
+      if (off < 0.06) this.push(kn, hip, right.clone().multiplyScalar(s * (0.06 - off)));
+    }
     // Upper arms: not far behind his back.
     for (const [sh, el] of [[P.shL, P.elL], [P.shR, P.elR]]) cone(sh, el, LEN.upper, fwd, -0.6, 1);
   }
@@ -324,6 +354,15 @@ export class Ragdoll {
   // only as much as real ones could, and adds no momentum.
   muscles(h) {
     const { p } = this;
+    if (this.poseKind === 'flail') {
+      // Wheeling arms: each hand goes round a circle out at his side, the two out of step.
+      const f = this.flail; f.t += h;
+      for (const s of [-1, 1]) {
+        const L = s < 0, a = f.t * 11 + (L ? 0 : 2.2);
+        this.target[L ? P.haL : P.haR] = { v: V3().set(s * (0.75 + 0.1 * Math.sin(a)), 0.95 + 0.38 * Math.sin(a), 0.1 + 0.4 * Math.cos(a)), k: 14 };
+        this.target[L ? P.elL : P.elR] = { v: V3().set(s * 0.68, 0.85 + 0.15 * Math.sin(a), 0.05 + 0.15 * Math.cos(a)), k: 14 };
+      }
+    }
     const base = { [P.elL]: P.shL, [P.haL]: P.shL, [P.elR]: P.shR, [P.haR]: P.shR, [P.knL]: P.hipL, [P.anL]: P.hipL, [P.toL]: P.hipL, [P.knR]: P.hipR, [P.anR]: P.hipR, [P.toR]: P.hipR };
     for (let i = 0; i < N; i++) {
       const T = this.target[i]; if (!T || this.pin[i]) continue;
@@ -346,7 +385,11 @@ export class Ragdoll {
 
   updateStage(dt) {
     if (this.stage === 'fall') {
-      if (this.bodyTouch) {
+      // (give: arms and knees that hit the ground hold him only that long before they give, as
+      // they would coming down hard from a height. Otherwise they hold until he's down.)
+      const limb = (1 << P.haL) | (1 << P.haR) | (1 << P.elL) | (1 << P.elR) | (1 << P.knL) | (1 << P.knR);
+      this.braceT = this.touching & limb ? (this.braceT ?? 0) + dt : 0;
+      if (this.bodyTouch || (this.give != null && this.braceT > this.give)) {
         this.landed = true; this.stage = 'down'; this.stageT = 0; this.pose('limp');
         const v = V3().subVectors(this.p[P.belly], this.q[P.belly]).multiplyScalar(1 / this.h);
         this.onImpact?.(this.c.clone(), v.length());
