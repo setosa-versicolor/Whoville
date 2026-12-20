@@ -79,7 +79,6 @@ function clawGeometry(r0, len, curl = 0.9) {
 
 // ---------- the parts (each in its joint's own space, as the rig hangs them) ----------
 // Hand: y up the arm, fingers hang below (-y), the palm faces +z (they curl that way).
-let K = 1;   // (the meshes' grid step: 1, or coarser for phones)
 function palmGeometry() {
   const knuck = [-1, 0, 1].map((f) => [f * 0.036, -0.058, 0.004]);
   const f = (x, y, z) => {
@@ -90,7 +89,7 @@ function palmGeometry() {
     d = smin(d, ellipsoid(x, y, z, [0, -0.02, 0.026], [0.056, 0.05, 0.022]), 0.02);          // the palm's pad
     return d;
   };
-  const g = surfaceNets(f, [-0.11, -0.11, -0.08], [0.11, 0.14, 0.08], 0.0028 * K);
+  const g = surfaceNets(f, [-0.11, -0.11, -0.08], [0.11, 0.14, 0.08], 0.0028);
   return paint(g, (x, y, z, nx, ny, nz) => ss(0.35, 0.7, nz) * ss(1.1, 0.6, (x / 0.05) ** 2 + ((y + 0.022) / 0.045) ** 2));   // (the pad alone)
 }
 // A finger's first segment, hanging from its root (to y = -0.082, where the knuckle is).
@@ -103,7 +102,7 @@ function fingerGeometry(first) {
     if (!first) d = smin(d, ellipsoid(x, y, z, [0, -L - 0.004, 0.006], [0.019, 0.02, 0.017]), 0.012);   // fingertip pad
     return d;
   };
-  const g = surfaceNets(f, [-0.04, -L - 0.04, -0.04], [0.04, 0.035, 0.045], 0.0018 * K);
+  const g = surfaceNets(f, [-0.04, -L - 0.04, -0.04], [0.04, 0.035, 0.045], 0.0018);
   return paint(g, (x, y, z, nx, ny, nz) => ss(0.55, 0.85, nz) * ss(1.1, 0.5, ((y + L * 0.5) / (L * 0.42)) ** 2) * 0.85 + (first ? 0 : ss(-L + 0.008, -L - 0.008, y) * ss(-0.2, 0.4, nz)));   // (a pad under each segment, and the fingertip)
 }
 // Foot (ankle space: y up, toes +z), a sole flat at y = -0.078 and the ball at z = 0.27 where the
@@ -118,7 +117,7 @@ function footGeometry() {
     d = smax(d, -(ellipsoid(x, y, z, [0, -0.1, 0.09], [0.05, 0.04, 0.09])), 0.02);            // arch
     return d;
   };
-  const g = surfaceNets(f, [-0.14, -0.1, -0.15], [0.14, 0.13, 0.34], 0.0035 * K);
+  const g = surfaceNets(f, [-0.14, -0.1, -0.15], [0.14, 0.13, 0.34], 0.0035);
   return paint(g, (x, y, z, nx, ny, nz) => ss(-0.4, -0.75, ny));
 }
 // Three toes (toes space: hinged at the ball), each chubby with a pad beneath.
@@ -134,14 +133,12 @@ function toesGeometry() {
     d = smin(d, ellipsoid(x, y, z, [0, -0.005, -0.01], [0.1, 0.035, 0.04]), 0.03);   // (joined back into the ball)
     return smax(d, -0.052 - y, 0.008);
   };
-  const g = surfaceNets(f, [-0.13, -0.07, -0.07], [0.13, 0.06, 0.16], 0.0026 * K);
+  const g = surfaceNets(f, [-0.13, -0.07, -0.07], [0.13, 0.06, 0.16], 0.0026);
   return paint(g, (x, y, z, nx, ny, nz) => ss(-0.3, -0.7, ny));
 }
 
 // ---------- the swap ----------
-// coarse: coarser meshes (phones).
-export function sculptHandsFeet(rig, { furScale = 1, coarse = false } = {}) {
-  K = coarse ? 1.4 : 1;
+export function sculptHandsFeet(rig, { furScale = 1 } = {}) {
   const hide = withSnowCover(hideMaterial(), rig.coverU), clawM = clawMaterial();
   const palmG = palmGeometry(), f1 = fingerGeometry(true), f2 = fingerGeometry(false);
   const footG = footGeometry(), toesG = toesGeometry();

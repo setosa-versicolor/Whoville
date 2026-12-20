@@ -120,8 +120,7 @@ function earMaterial() {
 // ---------- the swap ----------
 // Replace the rig's head with the sculpted one (before the studio converts his materials).
 // furScale: the coat's density, as the rig was built with.
-// coarse: a coarser mesh (phones: quicker to build and to draw).
-export function sculptHead(rig, { furScale = 1, coarse = false } = {}) {
+export function sculptHead(rig, { furScale = 1 } = {}) {
   const P = rig.headParts, head = rig.head;
   const gone = [P.skull, P.muzzle, ...P.nose, P.mouth, P.lip, ...P.fur];
   for (const o of gone) { o.parent?.remove(o); if (o.isInstancedMesh) o.dispose(); }
@@ -132,7 +131,7 @@ export function sculptHead(rig, { furScale = 1, coarse = false } = {}) {
   const brows = P.eyes.map((e) => ({ a: toHead(e.brow, new THREE.Vector3(0, -0.06, -0.025)).toArray(), b: toHead(e.brow, new THREE.Vector3(0, 0.06, -0.025)).toArray() }));
   const F = headField(eyes, brows);
 
-  const geo = surfaceNets(F.f, [-0.32, -0.17, -0.3], [0.32, 0.58, 0.46], coarse ? 0.0075 : 0.0055);
+  const geo = surfaceNets(F.f, [-0.32, -0.17, -0.3], [0.32, 0.58, 0.46], 0.0055);
   // Colours and the nose's weight, per vertex.
   const pos = geo.attributes.position.array, n = pos.length / 3;
   const col = new Float32Array(n * 3), aNose = new Float32Array(n);

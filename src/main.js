@@ -46,7 +46,7 @@ const GPU = params.get('gpu') !== '0';   // WebGPU (falling back to WebGL 2 by i
 const gpuMod = GPU ? await import('./gpu.js') : null;
 const renderer = GPU ? await gpuMod.makeGpuRenderer(canvas, { lite }) : new THREE.WebGLRenderer({ canvas, antialias: true });
 // Chuck's realistic look (chuckrealize.js: sculpted, hair-card fur, knitted scarf) wherever WebGPU
-// runs, phones too (in a lighter tier); where the browser has no WebGPU and the renderer falls back
+// runs, phones too; where the browser has no WebGPU and the renderer falls back
 // to WebGL 2, or with ?gpu=0, his simpler model. ?chuck=game for the simpler one anywhere,
 // ?chuck=real for the realistic one even on the fallback.
 const REAL_CHUCK = GPU && params.get('chuck') !== 'game' && (params.get('chuck') === 'real' || !!renderer.backend?.isWebGPUBackend);
@@ -218,7 +218,7 @@ const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
 scene.add(snowLayer.group, flakes.group, puffs.points);
 
 // ---------- Chuck ----------
-player = new Player(L, colliders, [...L.houses, ...L.fillers], camera, canvas, { lite, fur: REAL_CHUCK ? realMod.realFur(lite) : null });
+player = new Player(L, colliders, [...L.houses, ...L.fillers], camera, canvas, { lite, fur: REAL_CHUCK ? realMod.REAL_FUR : null });
 player.wind = wind;
 scene.add(player.model, player.rig.clothGroup);
 
@@ -483,7 +483,7 @@ post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(re
 // Town-wide merged meshes cut into tiles, so the parts out of view (or out of a shadow's view)
 // aren't drawn (chunks.js). ?chunks=0 keeps them whole.
 if (params.get('chunks') !== '0') { const t0 = performance.now(), r = chunkStatic(scene); console.log(`split ${r.split} town-wide meshes into ${r.tiles} tiles (${Math.round(performance.now() - t0)} ms): ${r.which.join(", ")}`); }
-if (realMod) { let lamps = null; scene.traverse((o) => { const u = o.material?.uniforms; if (!lamps && o.isPoints && u?.uLamps && u?.uFall) lamps = u; }); realMod.realizeChuck(player.rig, { lite, lamps }); }   // (before the scene's conversion; lamps: as convertMaterials finds them, for the fur's night glow)
+if (realMod) { let lamps = null; scene.traverse((o) => { const u = o.material?.uniforms; if (!lamps && o.isPoints && u?.uLamps && u?.uFall) lamps = u; }); realMod.realizeChuck(player.rig, { lamps }); }   // (before the scene's conversion; lamps: as convertMaterials finds them, for the fur's night glow)
 if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); await loadStep('Letting it snow…', 0.85); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 // Each distinct vertex stored once (see weld.js): about two thirds less vertex memory, same picture.
 // After the material conversion, which reads some geometry vertex by vertex. (?weld=0 to compare.)
