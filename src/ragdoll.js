@@ -141,7 +141,14 @@ export class Ragdoll {
       for (const i of this.caught ?? []) this.q[i].copy(this.p[i]).addScaledVector(this.v0, -h * 0.15);   // (the caught foot: nearly stopped)
       this.v0 = null;
     }
-    for (let s = 0; s < n; s++) this.substep(h);
+    for (let s = 0; s < n; s++) {
+      // Getting up, the torso is moved a little every sub-step (not jumped once a frame).
+      if (this.stage === 'getup') { this.getUpStep(h); if (this.stage !== 'getup') break; }
+      this.substep(h);
+      // ...and his limbs are placed, not flung: a get-up is controlled, so they keep no swing.
+      if (this.stage === 'getup') for (const i of LIMBS) this.q[i].copy(this.p[i]);
+    }
+    this.dt = dt;
     this.t += dt; this.stageT += dt;
     this.updateStage(dt);
   }
@@ -351,8 +358,6 @@ export class Ragdoll {
       if ((this.restT > 0.35 && this.stageT > 0.8) || this.stageT > 5) { this.stage = 'lie'; this.stageT = 0; }
     } else if (this.stage === 'lie') {
       if (this.stageT > (this.lieDur ?? 0.9)) this.startGetUp();
-    } else if (this.stage === 'getup') {
-      this.getUpStep(dt);
     }
   }
 
@@ -387,7 +392,7 @@ export class Ragdoll {
       const qProne = orient(Math.PI / 2 - 0.12);
       keys.push({ dur: faceDown < -0.5 ? 0.9 : 0.6, R: qProne, pelvis: at(along0, 0.42), name: 'roll' });
     }
-    keys.push({ dur: 0.35, R: orient(Math.PI / 2 - 0.1), pelvis: at(along0, 0.42), name: 'gather', hands: true });
+    keys.push({ dur: 0.5, R: orient(Math.PI / 2 - 0.1), pelvis: at(along0, 0.42), name: 'gather', hands: true });
     keys.push({ dur: 0.55, R: orient(1.0), pelvis: at(along0 - 0.02, 0.44), name: 'push' });
     keys.push({ dur: 0.6, R: orient(1.08), pelvis: at(along0 - 0.2, 0.52), name: 'knees', knees: true });
     keys.push({ dur: 0.5, R: orient(0.62), pelvis: at(along0 - 0.12, 0.6), name: 'foot', foot: true });
@@ -524,21 +529,29 @@ export class Ragdoll {
 
   // Aim a limb: the upper bone from a to b, then the joint bends toward c. dir: which way the
   // lower bone folds in the upper bone's frame (+1: toward +z, as an elbow; -1: toward -z, as a knee).
+  // The turn is found from last frame's (the smallest change that points the bone), so it never
+  // flips; the twist about the bone that lines the bend up follows at a limited rate, and only
+  // when the limb is bent enough for its bend to have a direction.
   aim(upper, joint, a, b, c, dir, key) {
     upper.parent.updateMatrixWorld(true);
-    const pq = upper.parent.getWorldQuaternion(new THREE.Quaternion()), pqi = pq.clone().invert();
+    const pqi = upper.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
     const d1 = V3().subVectors(b, a).normalize().applyQuaternion(pqi);
-    const swing = new THREE.Quaternion().setFromUnitVectors(V3().set(0, -1, 0), d1);
-    // Twist about the bone so the lower bone lies in the bend plane.
-    const d2 = V3().subVectors(c, b).normalize().applyQuaternion(pqi).applyQuaternion(swing.clone().invert());
+    const was = V3().set(0, -1, 0).applyQuaternion(upper.quaternion);
+    const q = new THREE.Quaternion().setFromUnitVectors(was, d1).multiply(upper.quaternion);
+    // The lower bone, seen from the upper bone (after that turn).
+    const d2 = V3().subVectors(c, b).normalize().applyQuaternion(pqi).applyQuaternion(q.clone().invert());
     const side = Math.hypot(d2.x, d2.z);
-    let tw = this.twist[key] ?? 0;
-    if (side > 0.08) { tw = dir > 0 ? Math.atan2(d2.x, d2.z) : Math.atan2(-d2.x, -d2.z); this.twist[key] = tw; }
-    upper.quaternion.copy(swing).multiply(new THREE.Quaternion().setFromAxisAngle(V3().set(0, 1, 0), tw));
+    if (side > 0.15) {
+      let tw = dir > 0 ? Math.atan2(d2.x, d2.z) : Math.atan2(-d2.x, -d2.z);
+      const maxStep = 7 * (this.dt ?? 1 / 30) * Math.min(1, (side - 0.15) / 0.2);
+      tw = clamp(tw, -maxStep, maxStep);
+      q.multiply(new THREE.Quaternion().setFromAxisAngle(V3().set(0, 1, 0), tw));
+    }
+    upper.quaternion.copy(q.normalize());
     upper.updateMatrixWorld(true);
-    const jq = upper.getWorldQuaternion(new THREE.Quaternion()).invert();
-    const l = V3().subVectors(c, b).normalize().applyQuaternion(jq);
-    joint.rotation.set(Math.atan2(-l.z, -l.y), 0, 0);
+    // The lower bone: turned from straight to where it points (mostly a hinge, by the twist above).
+    const l = V3().subVectors(c, b).normalize().applyQuaternion(upper.getWorldQuaternion(new THREE.Quaternion()).invert());
+    joint.quaternion.setFromUnitVectors(V3().set(0, -1, 0), l);
   }
 
   // Back to the animator: clear the twists the animator doesn't set, and let it carry on from
@@ -547,6 +560,7 @@ export class Ragdoll {
     const r = this.rig;
     for (const arm of r.arms) { const e = arm.shoulder.rotation; arm.shoulder.rotation.set(e.x, 0, e.z); }
     for (const leg of r.legs) { const e = leg.hip.rotation; leg.hip.rotation.set(e.x, 0, e.z); }
+    for (const j of [...r.arms.map((x) => x.elbow), ...r.legs.map((x) => x.knee)]) j.rotation.set(j.rotation.x, 0, 0);
     const e = r.head.rotation; r.head.rotation.set(e.x, e.y, 0);
     r.root.quaternion.set(0, 0, 0, 1);
     this.active = false; this.driven = false;
