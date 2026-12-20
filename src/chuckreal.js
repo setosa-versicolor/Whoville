@@ -11,7 +11,7 @@
 //                key light that casts shadows, a cool rim from behind, ambient occlusion in
 //                every crease, and film-like tone mapping.
 import * as THREE from 'three/webgpu';
-import { texture, uv, attribute, vec2, vec3, vec4, float, mix, dot, smoothstep, normalMap, pass, mrt, output, normalView } from 'three/tsl';
+import { texture, uv, attribute, vec2, vec3, vec4, float, mix, dot, smoothstep, clamp, fract, floor, sin, step, reference, positionLocal, normalMap, pass, mrt, output, normalView } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { furNodeMaterial, prepFurMesh } from './gpumats.js';
 
@@ -74,10 +74,12 @@ export function prepRealFur(mesh, { len = 1.55 } = {}) {
 // The fur's material: the game's own (its sway in the wind, inertia, snow), relit as hair.
 // color: this fur's own colour (linear rgb), in place of the coat's (the velvet on his face is
 // his skin's green, without the coat's dark roots and pale tips; his brows are brown).
-export function realFurMaterial(src, { color = null } = {}) {
-  const base = furNodeMaterial(src), C = hairCardTextures();
+// lamps: as for furNodeMaterial (at night, lamps behind him glow through the tips).
+export function realFurMaterial(src, { color = null, lamps = null } = {}) {
+  const base = furNodeMaterial(src, { lamps }), C = hairCardTextures();
   const m = new THREE.MeshPhysicalNodeMaterial({ side: THREE.DoubleSide });
   m.vertexNode = base.vertexNode;
+  m.emissiveNode = base.emissiveNode;
   const a = texture(C.alpha, uv()), t = attribute('aT', 'float');
   m.opacityNode = a.g; m.alphaTest = 0.25; m.alphaToCoverage = true;
   m.normalNode = normalMap(texture(C.normal, uv()));
@@ -99,13 +101,23 @@ export function realFurMaterial(src, { color = null } = {}) {
 }
 
 // His green, moved from the game's lime toward the concept art's olive: less saturated, the
-// blue pulled down, a touch darker. (Snow on him, near white, is left nearly as it is.)
+// blue pulled down, a touch darker. Only the greens: snow on him stays white.
 export function olive(c) {
   const l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  return mix(vec3(l), c, 0.62).mul(vec3(1.0, 0.9, 0.62)).mul(0.92);
+  const graded = mix(vec3(l), c, 0.62).mul(vec3(1.0, 0.9, 0.62)).mul(0.92);
+  return mix(c, graded, clamp(c.y.sub(c.z).mul(5), 0, 1));
 }
 // His bare skin (palms, soles, face) in the same olive.
 export function realSkinMaterial(m) { m.colorNode = olive(m.colorNode); return m; }
+// Snow caked on skin as he gets covered (the game's patches: cells of white that come in one by
+// one as coverU.value goes from 0 to 1).
+export function withSnowCover(m, coverU) {
+  if (!coverU) return m;
+  const pk = fract(sin(dot(floor(positionLocal.mul(14)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
+  const cover = reference('value', 'float', coverU);
+  m.colorNode = mix(m.colorNode, vec3(0.96, 0.98, 1.0), step(pk.add(0.002), cover.mul(0.9)).mul(0.9));
+  return m;
+}
 
 // ---------- the studio ----------
 // A studio environment: a soft grey-blue room, a big softbox up front to his right, a strip

@@ -12,6 +12,7 @@
 import * as THREE from 'three/webgpu';
 import { vertexColor, attribute, float, vec3, mix, positionLocal, bumpMap, mx_noise_float, smoothstep } from 'three/tsl';
 import { grow } from './character.js';
+import { withSnowCover } from './chuckreal.js';
 import { ellipsoid, sphere, cone, smin, smax, surfaceNets, ss } from './sdf.js';
 
 // ---------- colour ----------
@@ -138,7 +139,7 @@ function toesGeometry() {
 
 // ---------- the swap ----------
 export function sculptHandsFeet(rig, { furScale = 1 } = {}) {
-  const hide = hideMaterial(), clawM = clawMaterial();
+  const hide = withSnowCover(hideMaterial(), rig.coverU), clawM = clawMaterial();
   const palmG = palmGeometry(), f1 = fingerGeometry(true), f2 = fingerGeometry(false);
   const footG = footGeometry(), toesG = toesGeometry();
   const handClaw = clawGeometry(0.0085, 0.05, 1.1), toeClaw = clawGeometry(0.011, 0.06, 1.2);

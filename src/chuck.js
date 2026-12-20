@@ -14,9 +14,10 @@ function inCore(h, x, y, pad) {
 
 // Third-person controller: walking on the layout's surfaces, collisions, camera.
 export class Player {
-  constructor(L, colliders, houses, camera, dom, { lite = false } = {}) {
+  // fur: his coat's density (see CharacterRig; the realistic look's is denser).
+  constructor(L, colliders, houses, camera, dom, { lite = false, fur = null } = {}) {
     Object.assign(this, { L, colliders, houses, camera, dom });
-    this.rig = new CharacterRig({ lite });
+    this.rig = new CharacterRig({ lite, fur });
     this.model = this.rig.root;
     this.wind = null;               // set by main: drives fur and scarf
     this.vel = new THREE.Vector3();  // three.js m/s, for the scarf's apparent wind

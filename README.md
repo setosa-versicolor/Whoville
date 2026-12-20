@@ -339,7 +339,7 @@ buildings need no textures:
   - doorsteps have crooked mailboxes, candy-cane posts, little snowmen and bird feeders.
 - **Design studio:** `studio.html` lays out randomly generated buildings side by side, by day
   or night, for checking the generation rules (`?seed=`, `?n=`, `?kind=home|shop|marquee`,
-  `?night`).
+  `?night`). `?kind=chuck` shows Chuck in studio lighting.
 
 - **Generation rules** (from reviewing generated buildings in the studio), so nothing looks
   broken while the whimsy stays:
@@ -421,6 +421,25 @@ three-fingered hands and a knitted mustard-and-plum scarf.
   shaggy mop sits on his head.
 - **Scarf:** a knitted ring with two fringed tails simulated as cloth (Verlet integration).
   The tails hang with gravity, flap in the wind, and don't pass through his body.
+- **Realistic look** (desktops; `src/chuckrealize.js`). Phones and the old WebGL renderer
+  keep the simpler model above, which is lighter to draw; `&chuck=game` shows it anywhere,
+  `&chuck=real` tries the realistic one on a phone.
+  - *Fur* (`chuckreal.js`): a denser, longer coat of hair cards, each carrying fine tapered
+    hairs shaded as round fibres, with a highlight stretched across them, shadowed roots and
+    paler tips, graded from lime to olive.
+  - *Head* (`chuckhead.js`): one sculpted surface (shapes as signed distance fields, blended
+    and meshed with surface nets when he's built, `sdf.js`): jowls, a brow ridge, eye sockets
+    with puffy rims, a lumpy pink pored nose, a pouty lip and a carved frown. Velvet fur on
+    his face, an upright spiky mop, thick brown brows, glassy amber eyes under a wet clear
+    coat, and big ears cupped with pink skin.
+  - *Hands and feet* (`chuckhands.js`): sculpted the same way and hung on the same joints, so
+    they still curl and roll: knuckles, pads, a flat-soled foot with heel and arch, chubby
+    toes, curved claws, leathery pads.
+  - *Scarf* (`chuckscarf.js`): chunky knit (every stitch a pair of twisted yarn loops), a
+    rumpled wrapped ring, and thick tails rebuilt each frame round the cloth simulation.
+  - In the design studio (`studio.html?kind=chuck`) he stands in soft studio light (a
+    softbox environment, soft shadows, ambient occlusion); `&head=game`, `&hands=game` and
+    `&scarf=game` swap single parts back, for comparison.
 
 ![At night](docs/character-night.png)
 ![In the wind](docs/character-wind.png)

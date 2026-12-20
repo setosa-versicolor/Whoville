@@ -15,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import { vertexColor, attribute, float, vec3, mix, smoothstep, normalize, positionLocal, length, atan, sin, step, max, bumpMap, mx_noise_float } from 'three/tsl';
 import { grow } from './character.js';
+import { withSnowCover } from './chuckreal.js';
 import { ellipsoid, sphere, segment, torus, smin, smax, norm, surfaceNets, ss } from './sdf.js';
 
 // The head's shape, in the head's own space (y up, z out of his face). eyes: [{ c, r, side }],
@@ -151,7 +152,7 @@ export function sculptHead(rig, { furScale = 1 } = {}) {
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('aNose', new THREE.BufferAttribute(aNose, 1));
-  const sculpt = new THREE.Mesh(geo, headMaterial()); sculpt.name = 'sculpted-head';
+  const sculpt = new THREE.Mesh(geo, withSnowCover(headMaterial(), rig.coverU)); sculpt.name = 'sculpted-head';
   head.add(sculpt);
 
   // Fur: fine velvet over the face (not on the nose, in the eyes or in the frown), the coat over
@@ -188,7 +189,7 @@ export function sculptHead(rig, { furScale = 1 } = {}) {
     e.lid.userData.base = e.side < 0 ? 0.02 : 0.22; e.lid.rotation.x = e.lid.userData.base;
   }
   // Ears: bigger, pink inside.
-  const earMat = earMaterial();
+  const earMat = withSnowCover(earMaterial(), rig.coverU);
   for (const e of P.ears) { e.ear.scale.setScalar(1.25); e.ear.geometry = earGeometry(green); e.ear.material = earMat; e.inner.visible = false; }
   return sculpt;
 }
