@@ -4,6 +4,7 @@ import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { canvasTexture } from './util3d.js';
 import { sackGeometry, SACK_MAT } from './heist.js';
 import { Spring, Gait, PointTracker, solveLeg, ANKLE_H } from './locomotion.js';
+const lerp = (a, b, t) => a + (b - a) * t;
 
 const TILT_Q = new THREE.Quaternion();   // (scratch)
 
@@ -839,6 +840,13 @@ export class CharacterRig {
     // Where each foot is relative to the body (-1 behind .. 1 ahead): drives arms and pelvis.
     const fr = {};
     for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
+    // Running (RW: 0 walking .. 1 running, k: a jog .. a sprint) the body moves to the gait's
+    // own clock, not through springs that would lag a stride this quick.
+    const RW = G.mode === 'walk' && c.onGround && c.moving ? G.runW : 0, kS = G.sprint;
+    if (this.RW == null) this.RW = 0;
+    this.RW += (RW - this.RW) * Math.min(1, dt * 8);
+    const rw = this.RW;
+    const footU = (side) => ((G.phase + (side > 0 ? 0.5 : 0)) % 1 + 1) % 1;
 
     // ---- Acting: the layer that makes him Chuck, not just a walker ----
     const A = this.acting(dt, c, mood, run);
@@ -859,7 +867,7 @@ export class CharacterRig {
     if (this.uniforms.uWet) { this.uniforms.uWet.value = this.wet ?? 0; this.uniforms.uFeetY.value = c.pos.z; }
 
     // Pelvis: leans into accelerations and turns, twists with the stride.
-    const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 : 0), dt);
+    const leanX = S.leanX.step(clamp(c.accF * 0.02, -0.28, 0.32) + (run ? 0.06 + 0.08 * G.runW * kS : 0), dt);
     const leanZ = S.leanZ.step(clamp(-c.accL * 0.016, -0.3, 0.3), dt);
     const pelvisYaw = S.pelvisY.step(-0.14 * Math.min(1, amp) * (fr[1] - fr[-1]) / 2, dt);
     // Weight shift: the hips slide over whichever foot is planted, and the free side's hip drops
@@ -885,12 +893,22 @@ export class CharacterRig {
       if (!planted && G.mode === 'walk') hy += 0.04;                                   // floating between strides
     }
     this.hips.position.y = S.hipY.step(Math.max(0.45, hy), dt);
+    if (rw > 0.001) {
+      // Running: lowest as he takes his weight on the stance leg, then thrown up off the toes
+      // and carried through the air to the next step (a bob of 5 or 6 cm at a sprint, more jogging).
+      const u = ((2 * G.phase) % 1 + 1) % 1, ds = clamp(2 * G.duty, 0.1, 0.95);
+      const bob = u < ds ? -(0.045 - 0.012 * kS) * Math.sin(Math.PI * u / ds) : (0.035 - 0.01 * kS) * Math.sin(Math.PI * (u - ds) / (1 - ds));
+      const hr = 0.9 - 0.02 * kS + bob - wade * 0.06 - A.drop;
+      this.hips.position.y += (Math.max(0.45, hr) - this.hips.position.y) * rw;
+      S.hipY.v = this.hips.position.y;
+    }
     // The head nods a beat behind the body's bob (a stomp jolts it).
     const bob = S.headBob.step(clamp(S.hipY.vel * 0.35, -0.25, 0.25), dt);
 
     // Torso: hunches more running and wading, leans back to brace a skid, winds up for a jump.
     const hunch = 0.16 + 0.11 * Math.min(1, amp) + (run ? 0.16 : 0) + wade * 0.16 + crouch * 0.25 - slide * (0.44 - Math.sin(this.t * 9) * 0.12) + A.hunch;
-    this.torso.rotation.x = S.hunch.step(hunch, dt);
+    // (Running, he straightens up to breathe and drive his arms: the lean comes from his hips.)
+    this.torso.rotation.x = S.hunch.step(hunch - this.RW * (0.2 + 0.06 * kS), dt);
     this.torso.rotation.z = S.torsoZ.step(slide * Math.sin(this.t * 6.5) * 0.1 + (fr[1] - fr[-1]) * 0.02 * amp + sway * 0.1, dt) + A.shiver;
     let torsoYaw = -pelvisYaw * 1.4 + A.torsoYaw;
     // A dog-like shake to throw off the snow.
@@ -946,6 +964,19 @@ export class CharacterRig {
       arm.shoulder.rotation.x = S['shX' + s].step(x, dt);
       arm.shoulder.rotation.z = S['shZ' + s].step(z, dt);
       arm.elbow.rotation.x = S['el' + s].step(el, dt);
+      if (rw > 0.001) {
+        // Running: the arms pump against the legs, bent at the elbow, each one forward as the
+        // foot on its side pushes off behind him: driven up toward his chin, the elbow tight;
+        // back past his hip, the elbow opening. Flat out, they swing hard and high.
+        const fwd = Math.cos(2 * Math.PI * (footU(sd) - G.duty + 0.03)) * odd;   // 1 forward .. -1 back
+        const rx = lerp(0.2, 0.15, kS) - fwd * lerp(0.6, 1.05, kS) + A.armX(sd);
+        const rz = sd * (0.2 + 0.14 * Math.max(0, -fwd) + 0.05 * Math.max(0, fwd)) + A.armZ(sd);
+        const re = -(lerp(1.2, 1.3, kS) + 0.35 * fwd) + A.armEl(sd);
+        arm.shoulder.rotation.x += (rx - arm.shoulder.rotation.x) * rw;
+        arm.shoulder.rotation.z += (rz - arm.shoulder.rotation.z) * rw;
+        arm.elbow.rotation.x += (re - arm.elbow.rotation.x) * rw;
+        S['shX' + s].v = arm.shoulder.rotation.x; S['shZ' + s].v = arm.shoulder.rotation.z; S['el' + s].v = arm.elbow.rotation.x;
+      }
       // Hands: balled into fists running, loose at his sides walking or standing, fingers
       // splayed out sneaking (and opened a little in the air, for balance). Cupped round a snowball.
       let curl = (run ? 1 : c.moving ? 0.38 : 0.34) * (1 - A.sneak) * (1 - air * 0.6) * (1 - slide * 0.7);
@@ -965,9 +996,10 @@ export class CharacterRig {
       let hx = lead ? -1.1 + 0.6 * fall : 0.3 - 0.25 * fall, hz = 0;
       let kn = lead ? 1.5 - 1.0 * fall : 0.9 - 0.4 * fall, an = lead ? -0.25 : 0.35 - 0.3 * fall;
       if (ik > 0.01) {
-        t.set(f.p.x, f.p.z + ANKLE_H, -f.p.y);
+        // (Up on the ball of the foot, the ankle stands higher: by as much as the heel is raised.)
+        t.set(f.p.x, f.p.z + ANKLE_H + 0.27 * Math.sin(Math.max(0, f.heel ?? 0)), -f.p.y);
         this.hips.worldToLocal(t).sub(leg.hip.position);
-        t.y = Math.min(t.y, -0.3);          // never ask a foot to go above the hip (the leg would fold through him)
+        t.y = Math.min(t.y, -0.3 + 0.06 * rw);          // never ask a foot to go above the hip (the leg would fold through him)
         const sol = solveLeg(t, 0.46, 0.45);
         sol.knee = Math.min(sol.knee, 2.2);
         const ank = clamp(f.pitch - leanX - sol.hipX - sol.knee, -1.2, 1.2);   // sole flat on the ground
@@ -981,6 +1013,8 @@ export class CharacterRig {
       // as it swings through to land heel first; splayed up in the air, curled down belly-sliding.
       let toe = 0;
       if (ik > 0.01 && !f.planted) toe = f.s < 0.45 ? 0.55 * Math.sin(Math.PI * f.s / 0.45) : -0.4 * Math.sin(Math.PI * (f.s - 0.45) / 0.55);
+      // (On the ball of the foot the toes bend back to stay flat on the ground.)
+      if (ik > 0.01) toe = f.planted ? -Math.max(0, f.heel ?? 0) : lerp(toe, -0.2 * Math.max(0, f.heel ?? 0), rw);
       toe = toe * ik + (1 - ik) * (-0.25 * (1 - fall) + 0.3 * fall);
       toe = toe * (1 - bl) + 0.5 * bl;
       leg.toe += (toe - leg.toe) * Math.min(1, dt * 18);

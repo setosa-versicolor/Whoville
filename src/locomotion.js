@@ -6,6 +6,13 @@
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const frac = (v) => v - Math.floor(v);
 const ease = (u) => u * u * (3 - 2 * u);
+const lerp = (a, b, t) => a + (b - a) * t;
+// Catmull-Rom through evenly spaced values k[0..n-1] at u in [0, 1] (ends extrapolated).
+function spline(k, u) {
+  const n = k.length - 1, x = clamp(u, 0, 1) * n, i = Math.min(n - 1, Math.floor(x)), t = x - i;
+  const p0 = i > 0 ? k[i - 1] : 2 * k[0] - k[1], p1 = k[i], p2 = k[i + 1], p3 = i + 2 <= n ? k[i + 2] : 2 * k[n] - k[n - 1];
+  return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+}
 
 // A damped spring chasing a target. zeta < 1 overshoots a little, which reads as weight.
 export class Spring {
@@ -61,8 +68,10 @@ const HIP_W = 0.19;               // feet sit this far either side of the body l
 // stay put and shuffle a step when the body turns or drifts away from them.
 export class Gait {
   constructor() {
-    this.feet = [-1, 1].map((side) => ({ side, p: { x: 0, y: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, fromRel: { x: 0, y: 0 }, planted: true, s: 0, d0: 0.5, idle: false, dur: 0.2, pitch: 0, pitch0: 0, stance: 0 }));
-    this.phase = 0; this.mode = 'idle'; this.cycle = 1; this.Tst = 0.5; this.ready = false;
+    this.feet = [-1, 1].map((side) => ({ side, p: { x: 0, y: 0, z: 0 }, from: { x: 0, y: 0, z: 0 }, fromRel: { x: 0, y: 0 }, planted: true, s: 0, d0: 0.5, idle: false, dur: 0.2, pitch: 0, pitch0: 0, pitchG: 0, heel: 0, stance: 0 }));
+    this.phase = 0; this.mode = 'idle'; this.cycle = 1; this.Tst = 0.5; this.duty = 0.6; this.ready = false;
+    this.runW = 0;            // 0 walking .. 1 running (blended, so a change of gait never pops)
+    this.sprint = 0;          // how hard he's running: 0 a jog .. 1 a flat-out sprint
     this.onFootDown = null;   // (x, y, z, heading, side, run)
   }
 
@@ -79,7 +88,9 @@ export class Gait {
 
   plant(ctx, f, at, event) {
     f.p.x = at.x; f.p.y = at.y; f.p.z = ctx.ground(at.x, at.y);
-    f.pitch = f.pitch0 = clamp(this.slope(ctx, at.x, at.y), -0.6, 0.6);
+    f.pitch = f.pitch0 = f.pitchG = clamp(this.slope(ctx, at.x, at.y), -0.6, 0.6);
+    // (Running he lands on the ball of the foot, the heel already a little up.)
+    f.pitch += f.heel;
     f.planted = true; f.idle = false; f.s = 0;
     if (event) this.onFootDown?.(f.p.x, f.p.y, f.p.z, ctx.heading, f.side, ctx.run);
   }
@@ -91,7 +102,7 @@ export class Gait {
     // out wider, longer and higher; the left drags a bit).
     const j = () => Math.random() - 0.5, R = f.side > 0;
     f.jOut = (R ? 0.025 : 0.004) + j() * 0.06; f.jLen = (R ? 1.04 : 0.97) * (1 + j() * 0.16); f.jLift = (R ? 1.06 : 0.92) * (1 + j() * 0.2);
-    f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.fromBodyZ = ctx.pos.z; f.pitch0 = f.pitch;
+    f.from.x = f.p.x; f.from.y = f.p.y; f.from.z = f.p.z; f.fromRel.x = f.p.x - ctx.pos.x; f.fromRel.y = f.p.y - ctx.pos.y; f.fromBodyZ = ctx.pos.z; f.pitch0 = f.pitchG ?? f.pitch;
   }
 
   reset(ctx) { for (const f of this.feet) this.plant(ctx, f, this.rest(ctx, f.side), false); this.mode = 'idle'; this.ready = true; }
@@ -105,19 +116,45 @@ export class Gait {
     f.p.y = ctx.pos.y + f.fromRel.y + (toRel.y - f.fromRel.y) * u;
     const land = { x: ctx.pos.x + ctx.vx * remaining + toRel.x, y: ctx.pos.y + ctx.vy * remaining + toRel.y };
     const tz = ctx.ground(land.x, land.y);
-    // Lift: a running stride kicks the heel up; in powder the foot is pulled up clear of the
-    // snow surface (it stands at the bottom of its print, 85% of the depth below the top).
+    // Lift: in powder the foot is pulled up clear of the snow surface (it stands at the bottom
+    // of its print, 85% of the depth below the top).
     // The take-off height moves with the body: running downhill the body drops a long way
     // during one swing, and a foot left at the old height would fold up behind him.
     const fromZ = f.from.z + Math.min(0, ctx.pos.z - (f.fromBodyZ ?? ctx.pos.z));
     const base = fromZ + (tz - fromZ) * u;
     // (In deep snow he can't high-step clear of it all: past knee-deep the legs plough through.)
-    const lift = Math.max(ctx.run ? 0.3 : 0.12, Math.min(ctx.depth * 0.85 + 0.08, 0.1 + ctx.depth * 0.5) * (f.jLift ?? 1), ctx.lift ?? 0);   // (lift: high knees, sneaking)
+    const lift = Math.max(0.12, Math.min(ctx.depth * 0.85 + 0.08, 0.1 + ctx.depth * 0.5) * (f.jLift ?? 1), ctx.lift ?? 0);   // (lift: high knees, sneaking)
     // Mid-swing it also clears the higher of the two footholds (a step up, a kerb).
     const clear = Math.max(fromZ, tz) + Math.min(0.06, lift);
     f.p.z = Math.max(base + lift * arc, base + (clear - base) * Math.min(1, arc * 1.6));
     // Toe-off, then toes up for the heel strike.
     f.pitch = f.pitch0 + (this.slope(ctx, land.x, land.y) - f.pitch0) * u + Math.sin(2 * Math.PI * f.s) * 0.55;
+    const R = this.runW;
+    f.heel = 0;
+    if (R > 0.001) {
+      // A running stride, as a sprinter's foot moves relative to his hips: off the ground well
+      // behind him, the heel flicks up toward his seat, the knee drives through with the foot
+      // tucked under it, the shin swings out ahead, and the foot paws back down to land close
+      // in front of him, already moving backward (so it doesn't brake him). A jog is the same
+      // loop, smaller and lower.
+      const k = this.sprint, h = ctx.heading, ch = Math.cos(h), sh = Math.sin(h);
+      const a0 = f.fromRel.x * ch + f.fromRel.y * sh, a1 = toRel.x * ch + toRel.y * sh;          // along the heading
+      const l0 = -f.fromRel.x * sh + f.fromRel.y * ch, l1 = -toRel.x * sh + toRel.y * ch;        // across it
+      const along = spline([a0, lerp(a0, a1, lerp(0.2, 0.12, k)), lerp(a0, a1, lerp(0.6, 0.66, k)), lerp(a0, a1, lerp(1.06, 1.14, k)), a1], f.s);
+      const across = lerp(l0, l1, ease(f.s));
+      // (Heights are of the toes: the rig lifts the ankle above them by as much as the foot is
+      // pointed down, so the heel comes right up behind.)
+      const up = spline([0, lerp(0.18, 0.34, k), lerp(0.16, 0.36, k), lerp(0.08, 0.2, k), 0], f.s) * (f.jLift ?? 1);
+      const x = ctx.pos.x + along * ch - across * sh, y = ctx.pos.y + along * sh + across * ch;
+      // (In powder the foot still has to come up out of its hole.)
+      const z = Math.max(base + up, base + lift * arc * 0.6);
+      // Toes pointed back as it leaves, pulled up as it comes through, a touch down to land
+      // on the ball of the foot.
+      const heel = spline([lerp(0.4, 0.7, k), lerp(0.7, 1.1, k), lerp(0.15, 0.3, k), -0.2, lerp(0.05, 0.2, k)], f.s);
+      const pitch = lerp(f.pitch0, this.slope(ctx, land.x, land.y), u) + heel;
+      f.p.x = lerp(f.p.x, x, R); f.p.y = lerp(f.p.y, y, R); f.p.z = lerp(f.p.z, z, R); f.pitch = lerp(f.pitch, pitch, R);
+      f.heel = heel * R;
+    }
     return land;
   }
 
@@ -139,14 +176,26 @@ export class Gait {
     if (this.mode === 'slide') this.mode = 'idle';
     const v = ctx.speed, vx = ctx.vx, vy = ctx.vy;
 
+    // Gait: walking, or (asked to run, and going fast enough for it) running.
+    this.runW += ((ctx.run && v > 3 ? 1 : 0) - this.runW) * Math.min(1, dt * 6);
+    this.sprint = clamp((v - 3.5) / 6.5, 0, 1);
+    const R = this.runW;
     if (v > 0.4) {
-      const S = Math.min(0.45 + 0.27 * v, ctx.run ? 3.6 : 2.6);   // metres per step
+      // Step length grows with speed; running, much more slowly than a walking stride would
+      // (a sprinter's legs turn over faster rather than reach further: about 2.5 m a step and
+      // four and a half steps a second at 11 m/s).
+      const S = lerp(Math.min(0.45 + 0.27 * v, 2.6), clamp(0.75 + 0.16 * v, 1, 3.1), R);   // metres per step
       const cycle = 2 / (v / S);                                  // seconds per two steps
-      const sweep = (ctx.run ? 1.15 : 1.0) * (1 - 0.25 * clamp((ctx.depth - 0.2) / 0.2, 0, 1));
+      // Ground contact: the body passes over the stance foot in about a metre, so at a sprint
+      // each foot is down for a tenth of a second and he's in the air between steps.
+      const sweep = lerp(1.0, 1.0, R) * (1 - 0.25 * clamp((ctx.depth - 0.2) / 0.2, 0, 1));
       const Tst = Math.min(0.62 * cycle, sweep / v), d = Tst / cycle;
-      this.cycle = cycle; this.Tst = Tst;
+      this.cycle = cycle; this.Tst = Tst; this.duty = d;
       // A foot lands half a stance ahead of the hip, so the body passes over it symmetrically.
-      const toRel = (f) => this.restRel(ctx, f.side, vx * Tst / 2 * (f.jLen ?? 1), vy * Tst / 2 * (f.jLen ?? 1), f.jOut ?? 0);
+      // Running it lands closer in (about 40% of the stance ahead, the rest behind), and the
+      // feet fall nearly in one line.
+      const ahead = lerp(0.5, 0.38, R), narrow = -0.1 * R;
+      const toRel = (f) => this.restRel(ctx, f.side, vx * Tst * ahead * (f.jLen ?? 1), vy * Tst * ahead * (f.jLen ?? 1), (f.jOut ?? 0) * (1 - 0.6 * R) + narrow);
       if (this.mode !== 'walk') {
         // Setting off: the foot that's furthest behind swings first, while the other one is
         // mid-stance (under the body, about to be passed over).
@@ -165,6 +214,10 @@ export class Gait {
         const wrapped = u < up;
         if (f.planted) {
           f.stance = clamp(u / d, 0, 1);
+          // Running, the heel stays up through the stance and rises as he pushes off the toes.
+          const k = this.sprint;
+          f.heel = R * lerp(lerp(0.05, 0.2, k), lerp(0.4, 0.7, k), ease(clamp((f.stance - 0.3) / 0.7, 0, 1)));
+          f.pitch = f.pitchG + f.heel;
           const crossed = (up < d && u >= d) || (wrapped && u >= d);
           // Lift off on the beat, or early if the body has outrun this foot.
           const far = Math.hypot(f.p.x - ctx.pos.x, f.p.y - ctx.pos.y) > 0.85;
@@ -187,7 +240,7 @@ export class Gait {
     }
     let swinging = false;
     for (const f of feet) {
-      if (f.planted) continue;
+      if (f.planted) { f.heel *= Math.max(0, 1 - dt * 10); f.pitch = f.pitchG + f.heel; continue; }
       swinging = true;
       f.s = Math.min(1, f.s + dt / f.dur);
       const land = this.swing(ctx, f, this.restRel(ctx, f.side, vx * 0.1, vy * 0.1), (1 - f.s) * f.dur);
