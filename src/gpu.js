@@ -3,7 +3,7 @@
 // to WebGL 2 by itself. Custom shaders are being ported one by one: until a part is ported it's
 // drawn with plain materials (or hidden, for effects that can't run without their shader).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition, texture as tslTexture } from 'three/tsl';
+import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition, texture as tslTexture, int, convertToTexture } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
@@ -49,11 +49,12 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
       const wpos = cameraWorldMatrix.mul(vec4(vp, 1)).xyz;
       const toP = wpos.sub(cameraPosition), tmax = min(length(toP), 160), dir = normalize(toP);
       const sum = float(0).toVar();
-      Loop(flakesU.uLamps.value.length, ({ i }) => {
+      // (Only over the lamps there are: none by day, so then it costs nothing.)
+      Loop({ start: int(0), end: count.toInt(), type: 'int', condition: '<' }, ({ i }) => {
         const o = lamps.element(i).sub(cameraPosition), tc = dot(o, dir);
         const h = max(length(o.sub(dir.mul(tc))), 0.35);
         const I = atan(tmax.sub(tc).div(h)).sub(atan(tc.negate().div(h))).div(h);
-        sum.addAssign(I.mul(exp(length(o).mul(-0.012))).mul(step(float(i), count.sub(0.5))));
+        sum.addAssign(I.mul(exp(length(o).mul(-0.012))));
       });
       const density = fallU.mul(0.6).add(0.4).mul(gust.mul(0.5).add(1));
       return vec3(1.0, 0.66, 0.34).mul(sum).mul(density).mul(0.18).mul(uNight);
@@ -61,8 +62,12 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
     lit = vec4(lit.rgb.add(haze), lit.a);
   }
   const bloomPass = bloom(lit, 0.5, 0.42, 2.6);
+  // By day the glow is a faint 0.05 over only the very brightest spots, too little to see, so its
+  // passes (a bright pass and ten blurs) are skipped then, and its stale image is weighted out.
+  const uBloom = uniform(1), runBloom = bloomPass.updateBefore.bind(bloomPass);
+  bloomPass.updateBefore = (frame) => { if (uBloom.value) runBloom(frame); };
   const graded = Fn(() => {
-    const c = renderOutput(lit.add(bloomPass)).rgb.toVar();
+    const c = renderOutput(lit.add(bloomPass.mul(uBloom))).rgb.toVar();
     const l = dot(c, vec3(0.299, 0.587, 0.114));
     const shadowTint = mix(vec3(0.94, 0.97, 1.06), vec3(0.86, 0.93, 1.12), uNight);
     const lightTint = mix(vec3(1.03, 1.0, 0.96), vec3(1.06, 1.0, 0.9), uNight);
@@ -75,7 +80,10 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
   })();
   // Smooth the edges last (SMAA; the cheaper FXAA on phones), so fine detail doesn't shimmer.
   const noAA = new URLSearchParams(location.search).has('noaa');
-  pipe.outputNode = noAA ? graded : lite ? fxaa(graded) : smaa(graded);
+  // (The graded image is already display-ready, 0 to 1, so the copy the smoothing reads is 8 bits
+  // a channel, as the screen is, and has no depth buffer: half the memory traffic of the default.)
+  const gradedTex = () => convertToTexture(graded, null, null, { type: THREE.UnsignedByteType, depthBuffer: false });
+  pipe.outputNode = noAA ? graded : lite ? fxaa(gradedTex()) : smaa(gradedTex());
   // Unlit glowing materials, driven brighter at night so only they bloom (as in post.js).
   const glowMats = new Map();
   const collect = () => scene.traverse((o) => { const m = o.material; if (o.isMesh && !m?.userData?.building && m?.isMeshBasicMaterial && m.fog !== false && !m.map && !m.transparent && !glowMats.has(m)) glowMats.set(m, m.color.clone()); });
@@ -86,6 +94,7 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
     setSize() {},
     setNight(on) {
       uNight.value = on ? 1 : 0;
+      uBloom.value = on ? 1 : 0;
       bloomPass.strength.value = on ? 0.5 : 0.05;
       bloomPass.threshold.value = on ? 2.6 : 3.2;
       bloomPass.radius.value = on ? 0.42 : 0.35;

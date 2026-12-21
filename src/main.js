@@ -97,7 +97,7 @@ applyMode();
 // new light, which can freeze the screen for a few seconds on a phone. So the loading screen
 // comes up first (no frames drawn until it's shown), then the shaders are built by drawing a few
 // frames behind it while nothing moves, and it fades away.
-let busy = null;   // null, or { stage: 'hold' (nothing drawn) | 'warm' (drawn, not moving) }
+let busy = null, menuUp = false, menuSkip = false;   // null, or { stage: 'hold' (nothing drawn) | 'warm' (drawn, not moving) }
 function changeMode(m, text, always = false) {
   const changed = mode !== m;
   if (changed) { mode = m; applyMode(); syncTopbar?.(); }
@@ -575,6 +575,9 @@ let t = 0;
 function frame() {
   // (Behind the loading screen while shaders are built: nothing drawn, the clock held.)
   if (busy?.stage === 'hold') { timer.getDelta(); requestAnimationFrame(frame); return; }
+  // Behind a menu (dimmed and blurred, the game paused) half the frames are enough: the GPU and
+  // the phone get a rest. (The resolution isn't judged meanwhile: these gaps aren't slowness.)
+  if (menuUp) { res.hold = Math.max(res.hold, 1); if ((menuSkip = !menuSkip)) { requestAnimationFrame(frame); return; } }
   // One bad frame shouldn't stop the game: report it on screen and keep going.
   try { frameBody(); } catch (e) { window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | ')); }
   requestAnimationFrame(frame);
@@ -913,7 +916,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
 } });
 game.missions = missions; game.folk = folk; missions.ctx.game = game;
 const overlays = ['menu', 'levels', 'intro', 'result', 'brief'];
-const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; };
+const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; menuUp = !!id; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function syncTopbar() {
   document.body.classList.toggle('free', playMode === 'free');

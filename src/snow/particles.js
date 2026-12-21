@@ -229,7 +229,8 @@ export class Particles {
       al[i] = this.alpha0[i] * Math.min(1, f * 3) * Math.min(1, (1 - f) * 12 + 0.2);
     }
     this.geo.setDrawRange(0, this.n);
-    this.posAttr.needsUpdate = this.sizeAttr.needsUpdate = this.alphaAttr.needsUpdate = true;
+    // Upload only the live particles, and nothing at all when there are none.
+    if (this.n) for (const a of [this.posAttr, this.sizeAttr, this.alphaAttr]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
   }
 
   kill(i) {

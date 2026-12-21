@@ -316,7 +316,7 @@ export function snowLayerNodeMaterial(layer) {
 // ---------- Chuck's fur and his snow coat ----------
 // Strands sway downwind, flutter in gusts and catch snow on their tips (as in character.js).
 // Per-strand values the GLSL took from instanceMatrix are precomputed into instanced attributes.
-import { cameraProjectionMatrix, cameraViewMatrix, cos, uniformArray, Loop } from 'three/tsl';
+import { cameraProjectionMatrix, cameraViewMatrix, cos, uniformArray, Loop, int } from 'three/tsl';
 export function prepFurMesh(mesh) {
   if (!mesh.isInstancedMesh || mesh.geometry.attributes.aLen) return;
   mesh.geometry = mesh.geometry.clone();
@@ -384,10 +384,10 @@ export function furNodeMaterial(src, { lamps = null } = {}) {
     const L = uniformArray(lamps.uLamps.value, 'vec3'), count = reference('value', 'float', lamps.uLampCount);
     const sum = Fn(() => {
       const acc = float(0).toVar();
-      Loop(lamps.uLamps.value.length, ({ i }) => {
+      Loop({ start: int(0), end: count.toInt(), type: 'int', condition: '<' }, ({ i }) => {   // (the lamps there are: none by day)
         const d = L.element(i).sub(wp), dist = length(d), Ld = d.div(dist.max(0.01));
         const back = pow(max(dot(V.negate(), Ld), 0), 4).mul(0.65).add(0.05);
-        acc.addAssign(back.div(dist.mul(dist).mul(0.012).add(1)).mul(step(float(i), count.sub(0.5))));
+        acc.addAssign(back.div(dist.mul(dist).mul(0.012).add(1)));
       });
       return acc;
     })();

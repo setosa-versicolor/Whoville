@@ -57,8 +57,8 @@ function flakes(pts) {
   const lamps = uniformArray(U.uLamps.value, 'vec3'), count = R(U, 'uLampCount');
   const glint = Fn(() => {
     const g = float(0).toVar();
-    Loop(16, ({ i }) => {
-      g.addAssign(step(float(i), count.sub(0.5)).mul(pow(max(float(0), float(1).sub(length(wp.sub(lamps.element(i))).div(7))), 2)));
+    Loop({ start: int(0), end: count.toInt(), type: 'int', condition: '<' }, ({ i }) => {   // (the lamps there are: none by day)
+      g.addAssign(pow(max(float(0), float(1).sub(length(wp.sub(lamps.element(i))).div(7))), 2));
     });
     return min(g, 1);
   })();
@@ -90,8 +90,12 @@ function puffs(pts) {
   const sp = sprite(mat, 0);
   const seen = src.map((a) => a.version);
   sp.onBeforeRender = () => {
-    src.forEach((a, i) => { if (a.version !== seen[i]) { seen[i] = a.version; inst[i].needsUpdate = true; } });
     sp.count = g.drawRange.count === Infinity ? g.attributes.position.count : g.drawRange.count;
+    src.forEach((a, i) => {
+      if (a.version === seen[i]) return;
+      seen[i] = a.version;
+      const b = inst[i]; b.clearUpdateRanges(); b.addUpdateRange(0, sp.count * b.itemSize); b.needsUpdate = true;
+    });
   };
   return sp;
 }
