@@ -48,7 +48,7 @@
    "houses": 6,
    "sides": "both",
    "canon": true,
-   "notes": "Max's first tally (F3). North bank of the river, first street over the bridge from Crumpit.",
+   "notes": "Max's first tally (F3). North bank of the river, first street over the bridge from Curmudgeon.",
    "row": true
   }
  ],
@@ -175,7 +175,7 @@
   },
   {
    "id": "overlook",
-   "name": "Crumpit Overlook",
+   "name": "Curmudgeon Overlook",
    "pos": [
     -80,
     480,
@@ -186,7 +186,7 @@
   },
   {
    "id": "crumpit_cave",
-   "name": "Chuck's cave, Mount Crumpit",
+   "name": "Chuck's cave, Mount Curmudgeon",
    "pos": [
     0,
     1600,

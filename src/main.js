@@ -306,7 +306,7 @@ let stolen = 0;
 const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
 let clock = 0;
 
-const SPOT_NAMES = { Digit1: 'Crumpit Overlook', Digit2: 'North Bridge', Digit3: 'Town Square', Digit4: 'Summit' };
+const SPOT_NAMES = { Digit1: 'Curmudgeon Overlook', Digit2: 'North Bridge', Digit3: 'Town Square', Digit4: 'Summit' };
 let toastTimer = 0;
 function toast(text) {
   $('toast').textContent = text; $('toast').classList.add('on'); placeTopPanels();
@@ -381,8 +381,8 @@ function whereAmI() {
   const ns = L.nearestStreet(x, y, 18);
   if (ns) return ns.s.name + up;
   if (Math.hypot(x, y) < L.hillRadius) return `The hillside${up}`;
-  if (Math.hypot(x - L.overlook.pos[0], y - L.overlook.pos[1]) < 150) return 'Crumpit Overlook';
-  if (y > 700) return 'Mount Crumpit';
+  if (Math.hypot(x - L.overlook.pos[0], y - L.overlook.pos[1]) < 150) return 'Curmudgeon Overlook';
+  if (y > 700) return 'Mount Curmudgeon';
   return 'The woods';
 }
 
@@ -848,7 +848,7 @@ const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKi
 const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if (mode !== m) { mode = m; applyMode(); syncTopbar(); } };
 const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, trail, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
-// Ski mode (skis.js): down the Crumpit Run on skis, crashing as spectacularly as you like.
+// Ski mode (skis.js): down the Curmudgeon Run on skis, crashing as spectacularly as you like.
 const skiRun = new SkiRun({ L, scene, player, puffs, trail, trees: skiTrees, toast, fade, touch });
 window.__ski = skiRun;
 // Whatever's running its own show: ski mode, or a level's mission.

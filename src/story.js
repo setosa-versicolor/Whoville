@@ -1,5 +1,5 @@
 // The opening: a flight over Hooville while the poem plays, a couplet at a time, ending face to
-// face with Chuck at the Crumpit Overlook, where he breathes a moment before the game begins.
+// face with Chuck at the Curmudgeon Overlook, where he breathes a moment before the game begins.
 //
 // The camera runs through keyframes (world coordinates: x east, y north, z up) on a smooth curve;
 // a monotone spline maps time to keyframe, so the speed eases between them without overshooting.

@@ -2,7 +2,7 @@
 
 A walkable, Seuss-inspired Hooville that you explore as Chuck, in third-person 3D in the
 browser. It's based on the town layout in the 2018 animated film: 223 houses on a hill town,
-with Mount Crumpit to the north. All art is original and procedural.
+with Mount Curmudgeon to the north. All art is original and procedural.
 
 ![Day](docs/screenshot-day.png)
 
@@ -61,7 +61,7 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   Belly slides come in styles too: superman, penguin, waving, chin-down kicking and swimming.
 - **Snow coat:** after a fall he's caked white (fur, face and clumps of snow stuck on him).
   It fades over about 15 seconds, the clumps dropping off one at a time.
-- **The sled:** it waits at the bottom of the Crumpit trail by the bridge. Walk up to it and
+- **The sled:** it waits at the bottom of the Curmudgeon trail by the bridge. Walk up to it and
   the sacks on your back fly in and are safe for good; the heap of presents in the sled grows.
   Travel is off while you carry sacks. To find the sled, look for its column of golden light
   above the bridge (brighter while you carry sacks), the compass at the top of the screen,

@@ -1697,17 +1697,24 @@ function skiRunProps(L) {
     for (const u of [-24, -18, -12, -6]) pole(R.lip + u, side * (R.half + 1.2), false);   // the run-in, funnelling to the ramp
     pole(R.lip, side * (R.half + 0.7), true);                                          // the lip
   }
-  // A banner across the top of the run, just below the start.
+  // A banner across the top of the run, just below the start: high over the snow (the deep powder
+  // there stands a metre over the ground), so he can ski under it, hopping, without going through.
   {
-    const [x0, y0] = R.at(R.top + 14, -5), [x1, y1] = R.at(R.top + 14, 5), z = Math.max(L.terrainHeight(x0, y0), L.terrainHeight(x1, y1));
-    const postGeo = new THREE.CylinderGeometry(0.09, 0.11, 4, 8); postGeo.translate(0, 2, 0);
-    for (const [x, y] of [[x0, y0], [x1, y1]]) { const p = new THREE.Mesh(postGeo, orange); p.position.copy(V(x, y, L.terrainHeight(x, y) - 0.3)); p.castShadow = true; g.add(p); }
-    const tex = canvasTexture(512, 96, (c, w, h) => {
+    const W2 = 6, [x0, y0] = R.at(R.top + 14, -W2), [x1, y1] = R.at(R.top + 14, W2);
+    let snowTop = -Infinity;
+    for (let w = -W2; w <= W2; w += 0.5) { const [x, y] = R.at(R.top + 14, w); snowTop = Math.max(snowTop, L.terrainHeight(x, y) + L.snowDepthAt(x, y)); }
+    const banH = 1.8, bottom = snowTop + 3.6, top = bottom + banH;
+    for (const [x, y] of [[x0, y0], [x1, y1]]) {
+      const base = L.terrainHeight(x, y) - 0.3, len = top + 0.2 - base;
+      const postGeo = new THREE.CylinderGeometry(0.1, 0.13, len, 8); postGeo.translate(0, len / 2, 0);
+      const p = new THREE.Mesh(postGeo, orange); p.position.copy(V(x, y, base)); p.castShadow = true; g.add(p);
+    }
+    const tex = canvasTexture(640, 100, (c, w, h) => {
       c.fillStyle = '#b8262a'; c.fillRect(0, 0, w, h); c.strokeStyle = '#fff3c4'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
-      c.fillStyle = '#fff3c4'; c.font = 'bold 54px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('CRUMPIT RUN', w / 2, h / 2 + 3);
+      c.fillStyle = '#fff3c4'; c.font = 'bold 56px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('CURMUDGEON RUN', w / 2, h / 2 + 3);
     });
-    const ban = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 1.6), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
-    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2; ban.position.copy(V(mx, my, z + 3.1)); ban.rotation.y = R.heading - Math.PI / 2; g.add(ban);   // (facing up the run)
+    const ban = new THREE.Mesh(new THREE.PlaneGeometry(W2 * 2 - 0.6, banH), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2; ban.position.copy(V(mx, my, bottom + banH / 2)); ban.rotation.y = R.heading - Math.PI / 2; g.add(ban);   // (facing up the run)
   }
   return g;
 }
@@ -1797,7 +1804,7 @@ function forest(L, rand, count) {
     if (Math.hypot(x - rf[0], y - rf[1]) < 45) continue;
     if (Math.hypot(x - L.cave.pos[0], y - L.cave.pos[1]) < 120) continue;
     if (nearTrail(x, y)) continue;
-    // A view corridor: from the Crumpit Overlook the whole hill town shows over the treetops.
+    // A view corridor: from the Curmudgeon Overlook the whole hill town shows over the treetops.
     {
       const [ox, oy] = L.overlook.pos, dx = x - ox, dy = y - oy, dl = Math.hypot(dx, dy), hl = Math.hypot(ox, oy);
       const along = (dx * -ox + dy * -oy) / hl, across = Math.abs(dx * oy - dy * ox) / hl;

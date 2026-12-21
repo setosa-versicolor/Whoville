@@ -94,7 +94,7 @@ design.
 ```
                     ▲ Chuck's cave, Mount Crumpit (0, 1600, z=400)
                     ┊ trail
-                    ● Crumpit Overlook (-80, 480, z=40)   ← aerial still viewpoint
+                    ● Curmudgeon Overlook (-80, 480, z=40)   ← aerial still viewpoint
                     ┊
           ~~~~~~~ North Bridge ~~~~~~~ river ~~~~
          ~   Oak St ╱  Bricklebaum              ~
@@ -169,7 +169,7 @@ The street names are ours, except Oak Street.
 | `bridge` | North Bridge, the city entrance | (0, 190, 0) | F17 and F10 |
 | `bricklebaum` | Bricklebaum's house | (-32, 228, 0), north bank | F7 |
 | `river` | River | Arc at r≈190, curving from ESE through N to NNW | F17 |
-| `overlook` | Crumpit Overlook | (-80, 480, 40) | F19 |
+| `overlook` | Curmudgeon Overlook | (-80, 480, 40) | F19 |
 | `crumpit_cave` | Chuck's cave | (0, 1600, 400) | F4 |
 | `reindeer_field` | Reindeer field | (430, -100) | F9. The location is a guess. |
 

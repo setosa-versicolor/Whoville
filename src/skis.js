@@ -3,7 +3,7 @@ import { V, tint } from './util3d.js';
 import { clamp, wrap, geo } from './missionkit.js';
 
 // =====================================================================================
-// Skiing, down Mount Crumpit (the ski run and its jump: layout.js's skiRun).
+// Skiing, down Mount Curmudgeon (the ski run and its jump: layout.js's skiRun).
 //
 // The skis are a body on two long edges, like the toboggan but quicker to turn: the slope pulls
 // them along, the edges grip sideways only as hard as friction allows, so a turn taken too hard
@@ -416,7 +416,7 @@ export class Skis {
 }
 
 // =====================================================================================
-// Ski mode: down the Crumpit Run as often as you like, crashing as spectacularly as you can.
+// Ski mode: down the Curmudgeon Run as often as you like, crashing as spectacularly as you can.
 // Starts at the top on skis. After a wipeout: clip back in where you are, or back to the top.
 // Records (the longest flight, the biggest spin, the longest tumble…) are kept on this device.
 // =====================================================================================
@@ -445,8 +445,8 @@ export class SkiRun {
     document.body.classList.add('skiing');
     this.toTop(true);
     this.ctx.toast(this.ctx.touch
-      ? 'The Crumpit Run! Stick to steer: up to tuck, down to snowplough. In the air, steer to spin, up or down to flip.'
-      : 'The Crumpit Run! A/D steer, W tuck, S snowplough. In the air, A/D spin, W/S flip.');
+      ? 'The Curmudgeon Run! Stick to steer: up to tuck, down to snowplough. In the air, steer to spin, up or down to flip.'
+      : 'The Curmudgeon Run! A/D steer, W tuck, S snowplough. In the air, A/D spin, W/S flip.');
   }
   stop() {
     if (!this.on) return;
