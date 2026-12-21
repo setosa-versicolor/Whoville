@@ -95,14 +95,14 @@ applyMode();
 
 // Day to night and back (and the trip up to the ski run): the GPU rebuilds its shaders for the
 // new light, which can freeze the screen for a few seconds on a phone. So the loading screen
-// comes up first, the game holds still behind it (no frames drawn) while the shaders are built
-// in the background (compileAsync), then a few frames are drawn behind it and it fades away.
+// comes up first (no frames drawn until it's shown), then the shaders are built by drawing a few
+// frames behind it while nothing moves, and it fades away.
 let busy = null;   // null, or { stage: 'hold' (nothing drawn) | 'warm' (drawn, not moving) }
 function changeMode(m, text, always = false) {
   const changed = mode !== m;
   if (changed) { mode = m; applyMode(); syncTopbar?.(); }
   if (!changed && !always) return;
-  if (busy) { busy.again = true; if (text) $('loadStep').textContent = text; return; }   // (already up: it'll compile again before it goes)
+  if (busy) { busy.again = true; if (text) $('loadStep').textContent = text; return; }   // (already up: it draws a few more frames before it goes)
   const el = $('loading');
   $('loadStep').textContent = text ?? (m === 'night' ? 'Night falls on Hooville…' : 'The sun comes up over Hooville…');
   el.classList.add('busy'); el.classList.remove('off');
@@ -111,9 +111,11 @@ function changeMode(m, text, always = false) {
   (async () => {
     void el.offsetWidth; el.classList.remove('gone');   // (fade in from where it is)
     await new Promise((r) => setTimeout(r, 220)); await nextFrame();
-    do { busy.again = false; try { await renderer.compileAsync?.(scene, camera); } catch (e) { console.warn('compile', e); } } while (busy.again);
+    // The first frames drawn build what they need: the stall, behind the loading screen. (Not
+    // compileAsync: it sets up a second copy of the frame's targets and every object's GPU state,
+    // about 12 MB and 600 buffers more on a phone, which the post-processed frames never use.)
     busy.stage = 'warm';
-    for (let i = 0; i < 4; i++) await nextFrame();
+    do { busy.again = false; for (let i = 0; i < 4; i++) await nextFrame(); } while (busy.again);
     busy = null; el.classList.add('gone');
     setTimeout(() => { if (!busy) el.classList.add('off'); }, 400);
   })();
