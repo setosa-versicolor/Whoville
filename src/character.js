@@ -836,7 +836,10 @@ export class CharacterRig {
     // In the air: rising, the legs tuck; falling, they reach down for the landing.
     const fall = S.fall.step(!c.onGround && (c.vz ?? 0) < -1.5 ? 1 : 0, dt);
     const slide = S.slide.step(c.slide, dt);
-    const ik = clamp(S.ik.step(c.onGround && !c.belly ? 1 : 0, dt), 0, 1);
+    const ik = clamp(S.ik.step((c.onGround || c.skiFeet) && !c.belly ? 1 : 0, dt), 0, 1);
+    // On skis (skis.js): legs to the skis in the air too, hands round the poles out in front.
+    this.skiW = (this.skiW ?? 0) + ((c.skiFeet ? 1 : 0) - (this.skiW ?? 0)) * Math.min(1, dt * 10);
+    const ski = this.skiW;
     // Where each foot is relative to the body (-1 behind .. 1 ahead): drives arms and pelvis.
     const fr = {};
     for (const f of G.feet) fr[f.side] = G.mode === 'walk' ? clamp(G.ahead(c, f) / 0.55, -1.2, 1.2) : 0;
@@ -880,7 +883,7 @@ export class CharacterRig {
     // Hip height: as high as the planted feet allow (so he rises over the stance foot and dips as
     // it reaches forward and back), lower when wading, crouching or running.
     let hy = 0.93 - (run ? 0.05 : 0) - wade * 0.06 - crouch * 0.22 - slide * 0.1 - A.drop;
-    if (c.onGround) {
+    if (c.onGround || c.skiFeet) {
       let planted = 0;
       for (const f of G.feet) {
         if (!f.planted) continue;
@@ -956,6 +959,13 @@ export class CharacterRig {
       x = x * (1 - slide) - 0.3 * slide;
       z = z * (1 - slide) + sd * (1.25 + Math.sin(this.t * 8 + sd) * 0.25) * slide * (1 - (c.grip ?? 0));   // (not while gripping a toboggan)
       el = el * (1 - slide) - 0.2 * slide;
+      // Skiing: poles held out in front, elbows bent (lower, tucked); flung out for balance in the air.
+      if (ski > 0.001) {
+        const k = ski * (1 - air * 0.75), tuck = c.tuck ?? 0;
+        x += (-0.5 - 0.25 * tuck + 0.1 * Math.sin(this.t * 1.3 + sd) - x) * k;
+        z += (sd * (0.3 - 0.08 * tuck) - z) * k;
+        el += (-1.05 - 0.35 * tuck - el) * k;
+      }
       // Forward swing: the elbow bends (the forearm dragging behind); back swing: it straightens,
       // and the arm flares out a touch past his hip.
       const fwd = Math.max(0, -x) * (1 - slide) * (1 - air), back = Math.max(0, x) * (1 - slide) * (1 - air);
@@ -980,6 +990,7 @@ export class CharacterRig {
       // Hands: balled into fists running, loose at his sides walking or standing, fingers
       // splayed out sneaking (and opened a little in the air, for balance). Cupped round a snowball.
       let curl = (run ? 1 : c.moving ? 0.38 : 0.34) * (1 - A.sneak) * (1 - air * 0.6) * (1 - slide * 0.7);
+      curl += (1 - curl) * ski;   // (gripping the poles)
       if (this.ball?.visible && sd > 0) curl = 0.55;
       arm.curl += (curl - arm.curl) * Math.min(1, dt * 10);
       // (Long fingers on a small palm: a fist is a loose curl, not wrapped right round.)

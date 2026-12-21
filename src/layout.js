@@ -87,7 +87,7 @@ export function buildLayout(town) {
     if (!outer || inner) return false;
     return !(dy < 0 && Math.abs(dx) < lair.door && zz < lair.doorH);    // the doorway
   };
-  L.landHeight = (x, y) => {
+  const landRaw = (x, y) => {
     let h = 0;
     h += overlook.pos[2] * bump(Math.hypot(x - overlook.pos[0], y - overlook.pos[1]) / 160);
     h += cave.pos[2] * Math.pow(Math.max(0, 1 - Math.hypot(x - cave.pos[0], y - cave.pos[1]) / 900), 1.6);
@@ -96,6 +96,32 @@ export function buildLayout(town) {
     if (rd < riverSpec.half + 5) h = Math.min(h, L.bankZ(rd));
     return h;
   };
+  // The ski run down Mount Crumpit's south face, straight down the fall line along the trail
+  // (which the forest keeps clear): s is metres down the run from the summit, w metres across it
+  // (+ to the skier's left). Its jump is a kicker shaped into the slope: an 11 m ramp curving up
+  // from the slope to a level lip 2.6 m above it, wide enough to aim for, with a steep back face.
+  // You fly off the lip and come down on the open slope below (a soft landing if it matches your fall).
+  const skiRun = L.skiRun = (() => {
+    const [ax, ay] = cave.trail[0], [bx, by] = cave.trail[1], len = Math.hypot(bx - ax, by - ay);
+    const dx = (bx - ax) / len, dy = (by - ay) / len;
+    const R = { ax, ay, dx, dy, len, top: 230, lip: 450, ramp: 11, back: 6, half: 3.2, edge: 2.5, lipSlope: -0.02 };
+    R.frame = (x, y) => ({ s: (x - ax) * dx + (y - ay) * dy, w: -(x - ax) * dy + (y - ay) * dx });
+    R.at = (s, w = 0) => [ax + dx * s - dy * w, ay + dy * s + dx * w];
+    R.heading = Math.atan2(dy, dx);   // (downhill, in layout terms)
+    // The slope's own fall at the lip (rise per metre down the run, negative), and how far the
+    // ramp has to curve up from it to leave the lip level.
+    const [lx, ly] = R.at(R.lip), nat = (landRaw(lx + dx, ly + dy) - landRaw(lx - dx, ly - dy)) / 2;
+    R.K = R.lipSlope - nat; R.H = (R.K * R.ramp) / 2;
+    R.bump = (x, y) => {
+      const { s, w } = R.frame(x, y), u = s - R.lip;
+      if (u < -R.ramp || u > R.back || Math.abs(w) > R.half + R.edge) return 0;
+      const t = Math.max(0, Math.min(1, (Math.abs(w) - R.half) / R.edge)), across = 1 - t * t * (3 - 2 * t);
+      const along = u <= 0 ? (R.K * (u + R.ramp) ** 2) / (2 * R.ramp) : R.H * (1 - u / R.back) ** 2;
+      return along * across;
+    };
+    return R;
+  })();
+  L.landHeight = (x, y) => landRaw(x, y) + skiRun.bump(x, y);
 
   // ---------- the hill ----------
   // An irregular dome: a rounded summit, steep flanks and a gentle foot, a footprint that bulges
@@ -847,6 +873,7 @@ export function buildLayout(town) {
   // none on the ice, deep powder everywhere else.
   L.snowDepthAt = (x, y) => {
     if (Math.hypot(x - lair.x, y - lair.y) < lair.R + 0.4) return 0;   // indoors (and under the lair's walls)
+    { const b = L.skiRun.bump(x, y); if (b > 0) { const t = Math.min(1, b / 0.6), k = t * t * (3 - 2 * t); return 0.4 - 0.3 * k; } }   // the ski jump: packed hard (its shape crisp), easing out into the powder
     if (L.onBridge(x, y)) return 0.07;
     if (L.inRiver(x, y)) return 0;
     if (L.solidsAt(x, y, 0.6)?.some((b) => !b.wall)) return 0.07;   // swept steps and a cleared path round them

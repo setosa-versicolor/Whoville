@@ -95,7 +95,7 @@ export class Player {
   }
   zoom(factor) { this.dist = Math.max(4, Math.min(60, this.dist * factor)); }
   // The jump button: on the ground, a jump; in the air, a dive into a belly slide; while sliding, get up.
-  jump() { if (!this.throwing && !this.disguise) this.pressJump = true; }
+  jump() { if (this.ride?.jump) { this.ride.jump(); return; } if (!this.throwing && !this.disguise) this.pressJump = true; }
   // What the jump button would do now (its label).
   get jumpAction() { return this.dive ? 'up' : !this.onGround && !this.tumble && !this.ride && !this.load && !this.disguise ? 'slide' : 'jump'; }
   startDive() {
@@ -692,8 +692,10 @@ export class Player {
     cs.rest += ((this.stillT > 3 ? 1 : 0) - cs.rest) * Math.min(1, dt * 0.6);
     const lookH = 2.2 - 0.6 * cs.sneak - 0.3 * cs.rest;
     const baseDist = this.dist, basePitch = this.pitch;
-    this.dist = baseDist * (1 - 0.22 * cs.sneak + 0.15 * cs.rest);
-    this.pitch = basePitch - 0.12 * cs.sneak - 0.08 * cs.rest;
+    // On skis: in closer and lower, chasing him down the hill.
+    cs.ski = (cs.ski ?? 0) + ((this.ride?.ski ? 1 : 0) - (cs.ski ?? 0)) * Math.min(1, dt * 2);
+    this.dist = baseDist * (1 - 0.22 * cs.sneak + 0.15 * cs.rest - 0.38 * cs.ski);
+    this.pitch = basePitch - 0.12 * cs.sneak - 0.08 * cs.rest - 0.1 * cs.ski;
     // In his lair: a close, low camera, so it stays under the rock ceiling.
     cs.lair = (cs.lair ?? 0) + ((this.L.inLair?.(this.pos.x, this.pos.y) || this.indoors ? 1 : 0) - (cs.lair ?? 0)) * Math.min(1, dt * 3);
     if (cs.lair > 0.01) { const [cd, cp] = this.indoors?.cam ?? [3.6, 0.18]; this.dist += (Math.min(this.dist, cd) - this.dist) * cs.lair; this.pitch += (Math.min(this.pitch, cp) - this.pitch) * cs.lair; }

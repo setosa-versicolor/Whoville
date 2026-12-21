@@ -161,6 +161,13 @@ export class Gait {
   update(dt, ctx) {
     if (!this.ready) this.reset(ctx);
     const feet = this.feet;
+    // On skis (skis.js), each foot is wherever its ski is: on the snow or in the air.
+    if (ctx.skiFeet) {
+      this.mode = 'ski';
+      for (const f of feet) { const k = ctx.skiFeet[f.side < 0 ? 0 : 1]; f.p.x = k.x; f.p.y = k.y; f.p.z = k.z; f.pitch = f.pitch0 = f.pitchG = k.pitch; f.heel = 0; f.planted = true; f.idle = false; }
+      return;
+    }
+    if (this.mode === 'ski') { this.mode = 'idle'; this.ready = false; }
     if (!ctx.onGround) { this.mode = 'air'; return; }
     if (this.mode === 'air') {
       // Touchdown: both feet come down where they are, one a little ahead.

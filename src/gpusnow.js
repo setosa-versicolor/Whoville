@@ -105,9 +105,12 @@ function smoothStreets(data, W, nx, ny) {
 export function bakeSnowMap(L) {
   const G = L.grid, O = OUTER;
   const cnx = Math.round((O.x1 - O.x0) / O.s) + 1, cny = Math.round((O.y1 - O.y0) / O.s) + 1;
-  const W = Math.max(G.nx, cnx), H = G.ny + cny, data = new Float32Array(W * H * 4);
+  // (And a finer patch still over the ski jump on Mount Crumpit, so its lip stays sharp.)
+  const R = L.skiRun, [lx, ly] = R.at(R.lip), SK = { x0: Math.round(lx) - 16, y0: Math.round(ly) - 16, s: 0.5, n: 77 };
+  const W = Math.max(G.nx, cnx, SK.n), H = G.ny + cny + SK.n, data = new Float32Array(W * H * 4);
   const fine = bake(L, G.x0, G.y0, G.s, G.nx, G.ny, true, data, 0, W);
   const coarse = bake(L, O.x0, O.y0, O.s, cnx, cny, false, data, G.ny, W);
+  const ski = bake(L, SK.x0, SK.y0, SK.s, SK.n, SK.n, false, data, G.ny + cny, W);
   addShapedSnow(L, data, W, G);
   // Swept clear round the solids (stoops, steps): no drifts heaped over them.
   for (const b of L.solids ?? []) {
@@ -123,7 +126,7 @@ export function bakeSnowMap(L) {
   // (settle.js). (?settle=0: the depths as the rules give them, for comparison.)
   if (!/[?&]settle=0/.test(globalThis.location?.search ?? '')) {
     const lots = L.lots ?? [...L.houses, ...(L.fillers ?? [])];
-    const a = settleSnow(data, W, fine, { lots }), b = settleSnow(data, W, coarse, { lots });
+    const a = settleSnow(data, W, fine, { lots }), b = settleSnow(data, W, coarse, { lots }); settleSnow(data, W, ski, { lots });
     console.log(`snow settled: ${a.ms + b.ms} ms (ploughed ${a.ploughed} m³, ${a.paths} paths dug, ${a.lines} lines and ${a.walks} walks trodden (${a.trodden} cells), ${a.iters} rounds)`);
   }
   markSteps(data, W, G.nx, G.ny);
@@ -131,18 +134,21 @@ export function bakeSnowMap(L) {
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
-  return { tex, fine, coarse };
+  return { tex, fine, coarse, ski };
 }
 
 // Bilinear sample of the map at three.js (x, z) (world y = -z), by hand (float textures need
 // not be filterable everywhere): the fine part inside its bounds, the coarse part beyond.
-function mapSampler({ tex, fine: F, coarse: C }) {
+function mapSampler({ tex, fine: F, coarse: C, ski: K }) {
   const fx1 = F.x0 + (F.nx - 2) * F.s, fy1 = F.y0 + (F.ny - 2) * F.s;
+  const kx1 = K.x0 + (K.nx - 2) * K.s, ky1 = K.y0 + (K.ny - 2) * K.s;
   return (xz) => {
     const wx = xz.x, wy = xz.y.negate();
     const inF = step(F.x0 + F.s, wx).mul(step(wx, fx1)).mul(step(F.y0 + F.s, wy)).mul(step(wy, fy1)).greaterThan(0.5);
-    const x0 = select(inF, float(F.x0), float(C.x0)), y0 = select(inF, float(F.y0), float(C.y0)), s = select(inF, float(F.s), float(C.s));
-    const nx = select(inF, float(F.nx), float(C.nx)), ny = select(inF, float(F.ny), float(C.ny)), r0 = select(inF, int(F.row0), int(C.row0));
+    const inK = step(K.x0 + K.s, wx).mul(step(wx, kx1)).mul(step(K.y0 + K.s, wy)).mul(step(wy, ky1)).greaterThan(0.5);
+    const pick = (f, k, c) => select(inF, f, select(inK, k, c));
+    const x0 = pick(float(F.x0), float(K.x0), float(C.x0)), y0 = pick(float(F.y0), float(K.y0), float(C.y0)), s = pick(float(F.s), float(K.s), float(C.s));
+    const nx = pick(float(F.nx), float(K.nx), float(C.nx)), ny = pick(float(F.ny), float(K.ny), float(C.ny)), r0 = pick(int(F.row0), int(K.row0), int(C.row0));
     const fx = clamp(wx.sub(x0).div(s), 0, nx.sub(1.001)), fy = clamp(wy.sub(y0).div(s), 0, ny.sub(1.001));
     const i = floor(fx), j = floor(fy), u = fx.sub(i), v = fy.sub(j);
     const at = (di, dj) => textureLoad(tex, ivec2(int(i).add(di), int(j).add(dj).add(r0)));

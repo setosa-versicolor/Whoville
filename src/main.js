@@ -21,6 +21,7 @@ import { Townsfolk } from './townsfolk.js';
 import { Snowballs } from './snowballs.js';
 import { Sound } from './audio.js';
 import { Missions } from './missions.js';
+import { SkiRun } from './skis.js';
 import { warmUp, freeUploaded } from './gpumem.js';
 import { makeStory } from './story.js';
 import { makeFlyCam } from './flycam.js';
@@ -95,7 +96,7 @@ applyMode();
 // ---------- world ----------
 BUILD.bakeDrifts = GPU;   // WebGPU: drifts and banks become part of the deformable snow
 await loadStep('Carving the hill and paving the streets…', 0.18);
-const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops } = buildWorld(L, { lite });
+const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops, skiTrees } = buildWorld(L, { lite });
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
 await loadStep('Building 223 houses…', 0.35);
@@ -320,7 +321,7 @@ function travel(code) {
 const actions = {
   jump: () => player.jump(),
   pilfer: () => {
-    if (!paused && game?.mission?.interact()) return;   // (a level's own action: enter, grab, hide…)
+    if (!paused && curMission()?.interact()) return;   // (a level's own action: enter, grab, hide…)
     if (!near || player.tumble) return;
     if (player.load >= player.maxLoad) { toast('Too many sacks! Get them to the sled'); return; }
     near.stolen = true; stolen++;
@@ -587,6 +588,7 @@ function frameBody() {
     houseTags.set(cand.slice(0, 26).map(([, h]) => ({ x: h.door.x, y: h.z + 3.4, z: -h.door.y, seed: h.x })), t);
     sackTags.set(heist.sacks.filter((s) => s.resting || s.age > 1.5).map((s, i) => ({ x: s.p.x, y: s.p.y + 1.6, z: s.p.z, seed: i * 1.7 })), t, camera);
   }
+  if (playMode === 'ski' && !paused) skiRun.update(dt);
   if (game?.level && !paused) {
     const r = game.update(dt, t);
     updateHud();
@@ -675,13 +677,13 @@ function frameBody() {
     };
   }
   // The action button: a level's own action (enter, grab, hide…) or pilfer.
-  const mp = game?.mission && !paused ? game.mission.prompt() : null, ptext = mp ? `Press <b>E</b> to ${mp.text}` : 'Press <b>E</b> to pilfer';
+  const mp = curMission() && !paused ? curMission().prompt() : null, ptext = mp ? `Press <b>E</b> to ${mp.text}` : 'Press <b>E</b> to pilfer';
   if (ptext !== promptText) { promptText = ptext; $('prompt').innerHTML = ptext; $('btnPilfer').textContent = mp ? mp.btn : 'Pilfer'; }
   $('prompt').style.display = near || mp ? 'block' : 'none';
   $('btnPilfer').style.display = near || mp ? 'grid' : 'none';
   // A level's meter (the baker's sleep, the guards' suspicion).
   {
-    const m = game?.mission?.meter?.() ?? null;
+    const m = curMission()?.meter?.() ?? null;
     $('meter').classList.toggle('on', !!m);
     if (m) { if ($('meterLabel').textContent !== m.label) $('meterLabel').textContent = m.label; $('meterFill').style.width = `${Math.round(clamp01(m.value) * 100)}%`; $('meter').classList.toggle('warn', !!m.warn); }
   }
@@ -726,7 +728,7 @@ $('count').textContent = `0 / ${L.houses.length}`;
 // ---------- the heist: sacks, tumbles, the sled ----------
 const heist = new Heist({ scene, L, player, puffs, trail, colliders });
 heist.onDeliver = (n) => (sound.deliver(n), toast(`${n} sack${n > 1 ? 's' : ''} safe in the sled!`));
-player.onTumble = (reason, had) => (game?.note('tumble'), had && game?.note('spill'), sound.tumble(), toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!'));
+player.onTumble = (reason, had) => (game?.note('tumble'), had && game?.note('spill'), sound.tumble(), playMode !== 'ski' && toast(reason === 'fall' ? 'Oof! Too far to fall.' : reason === 'trip' ? 'Face-first into the powder!' : player.load ? 'Whoops!' : 'Whoa, whoa… whoops!'));
 player.onTumbleImpact = (x, y, z, speed, ice) => {
   if (ice) { puffs.kick(x, -y, z + 0.1, player.heading, true, 14); return; }
   // A belly flop: a big crater and a burst of powder, and he ends up caked in snow.
@@ -846,6 +848,11 @@ const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKi
 const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if (mode !== m) { mode = m; applyMode(); syncTopbar(); } };
 const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, trail, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
+// Ski mode (skis.js): down the Crumpit Run on skis, crashing as spectacularly as you like.
+const skiRun = new SkiRun({ L, scene, player, puffs, trail, trees: skiTrees, toast, fade });
+window.__ski = skiRun;
+// Whatever's running its own show: ski mode, or a level's mission.
+function curMission() { return playMode === 'ski' ? skiRun : game?.mission; }
 folk.onEscape = () => toast('You gave the constable the slip!');
 // After a catch, the constable gathers up the dropped sacks one by one and takes them back.
 folk.onCollect = (a, n, done) => {
@@ -881,6 +888,7 @@ const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(
 function syncTopbar() {
   document.body.classList.toggle('free', playMode === 'free');
   document.body.classList.toggle('game', playMode === 'game');
+  document.body.classList.toggle('ski', playMode === 'ski');
   $('tbNight').textContent = mode === 'night' ? '☀︎' : '☾';
   $('tbSound').textContent = sound.on ? '🔊' : '🔇';
   $('tbMap').classList.toggle('on', minimap.classList.contains('on'));
@@ -904,7 +912,8 @@ function starList(el, lv, got, fresh = []) {
   el.style.display = lv.stars ? '' : 'none';
 }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
-function startFree() { story.stop(); game.stop(); playMode = 'free'; syncTopbar(); show(null); }
+function startFree() { story.stop(); game.stop(); skiRun.stop(); playMode = 'free'; syncTopbar(); show(null); }
+function startSki() { story.stop(); game.stop(); playMode = 'ski'; setDay(true); syncTopbar(); show(null); skiRun.start(); }   // (by day, to see the snow fly; ☾ for night)
 function openLevels() {
   const best = bestLevel();
   let stars = 0, total = 0;
@@ -923,6 +932,7 @@ function openLevels() {
 function startLevel(id, quiet) {
   story.stop();
   const lv = LEVELS.find((l) => l.id === id); if (!lv || lv.soon) return;
+  skiRun.stop();
   playMode = 'game'; minimap.classList.remove('on'); syncTopbar();
   game.start(lv); updateHud();
   if (quiet) { show(null); return; }
@@ -956,6 +966,7 @@ function tapScroll(el, fn) {
   el.addEventListener('pointerup', (e) => { if (down?.id !== e.pointerId) return; down = null; e.preventDefault(); e.stopPropagation(); fn(); });
 }
 tap($('pickFree'), startFree);
+tap($('pickSki'), startSki);
 tap($('pickGame'), openLevels);
 tap($('levelsBack'), openMenu);
 tap($('introOk'), () => { try { localStorage.setItem('hooville.intro', '1'); } catch { /* private mode */ } playMode ? show(null) : openMenu(); });
@@ -970,7 +981,7 @@ tap($('tbMap'), toggleMap);
 tap($('tbTravel'), () => actions.travel());
 tap($('tbNight'), () => actions.night());
 tap($('tbSound'), () => { sound.unlock(); sound.setOn(!sound.on); syncTopbar(); });
-tap($('tbMenu'), () => { game.stop(); playMode = null; syncTopbar(); openMenu(); });
+tap($('tbMenu'), () => { game.stop(); skiRun.stop(); playMode = null; syncTopbar(); openMenu(); });
 // The opening: the poem, flying over the town to Chuck (story.js). First visit, or Menu → The story.
 const story = makeStory({ L, camera, player });
 // The hidden fly-over camera for lining up screenshots (?fly; flycam.js).
@@ -1014,5 +1025,5 @@ else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, story, setDay, contact };
+window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, startSki, story, setDay, contact };
 requestAnimationFrame(frame);

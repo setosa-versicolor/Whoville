@@ -31,6 +31,9 @@ const HILL = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', ro
 // Street-lamp positions, collected by the dressing functions; warm light pools go under them.
 const LAMP_POOLS = [];
 const TREE_SPOTS = [];
+// Trees beside the ski run down Mount Crumpit ([x, y, ground z, scale], layout coordinates): the
+// skis crash into them. (The forest has no other colliders out there.)
+const SKI_TREES = [];
 const FENCE_TOPS = [];  // [x, y, z] along fences at the top of banks and walls   // [three x, three z, ground y, scale] for trees that shed snow
 // Night lights. Pools of lamplight and the glow spilling from windows are baked into a top-down
 // light map that every snow, street and hillside surface adds at night (so the light follows
@@ -98,7 +101,7 @@ function bakeNightLight(L) {
 
 // Everything except the 223 houses and Chuck.
 export function buildWorld(L, { lite = false } = {}) {
-  LAMP_POOLS.length = 0; TREE_SPOTS.length = 0; FENCE_TOPS.length = 0;
+  LAMP_POOLS.length = 0; TREE_SPOTS.length = 0; FENCE_TOPS.length = 0; SKI_TREES.length = 0;
   const world = new THREE.Group();
   const colliders = []; // {x, y, r, zMin, zMax}
   const animated = [];
@@ -125,7 +128,7 @@ export function buildWorld(L, { lite = false } = {}) {
       let lo = Infinity;
       for (let dy = -11; dy <= 11; dy += 2.75) for (let dx = -11; dx <= 11; dx += 2.75) lo = Math.min(lo, L.terrainHeight(x + dx, y + dy));
       z = Math.abs(x) < HB - 10 && Math.abs(y) < HB - 10 ? lo - 4 : Math.min(lo - 0.5, rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y));
-    } else z = rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y);
+    } else z = rd < L.river.half + 6 ? L.landHeight(x, y) - 1.5 : L.terrainHeight(x, y) - L.skiRun.bump(x, y);   // (the ski jump has its own fine patch)
     p.setY(i, z);
   }
   ground.computeVertexNormals();
@@ -256,6 +259,7 @@ export function buildWorld(L, { lite = false } = {}) {
 
   // ---------- forest and mountains ----------
   world.add(forest(L, rand, lite ? 2800 : 6500));
+  world.add(skiRunProps(L));
   world.add(mountains(rand));
 
   bakeSnowAO(L, colliders);
@@ -267,7 +271,7 @@ export function buildWorld(L, { lite = false } = {}) {
   const lampGlobes = LAMP_POOLS.map((p) => V(p[0], p[1], globeZ(L, p)));
   // Points along the tops of walls and banks, for snow streaming off in strong wind.
   const wallTops = FENCE_TOPS.filter((_, i) => i % 2 === 0).map(([x, y, z]) => [x, -y, z]);
-  return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops };
+  return { world, colliders, animated, nightLights, lampGlobes, trees: TREE_SPOTS.slice(), wallTops, skiTrees: SKI_TREES.slice() };
 }
 
 // Quad strip from pairs of points.
@@ -1647,6 +1651,67 @@ function caveMouth(L, colliders = [], animated = []) {
   return g;
 }
 
+// The ski run down Mount Crumpit: the jump drawn finely (the coarse ground can't), orange marker
+// poles along its sides and flags at its lip, and a START banner at the top of the run.
+function skiRunProps(L) {
+  const R = L.skiRun, g = new THREE.Group();
+  // The kicker, for seeing it from up the run (close by, the snow cover draws it, prints and all).
+  {
+    const [cx, cy] = R.at(R.lip), half = 16, st = 0.5, n = Math.round((2 * half) / st), pos = [], idx = [], ok = [];
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = cx - half + i * st, y = cy - half + j * st;
+      pos.push(x, L.terrainHeight(x, y) - 0.02, -y); ok.push(R.bump(x, y) > 0);
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const q = j * (n + 1) + i, quad = [q, q + 1, q + n + 1, q + n + 2];
+      if (!quad.some((k) => ok[k])) continue;
+      idx.push(q, q + 1, q + n + 1, q + 1, q + n + 2, q + n + 1);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, SNOW); m.receiveShadow = true; g.add(m);
+  }
+  // Blue dye lines, as a park crew sprays them: across the lip and up both sides of the ramp, so the
+  // kicker reads from up the run (white on white otherwise).
+  {
+    const dye = new THREE.MeshStandardMaterial({ color: '#2f6fe0', roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const top = (s, w) => { const [x, y] = R.at(s, w); return V(x, y, L.terrainHeight(x, y) + L.snowDepthAt(x, y) + 0.02); };
+    const across = (s, wd) => { const pairs = []; for (let w = -R.half; w <= R.half + 1e-6; w += 0.4) pairs.push([top(s - wd / 2, w), top(s + wd / 2, w)]); return pairs; };
+    const along = (w, wd, s0, s1) => { const pairs = []; for (let s = s0; s <= s1 + 1e-6; s += 0.5) pairs.push([top(s, w + wd / 2), top(s, w - wd / 2)]); return pairs; };
+    for (const pairs of [across(R.lip - 0.35, 0.4), along(-R.half, 0.25, R.lip - R.ramp - 3, R.lip - 0.6), along(R.half, 0.25, R.lip - R.ramp - 3, R.lip - 0.6)]) {
+      const m = new THREE.Mesh(strip(pairs, true), dye); m.material.side = THREE.DoubleSide; m.receiveShadow = true; g.add(m);
+    }
+  }
+  const orange = new THREE.MeshStandardMaterial({ color: '#ff7a1a', roughness: 0.6 }), white = new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.6 });
+  const poleGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.8, 6); poleGeo.translate(0, 0.9, 0);
+  const flagGeo = new THREE.BufferGeometry(); flagGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 1.75, 0, 0, 1.35, 0, 0.55, 1.55, 0], 3)); flagGeo.computeVertexNormals();
+  const flagMat = new THREE.MeshStandardMaterial({ color: '#e63946', side: THREE.DoubleSide, roughness: 0.8 });
+  R.poles = [];
+  const pole = (s, w, flag) => {
+    const [x, y] = R.at(s, w), z = L.terrainHeight(x, y);
+    const p = new THREE.Mesh(poleGeo, (R.poles.length % 2) ? white : orange); p.position.copy(V(x, y, z)); p.castShadow = true; g.add(p);
+    if (flag) { const f = new THREE.Mesh(flagGeo, flagMat); f.position.copy(p.position); f.rotation.y = R.heading + Math.PI / 2 + (w > 0 ? 0 : Math.PI); g.add(f); }   // (flying outward)
+    R.poles.push([x, y, z]);
+  };
+  for (const side of [-1, 1]) {
+    for (const u of [-24, -18, -12, -6]) pole(R.lip + u, side * (R.half + 1.2), false);   // the run-in, funnelling to the ramp
+    pole(R.lip, side * (R.half + 0.7), true);                                          // the lip
+  }
+  // A banner across the top of the run, just below the start.
+  {
+    const [x0, y0] = R.at(R.top + 14, -5), [x1, y1] = R.at(R.top + 14, 5), z = Math.max(L.terrainHeight(x0, y0), L.terrainHeight(x1, y1));
+    const postGeo = new THREE.CylinderGeometry(0.09, 0.11, 4, 8); postGeo.translate(0, 2, 0);
+    for (const [x, y] of [[x0, y0], [x1, y1]]) { const p = new THREE.Mesh(postGeo, orange); p.position.copy(V(x, y, L.terrainHeight(x, y) - 0.3)); p.castShadow = true; g.add(p); }
+    const tex = canvasTexture(512, 96, (c, w, h) => {
+      c.fillStyle = '#b8262a'; c.fillRect(0, 0, w, h); c.strokeStyle = '#fff3c4'; c.lineWidth = 6; c.strokeRect(6, 6, w - 12, h - 12);
+      c.fillStyle = '#fff3c4'; c.font = 'bold 54px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('CRUMPIT RUN', w / 2, h / 2 + 3);
+    });
+    const ban = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 1.6), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.9 }));
+    const mx = (x0 + x1) / 2, my = (y0 + y1) / 2; ban.position.copy(V(mx, my, z + 3.1)); ban.rotation.y = R.heading - Math.PI / 2; g.add(ban);   // (facing up the run)
+  }
+  return g;
+}
+
 function cableCar(L, animated) {
   const cc = L.landmarks.cable_car;
   const a = V(...cc.from), b = V(cc.to[0], cc.to[1], L.landHeight(cc.to[0], cc.to[1]) + cc.to[2]);
@@ -1741,6 +1806,7 @@ function forest(L, rand, count) {
     const k = rand() < 0.5 ? 0 : rand() < 0.6 ? 1 : 2;
     keep[k].push([x, y, 0.8 + Math.pow(rand(), 1.5) * 1.9]);
     if (r < 700) TREE_SPOTS.push([x, -y, L.landHeight(x, y), keep[k].at(-1)[2]]);
+    { const f = L.skiRun.frame(x, y); if (f.s > 120 && f.s < 1000 && Math.abs(f.w) < 70) SKI_TREES.push([x, y, L.landHeight(x, y), keep[k].at(-1)[2], k]); }
     n++;
   }
   // Clumps of firs on the hillside, wherever the slope is left natural between the houses.
