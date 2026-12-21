@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { V } from './util3d.js';
 import { CharacterRig } from './character.js';
 import { inLot } from './layout.js';
+import { Ragdoll } from './ragdoll.js';
 
 const UP = new THREE.Vector3(0, 1, 0), TILT = new THREE.Quaternion();
 
@@ -147,6 +148,7 @@ export class Player {
   // second and a bit, and he can't move meanwhile (so a charging constable may get to him first).
   // onThrowStart() may return a heading to turn to (a target); onThrow() fires at the release.
   static THROW = { release: 1.0, end: 1.4 };
+  static RAGDOLL = true;   // (tumbles: a physical ragdoll; false: the old scripted tumble)
   throwSnowball() {
     if (this.tumble || !this.onGround || this.belly || this.throwing || this.crouchT > 0 || this.disguise) return false;
     if (this.indoors) { this.onNoSnow?.(); return false; }   // (no snow to scoop up in here)
@@ -264,7 +266,7 @@ export class Player {
     }
     // Deep powder slows him down; packed streets don't.
     const depth = this.snowAt(this.pos.x, this.pos.y);
-    let speed = (run ? 16 : 7 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
+    let speed = (run ? 11 : 2.5 * (1 - 0.3 * (this.mood?.sneak ?? 0))) * (1 - 0.32 * Math.max(0, Math.min(1, (depth - 0.2) / 0.2))) * (1 - 0.45 * Math.max(0, Math.min(1, (depth - 0.55) / 0.5))) * (usingStick && !run ? Math.max(0.35, mag / 0.92) : 1);   // (creeping, sneaking up on a house)
     if (this.disguise) speed = Math.min(speed, this.disguise.speed);
     this.running = run && !!(fwd || strafe);   // (breaking into a run: some stars care)
     const wasOnGround = this.onGround, vzBefore = this.vz;
@@ -322,7 +324,7 @@ export class Player {
       if (!done) { this.hv.x *= 0.2; this.hv.y *= 0.2; if (this.dive?.ground) this.endDive(); }   // (a slide ends against a wall)
       moving = done && (fwd !== 0 || strafe !== 0);
     }
-    if (this.onGround && !onIce && depth > 0.3 && hsp > 11 && Math.random() < dt * 0.12) { this.tripNext = true; }
+    if (this.onGround && !onIce && depth > 0.3 && hsp > 7.5 && Math.random() < dt * 0.12) { this.tripNext = true; }
     // Sliding: carried along faster than his feet are going (after a landing, or on ice).
     const sliding = this.onGround && hsp > 1.4 && (this.skidT > 0 || !!this.dive || (onIce && Math.hypot(tx - this.hv.x, ty - this.hv.y) > 1.5));
     this.sliding = sliding;
@@ -377,7 +379,7 @@ export class Player {
         const ice = this.L.onIce(this.pos.x, this.pos.y), hs = Math.hypot(this.hv.x, this.hv.y), dd = this.snowAt(this.pos.x, this.pos.y);
         this.skidT = ice ? 0.8 + hs * 0.08 : Math.min(0.7, 0.15 + hs * 0.035);
         // In snow, speed and depth decide: packed streets skid; deep powder at speed trips him.
-        if (!ice && dd > 0.15 && hs > 6.5 && Math.random() < Math.min(0.95, (hs - 6.5) / 6 + (dd - 0.15) * 2.5)) hardLanding = true;
+        if (!ice && dd > 0.15 && hs > 4.5 && Math.random() < Math.min(0.95, (hs - 4.5) / 4 + (dd - 0.15) * 2.5)) hardLanding = true;
       }
       // Falling too fast always knocks him over; with sacks on, even a modest drop does.
       // (A dive lands on his tummy, which takes a much bigger drop.)
@@ -388,7 +390,7 @@ export class Player {
 
     const moved = Math.hypot(this.pos.x - x0, this.pos.y - y0);
     if (moved > 0) this.onMove?.(this.pos.x, this.pos.y, this.pos.z, this.heading, moved);
-    if (hardLanding) { this.endDive(); this.stumble(vzBefore < -11 ? 'fall' : 'trip'); return; }
+    if (hardLanding) { this.endDive(); this.vzLanding = vzBefore; this.stumble(vzBefore < -11 ? 'fall' : 'trip'); this.vzLanding = 0; return; }
     if (this.tripNext) { this.tripNext = false; this.stumble('trip'); return; }
 
     // Model: its face points along three.js +z, so turn it to the heading.
@@ -461,17 +463,127 @@ export class Player {
     this.throwing = null;   // (a snowball in the making is dropped)
     const sp = Math.hypot(this.hv.x, this.hv.y), had = this.load;
     const v = Math.max(4.5, sp * 0.95), dirT = sp > 0.5 ? Math.atan2(this.hv.y, this.hv.x) : this.heading;
-    // A fall from height goes straight into the dive; anything else staggers first.
-    this.tumble = { stage: reason === 'fall' ? 'dive' : 'stagger', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v,
-      pitch: 0, pitchV: reason === 'fall' ? 5 : 0, roll: 0, rollV: (Math.random() - 0.5) * 3, landed: false, furrow: 0, reason };
     this.heading = dirT;
+    if (Player.RAGDOLL) {
+      // A physical fall (ragdoll.js): his body carries on as a body does. Tripped, a foot catches
+      // and he pitches over it; from too high, his legs fold under him; toppled by his sacks, the
+      // pile drags him over backward, arms wheeling.
+      const vz = this.onGround ? Math.min(0, this.vzLanding ?? 0) : Math.min(0, this.vz);
+      const hard = reason === 'fall' && vz < -8;
+      const topple = reason === 'balance';
+      const ch = Math.cos(dirT), sh = Math.sin(dirT);
+      const vh = topple ? sp : v;
+      const vel = new THREE.Vector3(ch * vh, hard ? vz : 0, -sh * vh);
+      let push = null;
+      if (topple) {
+        // (Back, and to one side: the way the pile was leaning, or either.)
+        const side = Math.sign(this.rig.sway?.z || (Math.random() - 0.5)) || 1;
+        push = new THREE.Vector3(-ch * 0.85 + sh * 0.5 * side, 0, sh * 0.85 + ch * 0.5 * side).normalize().multiplyScalar(2.4);
+      }
+      this.rig.quirk = null; this.rig.shakeT = 0;
+      this.rag ??= new Ragdoll(this.rig);
+      const ice = !this.indoors && this.L.onIce(this.pos.x, this.pos.y), depth = this.snowAt(this.pos.x, this.pos.y);
+      this.rag.mu = ice ? 0.2 : 1 + Math.min(0.6, depth);
+      this.ragGround(true);
+      this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z)); this.model.updateMatrixWorld(true);
+      this.tumble = { rag: true, t: 0, reason, furrow: 0, rested: false, ice };
+      this.rag.start({ vel, ground: this.ragGround(), trip: reason !== 'balance' && !hard, push, pose: topple ? 'flail' : 'brace',
+        fromGravity: 22, give: hard ? 0.15 : null,
+        onImpact: (c, speed) => {
+          if (!this.indoors) this.rig.setCover(topple ? 0.45 : 0.88);
+          this.onTumbleImpact?.(c.x, -c.z, this.pos.z, speed, this.tumble?.ice);
+        } });
+    } else {
+      // A fall from height goes straight into the dive; anything else staggers first.
+      this.tumble = { stage: reason === 'fall' ? 'dive' : 'stagger', t: 0, vx: Math.cos(dirT) * v, vy: Math.sin(dirT) * v,
+        pitch: 0, pitchV: reason === 'fall' ? 5 : 0, roll: 0, rollV: (Math.random() - 0.5) * 3, landed: false, furrow: 0, reason };
+      this.rig.joints(); this.rig.pickFall();
+    }
     if (this.load > 0) this.onStumble?.(this.pos, this.load, this.heading, sp);
     this.load = 0; this.showLoad(0); this.balance = 0;
-    this.rig.joints(); this.rig.pickFall();
     this.onTumble?.(reason, had);
   }
 
+  // The ground for the ragdoll (three.js coordinates: (x, z) -> height): the town's surfaces
+  // within reach of where he is (not the roofs above him), into the powder a little way. Looked
+  // up once per 10 cm square per frame. fresh: start a new frame's lookups.
+  ragGround(fresh = false) {
+    if (fresh || !this.ragG) {
+      const cache = new Map(), ref = this.pos.z + 1.1;
+      this.ragG = (x, z) => {
+        const k = Math.round(x * 10) * 100003 + Math.round(z * 10);
+        let h = cache.get(k);
+        if (h === undefined) {
+          const y = -z, ok = this.surf(x, y).filter((g) => g <= ref);
+          h = (ok.length ? Math.max(...ok) : this.pos.z) + this.snowAt(x, y) * 0.5;
+          cache.set(k, h);
+        }
+        return h;
+      };
+    }
+    return this.ragG;
+  }
+
+  // A ragdoll tumble, each frame: the simulation, his model posed from it, and the game's view of
+  // him (where he is, the trail he ploughs, the print he leaves) until he's back on his feet.
+  updateRagdoll(dt) {
+    const T = this.tumble, R = this.rag;
+    T.t += dt;
+    const before = R.c.clone();
+    this.ragGround(true); R.ground = this.ragGround();
+    R.step(dt);
+    // Walls: the town's buildings, fences and trees stop him (the ragdoll knows only the ground).
+    // If his middle has gone into something, the whole of him goes back, his slide stopped.
+    const cx = R.c.x, cy = -R.c.z;
+    if (this.groundAt(cx, cy, this.pos.z) === null && this.groundAt(before.x, -before.z, this.pos.z) !== null) {
+      const dx = before.x - R.c.x, dz = before.z - R.c.z;
+      for (let i = 0; i < R.p.length; i++) { R.p[i].x += dx; R.p[i].z += dz; R.q[i].x = R.p[i].x; R.q[i].z = R.p[i].z; }
+      R.c.x += dx; R.c.z += dz;
+    }
+    R.apply();
+    // Where he is: over his middle (the camera, the townsfolk, the sacks follow that).
+    const { up } = R.axes();
+    const hd = new THREE.Vector3(up.x, 0, up.z);
+    if (hd.lengthSq() > 1e-4) hd.normalize();
+    const px = R.c.x, py = -R.c.z, g = this.ragGround()(R.c.x, R.c.z);
+    this.pos.x = px; this.pos.y = py; this.pos.z = Math.max(-5, ...this.surf(px, py).filter((h) => h <= this.pos.z + 1.1));
+    const sp = Math.hypot(R.c.x - before.x, R.c.z - before.z) / Math.max(dt, 1e-3);
+    // The groove he ploughs sliding on his front, and the print where he stops. (The game's
+    // trail hooks take his feet and heading, his body lying 1.1 m ahead of them.)
+    const lying = R.stage === 'down' || R.stage === 'lie';
+    const heading = Math.atan2(-hd.z, hd.x), fx = px - Math.cos(heading) * 1.1, fy = py - Math.sin(heading) * 1.1;
+    if (lying && R.bodyTouch && sp > 0.3) {
+      T.furrow += sp * dt;
+      if (T.furrow > 0.15) { T.furrow = 0; this.onTumbleSlide?.(fx, fy, this.pos.z, heading, sp, T.ice); }
+    }
+    if (!T.rested && R.stage === 'lie') { T.rested = true; this.onTumbleRest?.(fx, fy, this.pos.z, heading, T.ice); }
+    void g;
+    if (!R.active) {
+      // Up again: back to his own feet, facing the way he got up facing.
+      const st = R.standing();
+      R.handBack(); this.rig.endFlop();
+      this.pos.x = st.x; this.pos.y = -st.z;
+      this.pos.z = Math.max(-5, ...this.surf(this.pos.x, this.pos.y).filter((h) => h <= this.pos.z + 1.1));
+      this.heading = Math.atan2(-Math.cos(st.yaw), Math.sin(st.yaw));
+      this.hv.x = this.hv.y = 0; this.vz = 0; this.tumble = null; this.lay = null;
+      this.model.quaternion.set(0, 0, 0, 1);
+      this.model.position.copy(V(this.pos.x, this.pos.y, this.pos.z));
+      this.model.rotation.y = this.heading + Math.PI / 2;
+      const r = Math.random();
+      if (r < 0.45) { this.rig.shakeT = 0.7; this.onShake?.(this.pos.x, this.pos.y, this.pos.z, 0.8); }
+      else this.rig.startQuirk(r < 0.75 ? 'brush' : 'dizzy');
+      this.rig.setCover(this.rig.cover * 0.65);
+      this.onGetUp?.();
+    }
+    this.lay = null;
+    this.onGround = true;
+    this.vel.set(sp * hd.x, 0, sp * hd.z);
+    if (this.wind) this.rig.updateWind(dt, this.wind.vec, this.vel, this.wind.gust, this.pos.z);
+    this.updateCamera(dt);
+  }
+
   updateTumble(dt) {
+    if (this.tumble.rag) { this.updateRagdoll(dt); return; }
     const T = this.tumble, L = this.L;
     T.t += dt;
     const next = (stage) => { T.stage = stage; T.t = 0; };

@@ -521,7 +521,7 @@ export class Townsperson {
     this.walkSwing = officer ? 0.42 : 0.5;
     this.walkSpeed = (4 * (m.thigh + m.shin) * Math.sin(this.walkSwing)) / this.walkCycle;
     // Running: a scurry (an officer in pursuit is a blur of little legs).
-    this.runSwing = 0.75; this.runSpeed = officer ? 7.5 : 4.2;
+    this.runSwing = 0.75; this.runSpeed = officer ? 5.2 : 3.0;
     this.runCycle = (4 * (m.thigh + m.shin) * Math.sin(this.runSwing)) / this.runSpeed;
     this.speaking = false; this.panic = false;
   }

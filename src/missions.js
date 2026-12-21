@@ -492,7 +492,7 @@ class Bakery {
     const onCreak = lz < 0.2 && this.creaks.some((r) => lx > r.x0 && lx < r.x1 && ly > r.y0 && ly < r.y1);
     if (this.walked > 0.9) {
       this.walked = 0;
-      const run = hs > 9;
+      const run = hs > 6;
       let n = run ? 0.09 : 0;
       if (onCreak) { n += run ? 0.4 : 0.26; this.creak(lx, ly); }
       this.noise += n;
