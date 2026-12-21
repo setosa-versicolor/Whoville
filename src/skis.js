@@ -67,7 +67,8 @@ export class Skis {
   // The snow he'd ride on at (x, y), from about height z: the highest surface not above his
   // knees, plus as much of the snow's depth as holds him up.
   ground(x, y, z) { const ok = this.ctx.player.surf(x, y).filter((h) => h <= z + 1.1); return ok.length ? Math.max(...ok) : null; }
-  surface(x, y, z) { const g = this.ground(x, y, z); return g === null ? null : g + this.ctx.L.snowDepthAt(x, y) * LIFT; }
+  // (In deep powder they sink in some, down into the trench they cut: about as deep as it's pressed.)
+  surface(x, y, z) { const g = this.ground(x, y, z); if (g === null) return null; const d = this.ctx.L.snowDepthAt(x, y); return g + d * LIFT - Math.max(0, d - 0.4) * 0.45; }
   slopeAt(x, y, z) {
     const g = (a, b) => this.surface(a, b, z + 0.5) ?? z;
     return { x: (g(x + 0.5, y) - g(x - 0.5, y)), y: (g(x, y + 0.5) - g(x, y - 0.5)) };
@@ -192,7 +193,8 @@ export class Skis {
       return;
     }
     player.rig.land(-into); player.camShake = Math.max(player.camShake ?? 0, Math.min(1, -into / 14));
-    if (into < -3) puffs.burst(s.x, -s.y, g + 0.1, Math.round(10 + -into * 4), 0.6 + -into / 12);
+    { const df = Math.max(1, this.ctx.L.snowDepthAt(s.x, s.y) / 0.4);   // (deep powder: an explosion of it)
+      if (into < -3) puffs.burst(s.x, -s.y, g + 0.1 + (df - 1) * 0.15, Math.round((10 + -into * 4) * df), (0.6 + -into / 12) * Math.sqrt(df)); }
     const keep = 1 - Math.min(0.3, -into * 0.015);
     s.vx *= keep; s.vy *= keep; s.vz = gz * keep; s.air = false;
     s.flip = wrap(s.flip);
@@ -318,14 +320,15 @@ export class Skis {
     const fx = Math.cos(s.h), fy = Math.sin(s.h), lx = -fy, ly = fx;
     const depth = L.snowDepthAt(s.x, s.y), powder = depth > 0.3;
     const load = Math.abs(s.lat) + s.skid * 1.5 + s.plough * 0.6;
-    const nSpray = Math.min(14, Math.round((load * (2 + sp / 6) + (powder ? sp / 10 : 0)) * (1 + Math.random())));
+    const deep = Math.max(1, depth / 0.4), top = s.z + Math.max(0, depth - 0.4) * 0.45;   // (the snow's top, over his sunk skis)
+    const nSpray = Math.min(16, Math.round((load * (2 + sp / 6) + (powder ? (sp / 10) * deep : 0)) * (1 + Math.random())));
     const out = -Math.sign(s.lat || 1);   // (to his left +1: the outside of a right turn)
     for (let i = 0; i < nSpray; i++) {
       const fine = Math.random() < 0.55, tail = Math.random() < 0.75;
       const ox = s.x - fx * (tail ? 0.6 : -0.6) + lx * out * GAP, oy = s.y - fy * (tail ? 0.6 : -0.6) + ly * out * GAP;
       const kick = (1.5 + load * 3) * (0.5 + Math.random()), back = sp * (0.15 + 0.2 * Math.random());
       const vx = -fx * back + lx * out * kick + (Math.random() - 0.5) * 1.2, vy = -fy * back + ly * out * kick + (Math.random() - 0.5) * 1.2;
-      puffs.spawn(ox, s.z + 0.08, -oy, vx, 1.2 + Math.random() * (1.5 + load * 2.5), -vy,
+      puffs.spawn(ox, top + 0.08, -oy, vx, 1.2 + Math.random() * (1.5 + load * 2.5), -vy,
         fine ? 1.4 + Math.random() * 1.6 : 0.6 + Math.random() * 0.5, fine ? 0.12 + Math.random() * 0.14 : 0.05 + Math.random() * 0.05,
         fine ? 0.38 : 0.9, fine ? 0.8 : 7, fine ? 2.2 : 0.6);
     }
@@ -346,10 +349,19 @@ export class Skis {
     // his turns; in the air, spinning and flipping.
     const zs = spots.map((p) => (s.air ? s.z : this.surface(p.x, p.y, s.z) ?? s.z));
     const z0 = s.air ? s.z : Math.min(...zs);
-    const bodyPitch = s.air ? s.pitch * 0.5 + s.flip : s.pitch * 0.55 + 0.06 * s.tuck;
+    // (Upright on the snow; in the air, tipped with his flight and flipping. The tip eases in and out
+    // at takeoff and landing; a flip's leftover settles as he rides away.)
+    this.airK = (this.airK ?? 0) + ((s.air ? 1 : 0) - (this.airK ?? 0)) * Math.min(1, dt * 8);
+    const bodyPitch = s.flip + s.pitch * 0.5 * this.airK;
     m.rotation.order = 'YXZ';
     m.position.copy(V(s.x, s.y, z0 + 0.03));
     m.rotation.set(bodyPitch, s.h + Math.PI / 2, s.air ? s.roll : s.roll * 0.8);
+    // (Turning about his middle, as a body in the air does, not about his boots: the model's origin
+    // is at his feet, so it's swung round the point PIVOT above them. On the snow, as it was.)
+    if (Math.abs(bodyPitch) > 1e-4 || (s.air && Math.abs(s.roll) > 1e-4)) {
+      const k = Math.min(1, Math.max(this.airK, Math.abs(s.flip))), up = this.tmpV.set(0, 0.9 * k, 0);
+      m.position.add(up).sub(up.clone().applyEuler(m.rotation));
+    }
     m.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       const ski = this.skis[i], side = i === 0 ? -1 : 1, p = spots[i];
@@ -375,9 +387,9 @@ export class Skis {
     player.yaw += wrap(dir - player.yaw) * Math.min(1, dt * 2.5);
     const fx = Math.cos(s.h), fy = Math.sin(s.h), accF = -G * s.pitch * 0.2;
     player.rig.animate(dt, {
-      moving: false, run: false, onGround: !s.air, slide: 0, speed: sp, vx: s.vx, vy: s.vy, vz: s.vz, heading: s.h, pos: player.pos, rootZ: z0 + 0.03, depth: 0,
+      moving: false, run: false, onGround: !s.air, slide: 0, speed: sp, vx: s.vx, vy: s.vy, vz: s.vz, heading: s.h, pos: player.pos, rootZ: m.position.y, depth: 0,
       look: s.steer * 0.45, accF, accL: -s.lat * G * 0.5, crouch: s.air ? 0.35 : 0.4 + 0.5 * s.tuck + 0.15 * Math.abs(s.lat), tuck: s.tuck,
-      ground: player.footGround, mood: {}, belly: 0, grip: 0, onIce: false, throwT: -1, skiFeet: feet,
+      ground: player.footGround, mood: {}, belly: 0, grip: 0, onIce: false, throwT: -1, skiFeet: feet, bodyPitch,
     });
     void fx; void fy;
     // Poles: from each hand, down and back (the baskets trailing), swinging out in the air.
@@ -432,7 +444,9 @@ export class SkiRun {
     this.on = true; this.crashes = 0; this.wipe = null; this.tip = {};
     document.body.classList.add('skiing');
     this.toTop(true);
-    this.ctx.toast('The Crumpit Run! Steer left and right; forward to tuck, back to snowplough, Jump to hop. Hit the jump, and in the air steer to spin, forward and back to flip. Land it… or don’t.');
+    this.ctx.toast(this.ctx.touch
+      ? 'The Crumpit Run! Stick to steer: up to tuck, down to snowplough. In the air, steer to spin, up or down to flip.'
+      : 'The Crumpit Run! A/D steer, W tuck, S snowplough. In the air, A/D spin, W/S flip.');
   }
   stop() {
     if (!this.on) return;
@@ -460,9 +474,10 @@ export class SkiRun {
       w.told = true;
       const tumbled = Math.hypot(player.pos.x - w.from.x, player.pos.y - w.from.y);
       const kmh = Math.round(w.sp * 3.6);
-      const what = w.why === 'tree' ? 'Straight into a tree' : w.why === 'hard' ? 'Too hard a landing' : w.air?.crash === 'flip' ? 'Landed upside down' : w.air ? 'Landed sideways' : 'Caught an edge';
+      const what = w.why === 'tree' ? 'Into a tree' : w.why === 'hard' ? 'Landed too hard' : w.air?.crash === 'flip' ? 'Landed upside down' : w.air ? 'Landed sideways' : 'Caught an edge';
       const news = [this.record('wipeout', tumbled, 'longest tumble'), this.record('crashSpeed', kmh, 'fastest crash')].filter(Boolean);
-      toast(`WIPEOUT! ${what} at ${kmh} km/h, and tumbled ${tumbled.toFixed(0)} m. Skis and poles everywhere!${news.length ? ` NEW RECORD: ${news.join(', ')}!` : ''} Press E to clip back in, or R for the top.`);
+      // (Short: on a phone it shares the screen with him. The buttons say how to go on there.)
+      toast(`WIPEOUT! ${what} at ${kmh} km/h, tumbled ${tumbled.toFixed(0)} m.${news.length ? ` New record: ${news.join(', ')}!` : ''}${this.ctx.touch ? '' : ' E: skis on, R: top.'}`);
     }
   }
   landed(a) {
@@ -470,7 +485,7 @@ export class SkiRun {
     const spins = Math.round(Math.abs(a.spin) / Math.PI) * 180, flips = Math.round(Math.abs(a.flips) / (Math.PI * 2));
     const trick = [spins >= 180 ? `${spins}` : '', flips ? `${flips > 1 ? (flips === 2 ? 'double ' : 'triple ') : ''}${a.flips > 0 ? 'front' : 'back'}flip` : ''].filter(Boolean).join(' ');
     const news = [this.record('air', +a.t.toFixed(2), 'most air'), this.record('jump', +a.dist.toFixed(1), 'longest jump'), spins && this.record('spin', spins, 'biggest spin'), flips && this.record('flips', flips, 'most flips')].filter(Boolean);
-    if (a.t > 0.9 || trick) this.ctx.toast(`${trick ? trick.toUpperCase() + '! ' : ''}${a.t.toFixed(1)} s in the air, ${a.dist.toFixed(0)} m.${a.into < -10 ? ' Stomped it!' : ''}${news.length ? ` NEW RECORD: ${news.join(', ')}!` : ''}`);
+    if (a.t > 0.9 || trick) this.ctx.toast(`${trick ? trick.toUpperCase() + '! ' : ''}${a.t.toFixed(1)} s, ${a.dist.toFixed(0)} m.${a.into < -10 ? ' Stomped it!' : ''}${news.length ? ` New record: ${news.join(', ')}!` : ''}`);
   }
   // A new best? (Saved; returns its name for the toast.)
   record(key, value, name) {

@@ -861,7 +861,7 @@ export class CharacterRig {
     // (The root is the model the game places every frame, so these add to what it set: the lift
     // goes on top of his height this frame, and the tip is about his own sideways axis.)
     this.root.rotation.order = 'YXZ';
-    this.root.rotation.x = (c.lay ? 1.5 : 1.35) * belly;   // (on a toboggan, a little head-up: hands on its rails)
+    this.root.rotation.x = (c.lay ? 1.5 : 1.35) * belly + (c.bodyPitch ?? 0);   // (on a toboggan, a little head-up: hands on its rails; on skis, flipping)
     // ...and the ground under him tilts him to lie along it, resting on it (c.lay, from the game).
     if (c.lay && belly > 0.001) { this.root.quaternion.premultiply(TILT_Q.identity().slerp(c.lay.q, belly)); this.root.position.addScaledVector(c.lay.n, c.lay.up * belly); }
     else this.root.position.y += 0.3 * belly;

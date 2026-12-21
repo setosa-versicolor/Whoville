@@ -119,6 +119,18 @@ export function buildLayout(town) {
       const along = u <= 0 ? (R.K * (u + R.ramp) ** 2) / (2 * R.ramp) : R.H * (1 - u / R.back) ** 2;
       return along * across;
     };
+    // Deep powder down the face (DEEP m of it), fading out above the start, far below the jump and
+    // off to the sides; but the run-in to the kicker is groomed, back to ordinary snow, so the ramp
+    // rises out of the snow cleanly and throws you instead of tripping you at its foot.
+    const ss = (a, b, v) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k); };
+    R.DEEP = 0.95;
+    R.powder = (x, y) => {
+      const { s, w } = R.frame(x, y);
+      if (s < 120 || s > 900 || Math.abs(w) > 100) return 0;
+      const deep = ss(120, 160, s) * (1 - ss(780, 900, s)) * (1 - ss(70, 100, Math.abs(w)));
+      const groomed = ss(R.lip - 65, R.lip - 35, s) * (1 - ss(R.lip + R.back + 2, R.lip + R.back + 12, s)) * (1 - ss(R.half + 3, R.half + 8, Math.abs(w)));
+      return deep * (1 - groomed);
+    };
     return R;
   })();
   L.landHeight = (x, y) => landRaw(x, y) + skiRun.bump(x, y);
@@ -883,6 +895,7 @@ export function buildLayout(town) {
     if (t === 3) return 0.07;
     let tw = false; towerHeights(x, y, () => { tw = true; }); if (tw) return 0.07;
     if (L.slopeAt(x, y) > 1.3) return 0.12;
+    { const p = L.skiRun.powder(x, y); if (p > 0) return 0.4 + (L.skiRun.DEEP - 0.4) * p; }   // Crumpit's south face
     return 0.4;
   };
 

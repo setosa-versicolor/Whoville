@@ -849,7 +849,7 @@ const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if 
 const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, trail, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 // Ski mode (skis.js): down the Crumpit Run on skis, crashing as spectacularly as you like.
-const skiRun = new SkiRun({ L, scene, player, puffs, trail, trees: skiTrees, toast, fade });
+const skiRun = new SkiRun({ L, scene, player, puffs, trail, trees: skiTrees, toast, fade, touch });
 window.__ski = skiRun;
 // Whatever's running its own show: ski mode, or a level's mission.
 function curMission() { return playMode === 'ski' ? skiRun : game?.mission; }
