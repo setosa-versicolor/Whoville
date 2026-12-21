@@ -359,8 +359,10 @@
     crashes.push(prev); while (crashes.length > 10) crashes.shift(); put(LOG, crashes);
     if (!prev.hidden) fresh = prev;
   }
+  // (Which build: the stamp on the game's modules in the import map, from tools/stamp.mjs.)
+  const build = /\?v=(\w+)/.exec(document.querySelector('script[type="importmap"]')?.textContent ?? '')?.[1] ?? '?';
   const rec = { id: Date.now().toString(36), start: Date.now(), t: Date.now(), beats: 0, clean: false, hidden: false,
-    ua: navigator.userAgent, url: location.search, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+    build, ua: navigator.userAgent, url: location.search, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
     phase: 'loading', errors: [], trend: [] };
   const save = () => { rec.t = Date.now(); put(KEY, rec); };
   const loadStep = window.__load;
@@ -406,7 +408,7 @@
       on('crashCopy', async () => { const t = document.getElementById('crashText').textContent; try { await navigator.clipboard.writeText(t); document.getElementById('crashCopy').textContent = 'Copied!'; } catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('crashText')); getSelection().removeAllRanges(); getSelection().addRange(r); } });
     }
     document.getElementById('crashSum').textContent = list.length ? `${list.length} unexpected ${list.length > 1 ? 'reloads' : 'reload'} recorded on this device. Copy and paste them to whoever is fixing it.` : 'No crashes recorded on this device.';
-    document.getElementById('crashText').textContent = list.slice().reverse().map((c) => JSON.stringify({ when: new Date(c.ended).toLocaleString(), kind: c.kind, upSecs: c.up, phase: c.phase, fps: c.fps, worstFrameMs: c.worstFrameMs, heapMB: c.heapMB, state: c.state, errors: c.errors, trend: c.trend, screen: c.screen, url: c.url, ua: c.ua }, null, 1)).join('\n\n');
+    document.getElementById('crashText').textContent = list.slice().reverse().map((c) => JSON.stringify({ when: new Date(c.ended).toLocaleString(), utc: new Date(c.ended).toISOString().slice(0, 19).replace('T', ' '), build: c.build ?? '(not recorded)', kind: c.kind, upSecs: c.up, phase: c.phase, fps: c.fps, worstFrameMs: c.worstFrameMs, heapMB: c.heapMB, state: c.state, errors: c.errors, trend: c.trend, screen: c.screen, url: c.url, ua: c.ua }, null, 1)).join('\n\n');
   };
   window.__crashes = { count: () => (get(LOG) ?? []).length, show, fresh };
   if (/[?&]crashlog\b/.test(location.search)) addEventListener('DOMContentLoaded', show);
