@@ -93,6 +93,32 @@ function applyMode() {
 }
 applyMode();
 
+// Day to night and back (and the trip up to the ski run): the GPU rebuilds its shaders for the
+// new light, which can freeze the screen for a few seconds on a phone. So the loading screen
+// comes up first, the game holds still behind it (no frames drawn) while the shaders are built
+// in the background (compileAsync), then a few frames are drawn behind it and it fades away.
+let busy = null;   // null, or { stage: 'hold' (nothing drawn) | 'warm' (drawn, not moving) }
+function changeMode(m, text, always = false) {
+  const changed = mode !== m;
+  if (changed) { mode = m; applyMode(); syncTopbar?.(); }
+  if (!changed && !always) return;
+  if (busy) { busy.again = true; if (text) $('loadStep').textContent = text; return; }   // (already up: it'll compile again before it goes)
+  const el = $('loading');
+  $('loadStep').textContent = text ?? (m === 'night' ? 'Night falls on Hooville…' : 'The sun comes up over Hooville…');
+  el.classList.add('busy'); el.classList.remove('off');
+  busy = { stage: 'hold' };
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  (async () => {
+    void el.offsetWidth; el.classList.remove('gone');   // (fade in from where it is)
+    await new Promise((r) => setTimeout(r, 220)); await nextFrame();
+    do { busy.again = false; try { await renderer.compileAsync?.(scene, camera); } catch (e) { console.warn('compile', e); } } while (busy.again);
+    busy.stage = 'warm';
+    for (let i = 0; i < 4; i++) await nextFrame();
+    busy = null; el.classList.add('gone');
+    setTimeout(() => { if (!busy) el.classList.add('off'); }, 400);
+  })();
+}
+
 // ---------- world ----------
 BUILD.bakeDrifts = GPU;   // WebGPU: drifts and banks become part of the deformable snow
 await loadStep('Carving the hill and paving the streets…', 0.18);
@@ -331,7 +357,7 @@ const actions = {
     $('count').textContent = `${stolen} / ${L.houses.length}`;
     if (near === L.cindyLou) toast("Cindy Lou's house!");
   },
-  night: () => { if (playMode !== 'free') return; mode = mode === 'day' ? 'night' : 'day'; applyMode(); toast(mode === 'night' ? 'Night' : 'Day'); syncTopbar(); },
+  night: () => { if (playMode !== 'free' && playMode !== 'ski') return; changeMode(mode === 'day' ? 'night' : 'day'); },
   snowball: () => { if (!paused) player.throwSnowball(); },
   map: () => minimap.classList.toggle('big'),
   travel: () => { if (playMode !== 'free') return; spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
@@ -545,13 +571,15 @@ function adaptResolution() {
 const timer = new THREE.Clock();
 let t = 0;
 function frame() {
+  // (Behind the loading screen while shaders are built: nothing drawn, the clock held.)
+  if (busy?.stage === 'hold') { timer.getDelta(); requestAnimationFrame(frame); return; }
   // One bad frame shouldn't stop the game: report it on screen and keep going.
   try { frameBody(); } catch (e) { window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | ')); }
   requestAnimationFrame(frame);
 }
 function frameBody() {
   adaptResolution();
-  const dt = Math.min(timer.getDelta(), 0.05);
+  const dt = busy ? (timer.getDelta(), 1e-4) : Math.min(timer.getDelta(), 0.05);   // (warming up behind the loading screen: still)
   t += dt; clock += dt;
   wind.update(dt);
   // Sound: the wind outdoors; inside the Music Hall, the band (fading as each loud bit ends).
@@ -845,7 +873,7 @@ function fade(fn) {
 }
 const portal = GPU ? gpuMod.portalKit() : (await import('./portal.js')).portalKit();   // (the bakery's windows)
 // A level in broad daylight (Market Day): the sun up, and the daytime crowds out.
-const setDay = (on) => { const m = on ? 'day' : 'night'; folk.setNight(!on); if (mode !== m) { mode = m; applyMode(); syncTopbar(); } };
+const setDay = (on) => { folk.setNight(!on); changeMode(on ? 'day' : 'night'); };
 const missions = new Missions({ setDay, balls, sound, L, scene, player, heist, folk, puffs, trail, camera, toast, fade, setIndoors, lite, portal, indoorLights: (l) => { indoorLights = l; } });
 window.__missions = missions;
 // Ski mode (skis.js): down the Curmudgeon Run on skis, crashing as spectacularly as you like.
@@ -879,7 +907,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
   stolen = 0; $('count').textContent = `0 / ${L.houses.length}`;
   folk.reset(); balls.reset();
   heist.reset(); player.clearSacks();
-  if (mode !== 'night') { mode = 'night'; applyMode(); }
+  changeMode('night');
 } });
 game.missions = missions; game.folk = folk; missions.ctx.game = game;
 const overlays = ['menu', 'levels', 'intro', 'result', 'brief'];
@@ -913,7 +941,13 @@ function starList(el, lv, got, fresh = []) {
 }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
 function startFree() { story.stop(); game.stop(); skiRun.stop(); playMode = 'free'; syncTopbar(); show(null); }
-function startSki() { story.stop(); game.stop(); playMode = 'ski'; setDay(true); syncTopbar(); show(null); skiRun.start(); }   // (by day, to see the snow fly; ☾ for night)
+function startSki() {
+  story.stop(); game.stop(); playMode = 'ski';
+  // (Always behind the loading screen: by day, and the first time up the mountain, its snow and
+  // trees are new to the GPU too.)
+  folk.setNight(false); changeMode('day', 'Riding the lift up Mount Curmudgeon…', true);
+  syncTopbar(); show(null); skiRun.start();
+}   // (by day, to see the snow fly; ☾ for night)
 function openLevels() {
   const best = bestLevel();
   let stars = 0, total = 0;
@@ -1017,7 +1051,7 @@ window.__flightMenu = () => { const n = window.__crashes?.count() ?? 0; $('crash
 window.__flightMenu();
 $('crashBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); window.__crashes?.show(); });
 if (window.__crashes?.fresh) setTimeout(() => toast('Hooville closed unexpectedly last time. A crash report was saved (Menu → Crash reports).'), 1500);   // (the first frames still take a moment to draw)
-$('loading').classList.add('gone'); setTimeout(() => $('loading').remove(), 700);
+$('loading').classList.add('gone'); setTimeout(() => { if (!busy) $('loading').classList.add('off'); }, 700);   // (kept, hidden, for changeMode)
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (fly.enabled) { startFree(); player.updateCamera(0.016); fly.enter(fly.start); }   // (?fly=x,y,z,heading,pitch,fov, or just ?fly: from where Chuck's camera is)
 else if (params.get('play') === 'free') startFree();
