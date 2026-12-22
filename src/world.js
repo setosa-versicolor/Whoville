@@ -7,6 +7,7 @@ import { V, rng, tint, clean, ribbon, brickTexture, canvasTexture } from './util
 import { singleHouse } from './houses.js';
 import { applySnowLook, SNOW_UNIFORMS } from './snow/look.js';
 import { curlyLamp, topiary, candyCane, sweep, curlPoints } from './whimsy.js';
+import { placeLandmark } from './landmarks.js';
 import { inLot, angDist } from './layout.js';
 import { BUILD, setSurf, SURF, prepParts } from './buildmat.js';
 import { chunkInstanced } from './chunks.js';
@@ -987,6 +988,54 @@ function stall(r) {
   const sn = new THREE.BoxGeometry(2.4, 0.12, 3.0); sn.rotateZ(0.3); sn.translate(0.1, 2.85, 0); out.push(clean(tint(sn, '#ffffff')));
   return out;
 }
+// The Town Square's market: a ring of stalls between the tree and the house fronts, so the square is
+// a room round the tree with a walk behind it, not one wide white field. A cluster of stalls stands
+// between each pair of streets, with a lit fir at one end and a topiary at the other, and a lit garland arch frames
+// the way in from every street.
+const RING = 36;
+function squareRing(L, { put, glow, body, colliders, r, xmas }) {
+  const [qx, qy] = L.square.pos, rr = rng('square-ring'), TAU2 = Math.PI * 2;
+  const BULB = ['#ff4d4d', '#ffd166', '#06d6a0', '#4cc9f0', '#f72585', '#ff9f1c'];
+  const mouths = L.streets.flatMap((s) => [s.pts[0], s.pts.at(-1)]).map(([x, y]) => [Math.atan2(y - qy, x - qx), Math.hypot(x - qx, y - qy)]).filter(([, d]) => d < L.square.radius + 3).map(([a]) => (a + TAU2) % TAU2).sort((a, b) => a - b);
+  const at = (a, d = RING) => [qx + Math.cos(a) * d, qy + Math.sin(a) * d];
+  const solid = (x, y, rad, top) => colliders.push({ x, y, r: rad, zMin: -1, zMax: top });
+  let n = 0;
+  mouths.forEach((a0, k) => {
+    const gap = ((mouths[(k + 1) % mouths.length] - a0 + TAU2) % TAU2) || TAU2, mid = a0 + gap / 2, STEP = 3.9 / RING;
+    // The stalls, side by side, facing the tree.
+    const count = gap * RING > 24 ? 3 : 2;
+    for (let i = 0; i < count; i++) {
+      const a = mid + (i - (count - 1) / 2) * STEP, [x, y] = at(a);
+      put(stall(n++ < 6 ? r : rr), x, y, 0, a + Math.PI); solid(x, y, 1.7, 3);
+      const [lx, ly] = at(a, RING - 1.25), lan = new THREE.SphereGeometry(0.16, 8, 6); lan.translate(lx, 2.3, -ly); glow.push(clean(tint(lan, '#ffcf7a')));
+      // Bulbs along the front of its awning, and a light over the counter.
+      const tx = -Math.sin(a), ty = Math.cos(a), [fx, fy] = at(a, RING - 1.42);
+      for (let q = 0; q < 8; q++) { const v = -1.45 + q * 0.415, b = new THREE.OctahedronGeometry(0.09); b.translate(fx + tx * v, 2.36, -(fy + ty * v)); glow.push(clean(tint(b, BULB[(q + i) % 6]))); }
+      if (i === (count - 1) >> 1) LAMP_POOLS.push([lx, ly, 0, 2.3]);
+    }
+    for (const s of [-1, 1]) {
+      const a = mid + s * ((count / 2) * STEP + (s > 0 ? 1.1 : 0.6) / RING), [x, y] = at(a);
+      if (s > 0) { xmas({ H: 4.6, seed: `ring-${k}`, tiers: 3, lights: 24 }, x, y, 0); solid(x, y, 1.1, 4); }
+      else { put(topiary(rr), x, y, 0, rr() * 6); solid(x, y, 0.6, 3.5); }
+    }
+    // The arch over the way in: two striped posts, a garland between them, a star on top.
+    const c = Math.cos(a0), sn = Math.sin(a0), HALF = 4.4, [mx, my] = at(a0), pts = [];
+    for (let i = 0; i <= 20; i++) { const t = i / 20, an = Math.PI * t; pts.push(V(mx + sn * HALF * Math.cos(an), my - c * HALF * Math.cos(an), 3.4 + 2.7 * Math.sin(an))); }
+    const curve = new THREE.CatmullRomCurve3(pts);
+    body.push(clean(tint(new THREE.TubeGeometry(curve, 40, 0.26, 7), '#2f7d46')));
+    body.push(clean(tint(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.slice(4, 17).map((p) => p.clone().add(new THREE.Vector3(0, 0.24, 0)))), 24, 0.16, 5), '#ffffff')));
+    for (let i = 1; i < 18; i++) { const p = curve.getPointAt(i / 18), b = new THREE.OctahedronGeometry(0.15); b.translate(p.x, p.y - 0.28, p.z); glow.push(clean(tint(b, BULB[(i + k) % 6]))); }
+    for (const s of [-1, 1]) {
+      const x = mx + sn * HALF * s, y = my - c * HALF * s;
+      for (let b = 0; b < 6; b++) { const p = new THREE.CylinderGeometry(0.2, 0.2, 0.6, 10); p.translate(x, 0.3 + b * 0.6, -y); body.push(clean(tint(p, b % 2 ? '#fff6ea' : '#d62828'))); }
+      const lan = new THREE.SphereGeometry(0.3, 10, 8); lan.scale(1, 1.25, 1); lan.translate(x, 3.95, -y); glow.push(clean(tint(lan, '#ffcf7a')));
+      solid(x, y, 0.35, 6);
+      if (s === 1) LAMP_POOLS.push([x, y, 0, 3.95]);
+    }
+    const ss = new THREE.Shape(); for (let q = 0; q <= 10; q++) { const a = (q / 10) * TAU2 + Math.PI / 2, w = q % 2 ? 0.28 : 0.68; q ? ss.lineTo(Math.cos(a) * w, Math.sin(a) * w) : ss.moveTo(Math.cos(a) * w, Math.sin(a) * w); }
+    const star = new THREE.ExtrudeGeometry(ss, { depth: 0.18, bevelEnabled: false }); star.translate(0, 0, -0.09); star.rotateY(a0 + Math.PI / 2); star.translate(mx, 6.75, -my); glow.push(clean(tint(star, '#ffe066')));
+  });
+}
 function townProps(L, colliders, animated) {
   const body = [], glow = [], signs = [];
   const r = rng('props');
@@ -1050,11 +1099,7 @@ function townProps(L, colliders, animated) {
   // --- Town Square: benches round the tree, market stalls, and strings of lights from the tree.
   const [qx, qy] = L.square.pos, QR = L.square.radius;
   for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + 0.2, rr = 17; put(bench(), qx + rr * Math.cos(a), qy + rr * Math.sin(a), 0, a + Math.PI); colliders.push({ x: qx + rr * Math.cos(a), y: qy + rr * Math.sin(a), r: 1.0, zMin: -1, zMax: 1.2 }); }
-  for (let k = 0; k < 6; k++) {
-    const a = Math.PI * 0.35 + (k / 5) * Math.PI * 1.3, rr = QR - 9, x = qx + rr * Math.cos(a), y = qy + rr * Math.sin(a);
-    put(stall(r), x, y, 0, a + Math.PI);
-    colliders.push({ x, y, r: 1.7, zMin: -1, zMax: 3 });
-  }
+  squareRing(L, { put, glow, body, colliders, r, xmas });
   // The square's snowman is its own mesh (a level has Chuck hide inside it and shuffle about).
   const smMesh = new THREE.Mesh(mergeGeometries(snowman(r)), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   smMesh.castShadow = true; smMesh.position.copy(V(qx + 26, qy - 14, 0)); smMesh.rotation.y = Math.PI;
@@ -1146,6 +1191,11 @@ function townProps(L, colliders, animated) {
       signs.push({ text, x, y, z: z + 2.5, face });
     }
   }
+  // Which way a court's lane leaves it.
+  const wayOut = (L, pz) => {
+    const far = L.streets.flatMap((s) => [[s.pts[0], s.pts[Math.min(s.pts.length - 1, 30)]], [s.pts.at(-1), s.pts[Math.max(0, s.pts.length - 31)]]]).filter(([e]) => Math.hypot(e[0] - pz.x, e[1] - pz.y) < pz.r + 3)[0]?.[1];
+    return far ? Math.atan2(far[1] - pz.y, far[0] - pz.x) : 0;
+  };
   // --- Squares and courts: benches round the edge, a snowman, and in courts a little lit fir.
   for (const pz of L.plazas) {
     if (pz.kind === 'townsquare' || pz.kind === 'summit') continue;
@@ -1158,6 +1208,7 @@ function townProps(L, colliders, animated) {
     }
     const sa = 0.4 + Math.PI / nb, sx = pz.x + (pz.r - 3) * Math.cos(sa), sy = pz.y + (pz.r - 3) * Math.sin(sa);   // between two benches
     if (!(L.nearestStreet(sx, sy, 6)?.d < 4.6) && !L.nearPath?.(sx, sy, 2)) { put(snowman(r), sx, sy, pz.z, sa + Math.PI); colliders.push({ x: sx, y: sy, r: 0.8, zMin: pz.z - 1, zMax: pz.z + 3.5 }); }
+    if (placeLandmark(pz, { body, glow, colliders, lamps: LAMP_POOLS, face: wayOut(L, pz) })) continue;   // (some courts have a landmark instead of a fir)
     if ((pz.kind === 'court' || pz.kind === 'square') && !pz.market) {
       const k2 = pz.kind === 'square' ? 1.6 : 1;
       xmas(pz.kind === 'square' ? { H: 5.2, seed: `sq-${Math.round(pz.x)}-${Math.round(pz.y)}`, tiers: 4, lights: 26 } : { H: 3.4, seed: `ct-${Math.round(pz.x)}-${Math.round(pz.y)}`, tiers: 3, lights: 18 }, pz.x, pz.y, pz.z);   // (the pine material: see gputrees.js)

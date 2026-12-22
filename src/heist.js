@@ -6,7 +6,8 @@ import { sweep } from './whimsy.js';
 
 // The heist loop: every pilfered house becomes a sack of presents on Chuck's back. Carry
 // too many, run, turn hard or fall from a height and he tumbles, scattering them in the snow.
-// Get them to the sled by the bridge, where they're safe for good.
+// Get them to the sled by the bridge (or, roaming free, to one of the spare sleds about town: see
+// useSleds), where they're safe for good.
 
 // ---------- models (original designs) ----------
 // A lumpy burlap sack, tied at the neck with a red bow, a present corner poking out.
@@ -67,7 +68,7 @@ export class Heist {
     this.pilfered = 0;
     // Sled.
     const [sx, sy] = sledPos;
-    this.sled = { x: sx, y: sy, z: L.topSurface(sx, sy) };
+    this.sled = { x: sx, y: sy, z: L.topSurface(sx, sy), name: 'Sled', count: 0 };
     this.sledHome = [sx, sy, sledFacing];
     this.sledGroup = sledModel();
     this.sledGroup.position.copy(V(sx, sy, this.sled.z));
@@ -79,7 +80,7 @@ export class Heist {
     const GIFT = ['#e2504f', '#3fa7a0', '#f2c14e', '#8a5a9e', '#6f9a4a', '#3c6fa8', '#f07a55'];
     this.heap = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45, 0.4, 0.45), new THREE.MeshStandardMaterial({ roughness: 0.7 }), 240);
     this.heap.count = 0; this.heap.castShadow = true;
-    this.sledGroup.add(this.heap);
+    this.sledGroup.add(this.heap); this.sled.heap = this.heap;
     this.heapSlots = [];
     for (let i = 0; i < 240; i++) {
       const layer = Math.floor(i / 21), k = i % 21, col = k % 7, row = Math.floor(k / 7);
@@ -118,6 +119,16 @@ export class Heist {
     this.sledCols.push({ x: sx + 0, y: sy, r: 0.3, zMin: this.sled.z - 1, zMax: this.sled.z + 6 });
     colliders.push(this.sledCols[1]);
 
+    // Spare sleds: more places to drop sacks off, each with its own heap and beacon. Put away
+    // (hidden, nothing solid) until useSleds() sets them out.
+    this.spares = [0, 1].map(() => {
+      const group = new THREE.Group(), sled = this.sledGroup.clone(), light = new THREE.Mesh(beam.geometry, beamMat);
+      light.position.y = 45; light.scale.set(0.55, 1, 0.55); light.renderOrder = 4; light.frustumCulled = false;
+      group.add(sled, light); group.visible = false; scene.add(group);
+      const col = { x: 0, y: 0, r: 1.9, zMin: -1e3, zMax: -1e3 }; colliders.push(col);
+      return { x: 0, y: 0, z: 0, name: 'Sled', count: 0, on: false, group, model: sled, heap: sled.children.find((c) => c.isInstancedMesh), col };
+    });
+
     // Hook the player's tumbles.
     player.onStumble = (pos, load, heading, speed) => this.scatter(pos, load, heading, speed);
   }
@@ -129,6 +140,28 @@ export class Heist {
     this.sledGroup.position.copy(V(x, y, z)); this.sledGroup.rotation.y = facing;
     this.beam.position.copy(V(x, y, z + 45));
     for (const c of this.sledCols) { c.x = x; c.y = y; c.zMax += z - c.zMin - 1; c.zMin = z - 1; }
+  }
+  // Set out the spare sleds: [{ x, y, facing, name }], or none (put them away).
+  useSleds(spots = []) {
+    this.spares.forEach((s, i) => {
+      const p = spots[i]; s.on = s.group.visible = !!p;
+      if (!p) { s.col.zMin = s.col.zMax = -1e3; return; }
+      const z = this.L.topSurface(p.x, p.y);
+      Object.assign(s, { x: p.x, y: p.y, z, name: p.name ?? 'Sled' });
+      s.group.position.copy(V(p.x, p.y, z)); s.model.position.set(0, 0, 0); s.model.rotation.y = p.facing ?? 0;
+      Object.assign(s.col, { x: p.x, y: p.y, zMin: z - 1, zMax: z + 2 });
+    });
+  }
+  // Where the spares stand on a night of free roaming: by Main Street's mouth in the Town Square,
+  // and up on Lantern Square, so the far lanes and the hilltop each have one within reach.
+  freeSpots() {
+    const [qx, qy] = this.L.square.pos, lan = this.L.plazas.find((p) => p.name === 'Lantern Square');
+    return [{ x: qx + 42, y: qy - 11, facing: 1.3, name: 'Sled in the Town Square' }, ...(lan ? [{ x: lan.x + 7, y: lan.y - 5, facing: 0.6, name: 'Sled on Lantern Square' }] : [])];
+  }
+  // Every sled out just now, and the nearest of them.
+  get sleds() { return [this.sled, ...this.spares.filter((s) => s.on)]; }
+  nearestSled(from = this.player.pos) {
+    return this.sleds.reduce((b, s) => (Math.hypot(s.x - from.x, s.y - from.y) < Math.hypot(b.x - from.x, b.y - from.y) ? s : b));
   }
   // What he's carrying, if not sacks: { geo, mat } (a level's special loot, e.g. a pie).
   cargoMesh() { return this.cargo ? new THREE.Mesh(this.cargo.geo, this.cargo.mat) : new THREE.Mesh(this.geo, SACK_MAT); }
@@ -190,7 +223,7 @@ export class Heist {
     for (const s of this.sacks) this.scene.remove(s.mesh);
     for (const f of this.flying) this.scene.remove(f.mesh);
     this.sacks = []; this.flying = []; this.safe = 0; this.pilfered = 0; this.origins = [];
-    this.heap.count = 0; this.heap.instanceMatrix.needsUpdate = true;
+    for (const s of [this.sled, ...this.spares]) { s.count = 0; s.heap.count = 0; s.heap.instanceMatrix.needsUpdate = true; }
   }
 
   update(dt) {
@@ -246,14 +279,14 @@ export class Heist {
     }
     if (this.origins.length > P.load) this.origins.length = P.load;   // (where each sack on his back came from, the last on top)
     // Deliver to the sled: everything on his back flies in.
-    const sl = this.sled;
-    if (!P.tumble && P.load > 0 && Math.hypot(P.pos.x - sl.x, P.pos.y - sl.y) < 4.5 && Math.abs(P.pos.z - sl.z) < 3) {
+    const sl = this.sleds.find((s) => Math.hypot(P.pos.x - s.x, P.pos.y - s.y) < 4.5 && Math.abs(P.pos.z - s.z) < 3);
+    if (sl && !P.tumble && P.load > 0) {
       const n = P.load;
       for (let i = 0; i < n; i++) {
         const mesh = this.cargoMesh();
         const from = pp.clone().add(new THREE.Vector3(0, 1.8 + i * 0.4, 0));
         this.scene.add(mesh);
-        this.flying.push({ mesh, from, to: V(sl.x, sl.y, sl.z + 1.6), t: -i * 0.12 });
+        this.flying.push({ mesh, from, to: V(sl.x, sl.y, sl.z + 1.6), sled: sl, t: -i * 0.12 });
       }
       P.clearSacks();
       this.onDeliver?.(n);
@@ -267,8 +300,8 @@ export class Heist {
       if (u >= 1) {
         this.scene.remove(f.mesh);
         this.safe++;
-        this.heap.count = Math.min(240, this.safe);
-        this.heap.instanceMatrix.needsUpdate = true;
+        f.sled.heap.count = Math.min(240, ++f.sled.count);
+        f.sled.heap.instanceMatrix.needsUpdate = true;
         this.puffs.burst(f.to.x, f.to.z, f.to.y, 6, 0.3);
         return false;
       }

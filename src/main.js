@@ -331,8 +331,13 @@ let houseTags = null, sackTags = null;   // (menus up: Chuck waits)
 let game = null;
 const minimap = $('minimap'), mctx = minimap.getContext('2d');
 let stolen = 0;
-const NIGHT_SECONDS = (town.heist.real_minutes ?? 21) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
-let clock = 0;
+const NIGHT_SECONDS = (town.heist.real_minutes ?? 35) * 60, NIGHT_HOURS = town.heist.darkness_hours ?? 7;
+// The night runs only while he's out in it, roaming free (not in menus, levels or by day). At dawn
+// the haul is counted up; N starts another night.
+let clock = 0, dawn = null, usedTown = false;   // dawn: the haul, once the night's over; usedTown: a level has had the town since
+const HAULS = [[223, 'Every last home in Hooville! They’ll sing about this one.'], [150, 'A legendary haul!'], [100, 'You stole the night!'], [50, 'A sneaky night’s work.'], [1, 'A start! There’s always tomorrow night.'], [0, 'Not one sack? Humbug.']];
+const nextHaul = (n) => HAULS.map(([k]) => k).reverse().find((k) => k > Math.max(1, n));
+function newNight() { game.onReset(); clock = 0; dawn = null; usedTown = false; }
 
 const SPOT_NAMES = { Digit1: 'Curmudgeon Overlook', Digit2: 'North Bridge', Digit3: 'Town Square', Digit4: 'Summit' };
 let toastTimer = 0;
@@ -359,7 +364,7 @@ const actions = {
     $('count').textContent = `${stolen} / ${L.houses.length}`;
     if (near === L.cindyLou) toast("Cindy Lou's house!");
   },
-  night: () => { if (playMode !== 'free' && playMode !== 'ski') return; changeMode(mode === 'day' ? 'night' : 'day'); },
+  night: () => { if (playMode !== 'free' && playMode !== 'ski') return; if (dawn != null && playMode === 'free') { newNight(); toast('Night falls again. Every home is stocked up afresh!'); return; } changeMode(mode === 'day' ? 'night' : 'day'); },
   snowball: () => { if (!paused) player.throwSnowball(); },
   map: () => minimap.classList.toggle('big'),
   travel: () => { if (playMode !== 'free') return; spotIndex = (spotIndex + 1) % 4; travel(`Digit${spotIndex + 1}`); },
@@ -463,14 +468,17 @@ function drawMinimap() {
   const lv = playMode === 'game' ? game?.level : null, goal = lv ? heist.guide?.() : null;
   // The sled and any dropped sacks.
   if (!lv || lv.goals.deliver) {
-    const [sx, sy] = P(heist.sled.x, heist.sled.y), pulse = 1 + 0.35 * Math.sin(performance.now() / 180);
-    if (player.load > 0 && !goal?.force) {   // a dotted line from you to the sled
-      const [gx0, gy0] = P(player.pos.x, player.pos.y);
-      c.save(); c.setLineDash([3, 3]); c.strokeStyle = 'rgba(255, 210, 122, 0.9)'; c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(gx0, gy0); c.lineTo(sx, sy); c.stroke(); c.restore();
+    const close = heist.nearestSled();
+    for (const sled of heist.sleds) {
+      const [sx, sy] = P(sled.x, sled.y), pulse = 1 + 0.35 * Math.sin(performance.now() / 180);
+      if (player.load > 0 && !goal?.force && sled === close) {   // a dotted line from you to the sled
+        const [gx0, gy0] = P(player.pos.x, player.pos.y);
+        c.save(); c.setLineDash([3, 3]); c.strokeStyle = 'rgba(255, 210, 122, 0.9)'; c.lineWidth = 1.5;
+        c.beginPath(); c.moveTo(gx0, gy0); c.lineTo(sx, sy); c.stroke(); c.restore();
+      }
+      c.fillStyle = 'rgba(255, 210, 122, 0.35)'; c.beginPath(); c.arc(sx, sy, 7 * pulse, 0, 7); c.fill();
+      c.fillStyle = '#e2504f'; c.fillRect(sx - 4, sy - 3, 8, 6); c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(sx - 4, sy - 3, 8, 6);
     }
-    c.fillStyle = 'rgba(255, 210, 122, 0.35)'; c.beginPath(); c.arc(sx, sy, 7 * pulse, 0, 7); c.fill();
-    c.fillStyle = '#e2504f'; c.fillRect(sx - 4, sy - 3, 8, 6); c.strokeStyle = '#fff'; c.lineWidth = 1; c.strokeRect(sx - 4, sy - 3, 8, 6);
   }
   c.fillStyle = '#f2994a';
   for (const s of heist.sacks) { const [sx, sy] = P(s.p.x, -s.p.z); c.beginPath(); c.arc(sx, sy, 2.5, 0, 7); c.fill(); }
@@ -585,7 +593,12 @@ function frame() {
 function frameBody() {
   adaptResolution();
   const dt = busy ? (timer.getDelta(), 1e-4) : Math.min(timer.getDelta(), 0.05);   // (warming up behind the loading screen: still)
-  t += dt; clock += dt;
+  t += dt;
+  if (playMode === 'free' && !paused && !busy && mode === 'night' && dawn == null && (clock += dt) >= NIGHT_SECONDS) {
+    dawn = heist.safe;
+    changeMode('day', 'The sun comes up over Hooville…');
+    toast(`Dawn! ${dawn} sack${dawn === 1 ? '' : 's'} safe. ${HAULS.find(([k]) => dawn >= k)[1]}`);
+  }
   wind.update(dt);
   // Sound: the wind outdoors; inside the Music Hall, the band (fading as each loud bit ends).
   {
@@ -644,11 +657,12 @@ function frameBody() {
   heist.update(dt);
   setText('sacks', `Sacks: ${player.load} on your back · ${heist.safe} safe in the sled${heist.sacks.length ? ` · ${heist.sacks.length} dropped` : ''}`);
   $('balance').classList.toggle('on', player.load > 0);
-  // Compass to the sled (while carrying, or with sacks lying about), or else to wherever a
+  // Compass to the nearest sled (while carrying, or with sacks lying about), or else to wherever a
   // level's guide points (e.g. the bakery, until he has the pie).
   {
-    const toSled = player.load > 0 || heist.sacks.length > 0, g = playMode === 'game' ? heist.guide?.() : null;
-    const to = g?.force ? g : toSled ? { x: heist.sled.x, y: heist.sled.y, name: 'Sled' } : g;   // (force: the level says where the loot goes)
+    // Roaming free with empty hands, it still points to the nearest sled: a way to get your bearings.
+    const roam = playMode === 'free' && !lairInside, toSled = player.load > 0 || heist.sacks.length > 0 || roam, g = playMode === 'game' ? heist.guide?.() : null;
+    const to = g?.force ? g : toSled ? heist.nearestSled() : g;   // (force: the level says where the loot goes)
     $('compass').classList.toggle('on', !!to);
     if (to) {
       const dx = to.x - player.pos.x, dy = to.y - player.pos.y, d = Math.hypot(dx, dy);
@@ -722,7 +736,7 @@ function frameBody() {
   }
   const hrs = Math.min(NIGHT_HOURS, (clock / NIGHT_SECONDS) * NIGHT_HOURS);
   const total = 22 * 60 + hrs * 60, hh = Math.floor(total / 60) % 24, mm = Math.floor(total % 60);
-  setText('clock', mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : hrs >= NIGHT_HOURS ? 'Dawn! Night is over.' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left`);
+  setText('clock', dawn != null ? `Dawn! ${dawn} sack${dawn === 1 ? '' : 's'} safe last night (${touch ? 'tap ☾' : 'press N'} for another night)` : mode === 'day' ? 'Daytime: the heist waits for dark (press N)' : `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh >= 12 && hh < 24 ? 'PM' : 'AM'} · ${(NIGHT_HOURS - hrs).toFixed(1)} h of dark left${nextHaul(heist.safe) ? ` · next goal: ${nextHaul(heist.safe)} sacks` : ''}`);
   setText('where', `${whereAmI()} · ${wind.describe()}`);
   drawMinimap();
   if (performance.now() > topT) { topT = performance.now() + 250; placeTopPanels(); }
@@ -934,7 +948,7 @@ function updateHud() {
   $('hudTime').classList.toggle('low', game.timeLeft < 20);
   setText('hudName', `Level ${lv.id} · ${lv.name}`);
   setHTML('hudGoals', game.progress().map((p) => `<span class="g">${p.label} <b>${p.have}/${p.need}</b></span>`).join('')
-    + (lv.maxSeen ? `<span class="g">Spotted <b>${game.seen}/${lv.maxSeen}</b></span>` : ''));
+    + (lv.maxSeen ? `<span class="g">${lv.seenLabel ?? 'Spotted'} <b>${game.seen}/${lv.maxSeen}</b></span>` : ''));
 }
 function openMenu() { show('menu'); }
 // Stars: a row of ★ (earned) and ☆; the list of a level's challenges, earned or not (and new).
@@ -945,7 +959,11 @@ function starList(el, lv, got, fresh = []) {
   el.style.display = lv.stars ? '' : 'none';
 }
 function openIntro() { $('ctlTouch').style.display = touch ? '' : 'none'; $('ctlKeys').style.display = touch ? 'none' : ''; show('intro'); }
-function startFree() { story.stop(); game.stop(); skiRun.stop(); playMode = 'free'; syncTopbar(); show(null); }
+function startFree() {
+  story.stop(); game.stop(); skiRun.stop(); playMode = 'free';
+  if (usedTown) newNight();   // (a level's been played since: the town starts afresh)
+  heist.useSleds(heist.freeSpots());
+  syncTopbar(); show(null); }
 function startSki() {
   story.stop(); game.stop(); playMode = 'ski';
   // (Always behind the loading screen: by day, and the first time up the mountain, its snow and
@@ -972,7 +990,7 @@ function startLevel(id, quiet) {
   story.stop();
   const lv = LEVELS.find((l) => l.id === id); if (!lv || lv.soon) return;
   skiRun.stop();
-  playMode = 'game'; minimap.classList.remove('on'); syncTopbar();
+  playMode = 'game'; usedTown = true; minimap.classList.remove('on'); syncTopbar();
   game.start(lv); updateHud();
   if (quiet) { show(null); return; }
   $('briefTitle').textContent = `Level ${lv.id}: ${lv.name}`; $('briefText').textContent = lv.blurb;

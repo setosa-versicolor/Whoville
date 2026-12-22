@@ -190,7 +190,9 @@ The street names are ours, except Oak Street.
 
 - 223 houses in 7 hours is about **32 houses per hour**, or one every **113 s** of story
   time.
-- Map the night to **about 21 real minutes**, which is about **5.6 real seconds per house**.
+- Map the night to **about 35 real minutes**, which is about **9.4 real seconds per house**. (With sleds by
+  the bridge, in the Town Square and on Lantern Square, a perfect run at all 223 takes about 32 minutes; 21
+  could never fit it. Haul goals of 50, 100 and 150 sacks come first.)
 - The hill makes routing interesting. A natural route is down from Crumpit, over the
   bridge, then Oak Street, the Lower Town, and up the terraces. Cindy Lou's house on the
   First Terrace comes **last**, so the player has to plan a route that loops back down.

@@ -6,6 +6,7 @@ import { MusicHall } from './musichall.js';
 import { Clockworks } from './clockworks.js';
 import { Toboggan } from './toboggan.js';
 import { Market } from './market.js';
+import { NightWatch } from './nightwatch.js';
 import { buildMarquee } from './marquee.js';
 
 // Missions: levels with their own goings-on, beyond pilfering houses. Each one sets the scene
@@ -18,7 +19,7 @@ import { buildMarquee } from './marquee.js';
 //            constables. Hide inside the square's snowman and shuffle in, moving only while no
 //            lantern is on you.
 
-import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, fanTex, markTex, billboard } from './missionkit.js';
+import { TAU, clamp, wrap, smooth, geo, pieGeometry, presentGeometry, LOOT_MAT, floorTex, wallTex, windowTex, signTex, glyphTex, LANTERN, lanternFor, markTex, billboard } from './missionkit.js';
 
 // Make a camera's near plane the given world plane (Lengyel's oblique clipping): nothing on the
 // camera's side of it is drawn. Works for either depth range (WebGL's -1..1, WebGPU's 0..1).
@@ -577,7 +578,7 @@ class Bakery {
 // =====================================================================================
 // Snowman Shuffle: the presents under the giant tree, guarded by lantern-carrying constables.
 // =====================================================================================
-const BEAM_R = 15, BEAM_HALF = 0.42;
+const BEAM_R = LANTERN.r, BEAM_HALF = LANTERN.half;
 class Snowman {
   constructor(ctx) {
     this.ctx = ctx;
@@ -598,26 +599,12 @@ class Snowman {
       return { x, y, mesh: m, taken: false };
     });
     // Lantern beams (a pool of light on the snow) and ?/! above each guard's head.
-    this.fan = fanTex();
     this.qTex = glyphTex('?', '#ffd166'); this.xTex = glyphTex('!', '#ff5a4a');
     this.guards = [];
     // Markers: over the snowman to hide in, and over each present still to swipe.
     this.smMark = billboard(markTex('#5ec8ff'), 1.5); scene.add(this.smMark);
     { const bb = new THREE.Box3().setFromObject(this.sm.mesh); this.smTop = bb.max.y - this.sm.mesh.position.y; }
     for (const g of this.gifts) { g.mark = billboard(markTex('#ffd166'), 1.2); scene.add(g.mark); }
-  }
-
-  beamFor(a) {
-    if (a.lantern) return a.lantern;
-    const S = a.node.scale.x, sector = new THREE.CircleGeometry(BEAM_R / S, 28, -BEAM_HALF, BEAM_HALF * 2);
-    sector.rotateX(-Math.PI / 2); sector.rotateY(-Math.PI / 2); sector.translate(0, 0.42 / S, 0);   // (just above the snow)
-    const mat = new THREE.MeshBasicMaterial({ map: this.fan, color: '#ffd98a', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const fan = new THREE.Mesh(sector, mat); fan.renderOrder = 3;
-    const m = a.person.m, R = m.headR, lamp = new THREE.Mesh(new THREE.SphereGeometry(R * 0.22, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff1b8' }));
-    lamp.position.set(0, R * 1.05, R * 0.98); a.person.head.add(lamp);
-    const tag = billboard(this.qTex, 1.3); this.ctx.scene.add(tag);
-    a.node.add(fan);
-    return (a.lantern = { fan, mat, lamp, tag });
   }
 
   start() {
@@ -643,7 +630,7 @@ class Snowman {
         a.post = { kind: 'beat', cx: this.tx, cy: this.ty, r: p.r, dir: p.dir };
       }
       a.task = { ...a.post, t: 0 }; a.person.play('idle');
-      const lan = this.beamFor(a); lan.fan.visible = true; lan.lamp.visible = true;
+      const lan = lanternFor(this.ctx.scene, a); lan.fan.visible = true; lan.lamp.visible = true;
       a.sus = 0; a.inspect = false; a.doubt = null;
       return a;
     });
@@ -867,7 +854,7 @@ class Snowman {
 export class Missions {
   constructor(ctx) {
     this.ctx = ctx;
-    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx), market: new Market(ctx) };
+    this.list = { bakery: new Bakery(ctx), snowman: new Snowman(ctx), musichall: new MusicHall(ctx), clockworks: new Clockworks(ctx), toboggan: new Toboggan(ctx), market: new Market(ctx), nightwatch: new NightWatch(ctx) };
   }
   get(id) { return this.list[id] ?? null; }
   // Before each frame is drawn: the bakery's windows (see Bakery.beforeRender).

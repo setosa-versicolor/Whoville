@@ -61,22 +61,31 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
   Belly slides come in styles too: superman, penguin, waving, chin-down kicking and swimming.
 - **Snow coat:** after a fall he's caked white (fur, face and clumps of snow stuck on him).
   It fades over about 15 seconds, the clumps dropping off one at a time.
-- **The sled:** it waits at the bottom of the Curmudgeon trail by the bridge. Walk up to it and
-  the sacks on your back fly in and are safe for good; the heap of presents in the sled grows.
-  Travel is off while you carry sacks. To find the sled, look for its column of golden light
-  above the bridge (brighter while you carry sacks), the compass at the top of the screen,
-  and the dotted line on the minimap. Dropped sacks show as orange dots.
+- **The sleds:** one waits at the bottom of the Curmudgeon trail by the bridge, and on a night of
+  free roaming there are two more, in the Town Square and up on Lantern Square. Walk up to any of
+  them and the sacks on your back fly in and are safe for good; its heap of presents grows.
+  Travel is off while you carry sacks. To find a sled, look for its column of golden light
+  (brighter while you carry sacks), the compass at the top of the screen (it points to the nearest
+  one, even with empty hands), and the dotted line on the minimap. Dropped sacks show as orange dots.
+- **The night:** roaming free, it runs from 10 PM to 5 AM in 35 minutes. The clock stands still in
+  menus, in levels and by day. There are goals to reach on the way: 50, 100 and 150 sacks, then every
+  last one of the 223 homes. At dawn the haul is counted up; N starts another night, with the town
+  stocked up afresh.
+- **Night Watch** (level 12, `nightwatch.js`): 12 homes on Jingle Steps, Flummox Lane and the
+  Corkscrew, with constables walking a beat on each. They see only what their lanterns light, until
+  they're after you. A snowball's splat turns a constable's head for a few seconds; a hit leaves him
+  seeing stars. Two sleds to choose from, and three times nabbed is the end of it.
 - **Stars:** every level in Game mode has three stars to earn, each for a challenge done on a
   winning run. The briefing lists them, the result screen lights up the ones earned (new ones pop
   in), and the level list shows each level's stars and the total. They're saved one by one, so
   they can be earned over several runs. On every level with more than one present to get away
   with, one star is for the whole haul in one go: in one trip to the sled, or on Toboggan
   Getaway, down the Zig-Zag in a single ride without a crash. The others are the level's own:
-  - *Warm-Up:* never run; done in 40 s; no tumbles.
-  - *Special Delivery:* one trip; never drop a sack; done in 1:15.
+  - *Warm-Up:* never run; done in 0:40; no tumbles.
+  - *Special Delivery:* one trip; never drop a sack; done in 1:10.
   - *Nosy Neighbours:* one trip to Wobble Hollow; never spotted; no snowball hits a townsperson.
   - *Heavy Load:* all 8 in one trip; the constable never gives chase; never topple.
-  - *Long Night:* all 10 in one trip; no shrieks and no whistles; done in 5:00.
+  - *Long Night:* all 10 in one trip; no shrieks and no whistles; done in 4:00.
   - *The Pie Heist:* the baker never wakes; not one creaky floorboard; the pie never falls.
   - *Snowman Shuffle:* one trip; no guard ever comes to look; all 3 swiped from inside the snowman.
   - *The Music Hall:* one trip; never in the follow spot; no "THIEF!".
@@ -85,6 +94,8 @@ Add `&wind=0..1` to pin the wind strength (1 is a gale), or `&lite` for slower m
     hairpin and land on the road below).
   - *Market Day:* one trip (with an armful that looks suspicious); never spotted; snatch a present
     while its owner stares at a snowball splat.
+  - *Night Watch:* all 12 in one trip; no constable ever gives chase; leave 3 different constables
+    seeing stars.
 
 ![A tumble](docs/heist-tumble.png)
 ![At the sled](docs/heist-sled.png)
@@ -258,7 +269,11 @@ The plan is generated in `src/layout.js`:
 - **The lower town:** Main Street meanders west from the Hill Gate to the **Town Square**.
   From there, six crooked streets wander out into the countryside, branching into lanes and
   courts, and are joined by bowed cross streets, so the town has blocks and loops rather than
-  spokes. The houses thin out as you go.
+  spokes. The houses thin out as you go. Two more lanes run back to the hill, so Main Street isn't
+  the only way across: **Marmalade Lane** from Toffee Court up to Corkscrew Way, and **Thistle Lane**
+  from Bauble Court to Hem Lane.
+- **The Town Square's market:** a ring of stalls stands between the giant tree and the house fronts,
+  with a garland arch facing every street that comes in.
 
 `npm run check` verifies the plan:
 
@@ -386,6 +401,23 @@ chunky glowing letter signs. They're always drawn in full detail. The six homes 
 223 and can be pilfered. The sites are listed in `MARQUEE_SITES` in `src/layout.js`.
 
 ![Marquee buildings](docs/marquee-buildings.png)
+
+## Court landmarks
+
+The clock tower and the giant tree can't be seen from the lanes tucked behind the hill or out at the
+edges of town, so eight courts have a tall, lit landmark of their own in place of a fir
+(`src/landmarks.js`):
+
+| Landmark | Court |
+|---|---|
+| Crescent moon | Hush Court |
+| Candy cane | Snickerdoodle Court |
+| Glass pickle | Pickle Court |
+| Snowflake | Wobble Court |
+| Mitten | Mitten Court |
+| Tower of baubles | Bauble Court |
+| Sleigh bell | Jingle Court |
+| Cogwheels | Gizmo Court |
 
 ## Distant buildings (impostors)
 

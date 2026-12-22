@@ -368,6 +368,19 @@ export function buildLayout(town) {
   const oak = town.streets.find((s) => s.id === 'oak');
   if (oak) addStreet({ id: 'oak', name: 'Oak Street', kind: 'street', pts: oak.path.map((p) => [p[0], p[1]]), width: 6.5, platform: 10 });
 
+  // Two lanes back to the hill, so the lower town joins up in loops instead of funnelling all of its
+  // comings and goings through Main Street: Marmalade Lane from Toffee Court to Corkscrew Way, and
+  // Thistle Lane from Bauble Court to Hem Lane. Each bows gently and ends on the street it meets
+  // (`meets`: it takes that street's level there).
+  for (const [id, name, from, to, bow] of [['marmalade', 'Marmalade Lane', 'Toffee Court', corkscrew, -9], ['thistle', 'Thistle Lane', 'Bauble Court', streets.find((q) => q.id === 'hem'), 12]]) {
+    const c = plazas.find((q) => q.name === from); if (!c) continue;
+    const e = to.pts.reduce((b, q) => (Math.hypot(q[0] - c.x, q[1] - c.y) < Math.hypot(b[0] - c.x, b[1] - c.y) ? q : b));
+    const l = Math.hypot(e[0] - c.x, e[1] - c.y), ux = (e[0] - c.x) / l, uy = (e[1] - c.y) / l, mx = (c.x + e[0]) / 2 - uy * bow * 2, my = (c.y + e[1]) / 2 + ux * bow * 2;
+    const p0 = [c.x + ux * (c.r - 2), c.y + uy * (c.r - 2)], pts = [];
+    for (let t = 0; t <= 1.0001; t += 0.03) pts.push([(1 - t) * (1 - t) * p0[0] + 2 * (1 - t) * t * mx + t * t * e[0], (1 - t) * (1 - t) * p0[1] + 2 * (1 - t) * t * my + t * t * e[1]]);
+    addStreet({ id, name, kind: 'lane', width: 5.5, platform: 10, pts, meets: to });
+  }
+
   // No street just stops in the snow: an end that meets no other street or square opens into a
   // little court (benches, a snowman and a lit fir: world.js), if there's room for one.
   {
@@ -464,6 +477,8 @@ export function buildLayout(town) {
     let z = smoothArr(s.pts.map(([x, y]) => L.baseHeight(x, y)), 8);
     // Start on whatever it leaves from, level (the Hill Gate, a square, or another street).
     z = gradeLimit(z, s.hillLane ? 0.07 : 0.1);
+    // (A lane that ends on another street eases to that street's level over its last stretch.)
+    if (s.meets) { const e = s.pts.at(-1), zm = s.meets.z[nearestIdx(s.meets, e[0], e[1])] - z.at(-1), run = Math.max(20, Math.abs(zm) / 0.07); z = z.map((q, i) => q + zm * smooth(0, 1, 1 - (s.len - i) / run)); }
     s.z = z;
   }
   // Courts and other plazas sit level with the street that ends in them; streets ease into

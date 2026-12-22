@@ -117,6 +117,24 @@ export function billboard(tex, size) {
   m.renderOrder = 6; m.visible = false; return m;
 }
 
+// A constable's lantern: a fan of light on the snow in front of him (r metres, half radians either
+// side), a lamp on his helmet, and a floating ? or ! for over his head. Made once per constable.
+export const LANTERN = { r: 15, half: 0.42 };
+let fanMap = null, askMap = null;
+export function lanternFor(scene, a) {
+  if (a.lantern) return a.lantern;
+  fanMap ??= fanTex(); askMap ??= glyphTex('?', '#ffd166');
+  const S = a.node.scale.x, sector = new THREE.CircleGeometry(LANTERN.r / S, 28, -LANTERN.half, LANTERN.half * 2);
+  sector.rotateX(-Math.PI / 2); sector.rotateY(-Math.PI / 2); sector.translate(0, 0.42 / S, 0);   // (just above the snow)
+  const mat = new THREE.MeshBasicMaterial({ map: fanMap, color: '#ffd98a', transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const fan = new THREE.Mesh(sector, mat); fan.renderOrder = 3;
+  const m = a.person.m, R = m.headR, lamp = new THREE.Mesh(new THREE.SphereGeometry(R * 0.22, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff1b8' }));
+  lamp.position.set(0, R * 1.05, R * 0.98); a.person.head.add(lamp);
+  const tag = billboard(askMap, 1.3); scene.add(tag);
+  a.node.add(fan);
+  return (a.lantern = { fan, mat, lamp, tag });
+}
+
 
 // =====================================================================================
 // An interior set: a room built up in the sky over a marquee building, entered by its door

@@ -152,6 +152,9 @@ export class Townsfolk {
     a.lookT = 0.15;
     if (this.player.hidden || a.distract > 0) return (a.seen = false);   // indoors, or inside a snowman; or staring at something else
     const P = this.player.pos, dx = P.x - a.x, dy = P.y - a.y, d = Math.hypot(dx, dy);
+    // (rules.beam: a constable on guard duty sees only what his lantern lights, until he's after someone.)
+    const beam = !looking && a.post && this.rules.beam;
+    if (beam && d > 3.5 && (d > beam.r || Math.abs(wrap(Math.atan2(dy, dx) - a.heading)) > beam.half + 0.5 / d)) return (a.seen = false);
     a.seen = d < range && Math.abs(P.z - a.z) < 8 && (looking || d < 3.5 || Math.cos(Math.atan2(dy, dx) - a.heading) > -0.25)
       && this.clear(a.x, a.y, a.z + 1.5, P.x, P.y, P.z + 1.4);
     return a.seen;
@@ -172,7 +175,7 @@ export class Townsfolk {
     for (const a of this.agents) this.deactivate(a); this.groups = []; this.first = true; }
 
   activate(a, x, y, heading) {
-    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, vx: 0, vy: 0, distract: 0, robbedAt: 0 });
+    Object.assign(a, { active: true, x, y, z: this.ground(x, y), heading, speed: 0, alarm: null, task: null, stuck: 0, stun: 0, wake: null, dazed: 0, vx: 0, vy: 0, distract: 0, robbedAt: 0 });
     a.node.visible = true; a.person.replay('idle');
   }
   deactivate(a) {
@@ -275,7 +278,11 @@ export class Townsfolk {
 
   // Walk along a street (the nearest one if none is given), on the pavement.
   stroll(a, s = null, i = 0) {
-    if (a.post) { a.task = { ...a.post, t: 0 }; a.person.play('idle'); return; }   // back to his post
+    if (a.post) {   // back to his post (or to the nearest bit of the street he patrols)
+      a.task = { ...a.post, t: 0 }; a.person.play(a.post.kind === 'patrol' ? 'walk' : 'idle');
+      if (a.post.kind === 'patrol') { const T = a.task, d = (k) => Math.hypot(T.s.pts[k][0] - a.x, T.s.pts[k][1] - a.y); T.pause = rnd(4, 9); T.i = T.lo; for (let k = T.lo; k <= T.hi; k++) if (d(k) < d(T.i)) T.i = k; }
+      return;
+    }
     if (!s) { const ns = this.L.nearestStreet(a.x, a.y, 40); if (!ns) { a.task = { kind: 'stand', until: 5, t: 0 }; return; } s = ns.s; i = ns.i; }
     // Keep to the side of the street it's on.
     const p = s.pts[i], q = s.pts[Math.min(s.pts.length - 1, i + 1)], o = s.pts[Math.max(0, i - 1)];
@@ -349,7 +356,7 @@ export class Townsfolk {
       if (a.stun > 0) { a.stun -= dt; if (a.stun <= 0) this.getUp(a); }   // flat on his back in the snow
       else if (a.distract > 0 && (!a.alarm || a.alarm.kind === 'shaken')) {   // staring at a snowball's splat
         a.distract -= dt; this.face(a, Math.atan2(a.lookAt.y - a.y, a.lookAt.x - a.x), dt);
-        if (a.distract <= 0) { a.distract = 0; a.person.play(a.task?.kind === 'stroll' || a.task?.kind === 'beat' ? 'walk' : 'idle'); }
+        if (a.distract <= 0) { a.distract = 0; a.person.play(a.task?.kind === 'stroll' || a.task?.kind === 'beat' || a.task?.kind === 'patrol' ? 'walk' : 'idle'); }
       }
       else if (a.officer) this.officer(a, dt, carrying);
       else this.villager(a, dt, carrying);
@@ -515,19 +522,21 @@ export class Townsfolk {
     }
     if (T.kind === 'window') { this.face(a, Math.atan2(Math.sin(T.face ?? a.heading), Math.cos(T.face ?? a.heading)), dt); if (T.t > T.until) this.stroll(a); return; }
     if (T.kind === 'stand') { if (T.t > T.until) this.stroll(a); return; }
-    if (T.kind === 'stroll') {
+    // Strolling along a street (or patrolling a stretch of one: post { kind: 'patrol', s, lo, hi, dir, side }).
+    if (T.kind === 'stroll' || T.kind === 'patrol') {
+      const lo = T.lo ?? 1, hi = T.hi ?? T.s.pts.length - 2;
       // Now and then a stop to look about.
-      if (T.stop > 0) { T.stop -= dt; if (T.stop <= 0) a.person.play('walk'); return; }
+      if (T.stop > 0) { T.stop -= dt; if (T.kind === 'patrol') a.heading += Math.cos(T.stop * 1.7) * 1.3 * dt; if (T.stop <= 0) a.person.play('walk'); return; }
       T.pause -= dt;
       if (T.pause <= 0) { T.pause = rnd(8, 20); T.stop = rnd(1.5, 4); a.person.play('idle'); return; }
       const s = T.s;
       const [tx, ty] = this.pavePoint(s, T.i, T.side);
-      const d = this.steer(a, tx, ty, a.person.walkSpeed * (a.officer ? 1 : rnd(0.95, 1.05)), dt);
+      const d = this.steer(a, tx, ty, a.person.walkSpeed * (T.kind === 'patrol' ? 1.35 : a.officer ? 1 : rnd(0.95, 1.05)), dt);
       if (d < 1.0) {
         T.i += T.dir * 3;
-        if (T.i < 1 || T.i > s.pts.length - 2) { T.dir *= -1; T.i = Math.max(1, Math.min(s.pts.length - 2, T.i)); T.side *= -1; }
+        if (T.i < lo || T.i > hi) { T.dir *= -1; T.i = Math.max(lo, Math.min(hi, T.i)); T.side *= -1; }
       }
-      if (a.stuck > 2) { T.dir *= -1; T.i += T.dir * 3; T.i = Math.max(1, Math.min(s.pts.length - 2, T.i)); a.stuck = 0; }
+      if (a.stuck > 2) { T.dir *= -1; T.i += T.dir * 3; T.i = Math.max(lo, Math.min(hi, T.i)); a.stuck = 0; }
     }
   }
   pavePoint(s, i, side) {
@@ -680,6 +689,8 @@ export class Townsfolk {
     a.task = null; a.resume = null; a.seeT = 0;
     a.stun = 2.7; a.person.speaking = false; a.person.replay('knocked');
     if (a.officer && a.alarm?.carry) { this.dropCarry(a); if (a.alarm.pick) { a.alarm.pick = 0; a.alarm.target = null; } return true; }   // (gathering up sacks: down he goes, and down they go)
+    // (rules.daze: a snowball leaves a constable seeing stars for that many seconds, chase and all forgotten.)
+    if (a.officer && this.rules.daze) { a.alarm = null; a.wake = null; a.dazed = this.rules.daze; this.onDazed?.(a); return true; }
     if (a.officer) {
       // Mid-chase he just picks himself up and carries on; otherwise he's coming for Chuck.
       if (!a.alarm || a.alarm.kind === 'scold') { a.alarm = null; a.wake = 'bother'; }
@@ -691,6 +702,7 @@ export class Townsfolk {
   getUp(a) {
     const P = this.player.pos, al = a.alarm;
     a.stun = 0;
+    if (a.officer && a.dazed) { this.stroll(a); this.distract(a, a.x - Math.cos(a.heading) * 5, a.y - Math.sin(a.heading) * 5, a.dazed); a.person.play('idle'); a.dazed = 0; return; }
     if (a.officer) {
       if (a.wake) { const why = a.wake; a.wake = null; this.alert(a, why); this.onBothered?.(a, 'cop'); }
       else if (al?.kind === 'pursue') a.person.play(al.searching ? 'idle' : 'run');
