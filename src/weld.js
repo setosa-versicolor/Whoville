@@ -42,10 +42,11 @@ export function weldGeometry(g, { minGain = 0.15 } = {}) {
   // Open-addressing table of first occurrences, keyed by a hash of the vertex's words.
   let size = 1; while (size < n * 2) size <<= 1;
   const table = new Int32Array(size).fill(-1), remap = new Uint32Array(n), keep = [];
-  const same = (i, j) => { for (const { w, k } of W) for (let c = 0; c < k; c++) if (w[i * k + c] !== w[j * k + c]) return false; return true; };
+  const m = W.length, ws = W.map((s) => s.w), ks = W.map((s) => s.k);   // (plain lists: these loops run for every number of every vertex)
+  const same = (i, j) => { for (let s = 0; s < m; s++) { const w = ws[s], k = ks[s], a = i * k, b = j * k; for (let c = 0; c < k; c++) if (w[a + c] !== w[b + c]) return false; } return true; };
   for (let i = 0; i < n; i++) {
     let h = 0x811c9dc5;
-    for (const { w, k } of W) for (let c = 0; c < k; c++) h = Math.imul(h ^ w[i * k + c], 0x01000193);
+    for (let s = 0; s < m; s++) { const w = ws[s], k = ks[s], a = i * k; for (let c = 0; c < k; c++) h = Math.imul(h ^ w[a + c], 0x01000193); }
     h ^= h >>> 15;
     let slot = h & (size - 1);
     for (;;) {

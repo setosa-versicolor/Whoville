@@ -114,7 +114,9 @@ export function chunkInstanced(mesh, { maxPer = 400, minCell = 56 } = {}) {
   for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); xs[i] = m.elements[12]; zs[i] = m.elements[14]; }
   const out = new THREE.Group();
   for (const ids of quadSplit(xs, zs, maxPer, minCell)) {
-    const im = new THREE.InstancedMesh(mesh.geometry, mesh.material, ids.length);
+    // (Room for 1024 in every tile, so they all share one shader: see grow() in character.js.)
+    const im = new THREE.InstancedMesh(mesh.geometry, mesh.material, Math.max(1024, ids.length));
+    im.count = ids.length;
     ids.forEach((i, k) => {
       mesh.getMatrixAt(i, m); im.setMatrixAt(k, m);
       if (mesh.instanceColor) { mesh.getColorAt(i, c); im.setColorAt(k, c); }

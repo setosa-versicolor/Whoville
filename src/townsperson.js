@@ -363,7 +363,8 @@ export class Townsperson {
     this.persona = spec.persona ?? 'cheery';
     // Materials are shared between townsfolk (one per recipe), so a crowd costs no more programs than one.
     const mat = (o) => {
-      const k = JSON.stringify(o, (key, v) => (v?.isTexture ? v.uuid : v));
+      // (Textures by id, swapped in first: JSON.stringify would call their toJSON, which encodes the picture.)
+      const k = JSON.stringify(Object.fromEntries(Object.entries(o).map(([key, v]) => [key, v?.isTexture ? v.uuid : v])));
       if (!MATS.has(k)) MATS.set(k, new THREE.MeshStandardMaterial({ roughness: 0.85, ...o }));
       return MATS.get(k);
     };

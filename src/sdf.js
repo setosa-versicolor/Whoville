@@ -37,14 +37,21 @@ export const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b 
 export function surfaceNets(f, min, max, h) {
   const nx = Math.ceil((max[0] - min[0]) / h) + 1, ny = Math.ceil((max[1] - min[1]) / h) + 1, nz = Math.ceil((max[2] - min[2]) / h) + 1;
   const F = new Float32Array(nx * ny * nz), at = (i, j, k) => i + nx * (j + ny * k);
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) F[at(i, j, k)] = f(min[0] + i * h, min[1] + j * h, min[2] + k * h);
+  // Only the cells near the surface need the exact distance; the rest just need to know inside or
+  // out. So in blocks of B: far from the surface at its middle (by twice the way to its corners, as
+  // these distances are approximate), a block takes that one value throughout.
+  const B = 4, mid = (B - 1) / 2, far = Math.sqrt(3) * mid * h * 2;
+  for (let k0 = 0; k0 < nz; k0 += B) for (let j0 = 0; j0 < ny; j0 += B) for (let i0 = 0; i0 < nx; i0 += B) {
+    const m = f(min[0] + (i0 + mid) * h, min[1] + (j0 + mid) * h, min[2] + (k0 + mid) * h), skip = Math.abs(m) > far;
+    for (let k = k0; k < Math.min(nz, k0 + B); k++) for (let j = j0; j < Math.min(ny, j0 + B); j++) for (let i = i0; i < Math.min(nx, i0 + B); i++) F[at(i, j, k)] = skip ? m : f(min[0] + i * h, min[1] + j * h, min[2] + k * h);
+  }
   const cellV = new Int32Array(nx * ny * nz).fill(-1), pos = [];
   const corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 1], [0, 1, 1], [1, 1, 1]];
   const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-  const v = new Float32Array(8);
+  const v = new Float32Array(8), near = corners.map(([a, b, c]) => at(a, b, c));
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    let neg = 0;
-    for (let c = 0; c < 8; c++) { v[c] = F[at(i + corners[c][0], j + corners[c][1], k + corners[c][2])]; if (v[c] < 0) neg++; }
+    let neg = 0; const o = at(i, j, k);
+    for (let c = 0; c < 8; c++) { v[c] = F[o + near[c]]; if (v[c] < 0) neg++; }
     if (neg === 0 || neg === 8) continue;
     let sx = 0, sy = 0, sz = 0, n = 0;
     for (const [a, b] of edges) {

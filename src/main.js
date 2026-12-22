@@ -13,7 +13,6 @@ import { Particles } from './snow/particles.js';
 import { isTouchDevice, blockPageZoom, setupTouch } from './touch.js';
 import { Heist } from './heist.js';
 import { SNOW_UNIFORMS } from './snow/look.js';
-import { makePost } from './post.js';
 import { BUILD } from './buildmat.js';
 import { Game, LEVELS, bestLevel, starsFor } from './game.js';
 import { Markers } from './markers.js';
@@ -117,6 +116,7 @@ function changeMode(m, text, always = false) {
     // The first frames drawn build what they need: the stall, behind the loading screen. (Not
     // compileAsync: it sets up a second copy of the frame's targets and every object's GPU state,
     // about 12 MB and 600 buffers more on a phone, which the post-processed frames never use.)
+    await warmLights?.(m === 'night');   // (the first time only)
     busy.stage = 'warm';
     do { busy.again = false; for (let i = 0; i < 4; i++) await nextFrame(); } while (busy.again);
     busy = null; el.classList.add('gone');
@@ -178,8 +178,8 @@ if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLi
 // By day the lights above are all at intensity 0, but the renderer still works through every
 // one of them for every pixel. So when none of them is lit (by day, outside the shops, with no
 // constable's beacon or lair lantern burning) they leave the scene altogether, and come back the
-// moment one is needed. Only two sets ever occur (all of them, or none), and the warm-up behind
-// the loading screen prepares the shaders for both, so the switch doesn't stall. ?dayoff=0 keeps
+// moment one is needed. Only two sets ever occur (all of them, or none), and the shaders
+// for each are made ready behind a loading screen (warmLights), so the switch doesn't stall. ?dayoff=0 keeps
 // them in all day.
 const dayOff = params.get('dayoff') !== '0', nightSet = [];
 let nightOn = true, nightHold = 0;
@@ -193,10 +193,12 @@ function updateNightLights() {
   if (!nightSet.length) collectNightLights();
   let lit = mode === 'night' || !!indoorLights;
   for (let i = 0; !lit && i < nightSet.length; i++) lit = nightSet[i].intensity > 0.001;
+  if (busy && mode === 'day' && !indoorLights) { lit = false; nightHold = 0; }   // (behind the loading screen, draw it as it'll be: lamps don't fade there)
   const now = performance.now();
   if (lit) nightHold = now + 2000;   // (out a couple of seconds after the last one goes dark)
   showNightLights(now < nightHold);
 }
+let warmLights = null;   // (made at the end of loading)
 let indoorLights = null;   // (inside a shop: its own lights, borrowed from the pool)
 function updateLampLights(time) {
   if (indoorLights) {
@@ -544,7 +546,7 @@ function drawMinimap() {
 }
 
 await loadStep('Painting walls, glazing windows, stringing lights…', 0.62);
-post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : makePost(renderer, scene, camera, { lite, params });
+post = GPU ? gpuMod.makeGpuPost(renderer, scene, camera, { lite }) : (await import('./post.js')).makePost(renderer, scene, camera, { lite, params });
 // Town-wide merged meshes cut into tiles, so the parts out of view (or out of a shadow's view)
 // aren't drawn (chunks.js). ?chunks=0 keeps them whole.
 if (params.get('chunks') !== '0') { const t0 = performance.now(), r = chunkStatic(scene); console.log(`split ${r.split} town-wide meshes into ${r.tiles} tiles (${Math.round(performance.now() - t0)} ms): ${r.which.join(", ")}`); }
@@ -1107,13 +1109,29 @@ if (GPU && lite && params.get('shadowlod') !== '0') {
 }
 let freedMB = 0;
 if (dayOff) collectNightLights();   // (all of them exist by now)
-const drawAll = () => { sun.shadow.needsUpdate = true; post.render(0); };   // (its shadows too, though a phone's aren't redrawn every frame)
-if (memSave) {
-  try { freedMB = Math.round(await warmUp(scene, renderer, () => { if (dayOff) { showNightLights(false); drawAll(); showNightLights(true); } drawAll(); }, (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
-  catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); }
-}
-// (Without the slice-by-slice warm-up, at least prepare what's in view for both light sets.)
-if (dayOff && !(memSave && renderer.backend?.isWebGPUBackend)) { showNightLights(false); drawAll(); showNightLights(true); drawAll(); }
+// Draw everything once, a slice a frame, so its shaders are built (and its data sent to the GPU) behind the
+// loading screen. The shaders depend on which lights are on: only the set this time of day uses is
+// made ready now, and the other the first time it's needed, behind its own loading screen (changeMode).
+const warmed = new Set();
+warmLights = async (night, onStep) => {
+  if (warmed.has(night)) return 0;
+  warmed.add(night);
+  if (dayOff) showNightLights(night);
+  // (A small picture will do: it's the shaders that matter, and nobody sees it.)
+  const dpr = renderer.getPixelRatio();
+  renderer.setPixelRatio(Math.min(dpr, 240 / Math.max(innerWidth, innerHeight))); resize();
+  const draw = () => { sun.shadow.needsUpdate = true; post.render(0); };   // (its shadows too, though a phone's aren't redrawn every frame)
+  try {
+    if (!(memSave && renderer.backend?.isWebGPUBackend)) { draw(); return 0; }   // (at least what's in view)
+    if (warmed.size === 1) return await warmUp(scene, renderer, draw, onStep);
+    // The other set, later: its data is on the GPU already, so all in one go (nothing else runs meanwhile).
+    const all = []; scene.traverse((o) => { if (o.frustumCulled) { all.push(o); o.frustumCulled = false; } });
+    try { draw(); } finally { for (const o of all) o.frustumCulled = true; }
+    return 0;
+  } catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); return 0; }
+  finally { renderer.setPixelRatio(dpr); resize(); }
+};
+if (memSave || dayOff) { freedMB = Math.round(await warmLights(mode === 'night', (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
 await loadStep('Almost ready…', 1);
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)
@@ -1140,5 +1158,13 @@ else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
+// ?timing: how long loading took, step by step, on this device (tap to close).
+if (params.has('timing')) {
+  const t = [[0, 'Downloading the game'], ...(window.__loadTimes ?? []), [performance.now(), '']], el = document.createElement('pre');
+  el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:10px 12px;background:rgba(10,16,34,.88);color:#fff;font:12px/1.5 ui-monospace,monospace;border-radius:8px;white-space:pre-wrap;max-width:88vw';
+  el.textContent = t.slice(0, -1).map(([a, s], i) => `${((t[i + 1][0] - a) / 1000).toFixed(1).padStart(5)} s  ${s}`).join('\n') + `\n${(t.at(-1)[0] / 1000).toFixed(1).padStart(5)} s  in all`;
+  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); el.remove(); });
+  document.body.append(el);
+}
 window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, startSki, story, setDay, contact };
 requestAnimationFrame(frame);

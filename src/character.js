@@ -59,7 +59,7 @@ function limb(r0, r1, len, material, swell = 0.12) {
 // as a colour map (light tips, dark gaps) and a normal map from the same strokes.
 function undercoat() {
   const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(150,150,150)'; g.fillRect(0, 0, W, H);
   let seed = 9871; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   g.lineCap = 'round';
@@ -205,7 +205,9 @@ function furMaterial(uniforms) {
 // tufts rather than an even lawn.
 export function grow(parent, geom, count, { len = [0.08, 0.14], lie = 0.45, skip = null, material, strand, lock = 5, tint = 1 }) {
   const sampler = new MeshSurfaceSampler(new THREE.Mesh(geom)).build();
-  const inst = new THREE.InstancedMesh(strand, material, count);
+  // (Room for 1024 even if there are fewer: the WebGPU renderer writes the number into the shader, so
+  // patches of different sizes would each need a shader of their own, built while the game loads.)
+  const inst = new THREE.InstancedMesh(strand, material, count <= 1024 ? 1024 : count);
   const p = new THREE.Vector3(), n = new THREE.Vector3(), dir = new THREE.Vector3(), lockDir = new THREE.Vector3();
   const t1 = new THREE.Vector3(), t2 = new THREE.Vector3(), at = new THREE.Vector3();
   const q = new THREE.Quaternion(), tw = new THREE.Quaternion(), m = new THREE.Matrix4();

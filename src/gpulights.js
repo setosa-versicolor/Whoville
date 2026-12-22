@@ -78,6 +78,7 @@ export function paintBulbGlow(L, bulbs, G = GLOW) {
   // Packed as three 9-bit colours sharing a 5-bit exponent.
   const lamps = g.getImageData(0, 0, W, H).data, out = new Uint32Array(W * H);
   for (let n = 0; n < W * H; n++) {
+    if (!sum[n * 3] && !sum[n * 3 + 1] && !sum[n * 3 + 2] && !lamps[n * 4] && !lamps[n * 4 + 1] && !lamps[n * 4 + 2]) continue;   // (dark: most of it)
     const k = n * 3, most = Math.max(sum[k], sum[k + 1], sum[k + 2]), f = 1 / (1 + most / G.most);
     const R = lamps[n * 4] / 255 + sum[k] * f, Gr = lamps[n * 4 + 1] / 255 + sum[k + 1] * f, B = lamps[n * 4 + 2] / 255 + sum[k + 2] * f, top = Math.max(R, Gr, B);
     if (top < 1e-4) continue;

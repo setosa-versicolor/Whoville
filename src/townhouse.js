@@ -238,23 +238,26 @@ function subdivide(g, maxLen) {
   if (g.index) g = g.toNonIndexed();
   const names = Object.keys(g.attributes), A = names.map((n) => g.attributes[n]);
   const tris = [];
-  const vert = (i) => A.map((a) => { const v = []; for (let c = 0; c < a.itemSize; c++) v.push(a.getComponent(i, c)); return v; });
+  // (Each vertex as one flat list of all its attributes' numbers.)
+  const at = []; let size = 0; for (const a of A) { at.push(size); size += a.itemSize; }
+  const vert = (i) => { const v = new Array(size); A.forEach((a, k) => { for (let c = 0; c < a.itemSize; c++) v[at[k] + c] = a.getComponent(i, c); }); return v; };
   for (let i = 0; i < g.attributes.position.count; i += 3) tris.push([vert(i), vert(i + 1), vert(i + 2)]);
-  const pi = names.indexOf('position'), out = [];
-  const span = (a, b) => Math.hypot(a[pi][1] - b[pi][1], a[pi][2] - b[pi][2]);
-  const mid = (a, b) => a.map((arr, k) => arr.map((v, c) => (v + b[k][c]) / 2));
+  const py = at[names.indexOf('position')] + 1, out = [];
+  const span = (a, b) => Math.hypot(a[py] - b[py], a[py + 1] - b[py + 1]);
+  const mid = (a, b) => { const m = new Array(size); for (let c = 0; c < size; c++) m[c] = (a[c] + b[c]) / 2; return m; };
   let guard = 0;
   while (tris.length && guard++ < 200000) {
-    const t = tris.pop(), l = [span(t[0], t[1]), span(t[1], t[2]), span(t[2], t[0])], m = Math.max(...l);
+    const t = tris.pop(), l0 = span(t[0], t[1]), l1 = span(t[1], t[2]), l2 = span(t[2], t[0]), m = Math.max(l0, l1, l2);
     if (m <= maxLen) { out.push(t); continue; }
-    const e = l.indexOf(m), a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3], ab = mid(a, b);
+    const e = m === l0 ? 0 : m === l1 ? 1 : 2, a = t[e], b = t[(e + 1) % 3], c = t[(e + 2) % 3], ab = mid(a, b);
     tris.push([a, ab, c], [ab, b, c]);
   }
   for (const t of tris) out.push(t);
   const ng = new THREE.BufferGeometry();
   names.forEach((n, k) => {
     const sz = A[k].itemSize, arr = new Float32Array(out.length * 3 * sz);
-    out.forEach((t, ti) => t.forEach((v, vi) => arr.set(v[k], (ti * 3 + vi) * sz)));
+    let n2 = 0;
+    for (const t of out) for (let v = 0; v < 3; v++) for (let c = 0; c < sz; c++) arr[n2++] = t[v][at[k] + c];
     ng.setAttribute(n, new THREE.BufferAttribute(arr, sz));
   });
   return ng;

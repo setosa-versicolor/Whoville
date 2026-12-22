@@ -104,8 +104,9 @@ render targets). Now about 0.73 GB (item 10).
 11. **Night lights out of the scene by day.** The 17 lamp, bulb, beacon and lantern lights sat at
    intensity 0 all day, still worked through for every pixel. Whenever none of them is lit (by
    day, outside the shops, no beacon or lair lantern burning), they now leave the scene, and
-   return the moment one is needed. Only two light sets ever occur, and the loading-screen
-   warm-up prepares the shaders for both, so switching doesn't stall. Day frames came out
+   return the moment one is needed. Only two light sets ever occur. The loading screen
+   prepares the shaders for the one in use, and the first change of day to night (or back) prepares
+   the other behind its own loading screen, so switching doesn't stall. Day frames came out
    about 20 % quicker on the software renderer used for testing (which, like a weak GPU,
    pays per pixel); the picture is the same. `?dayoff=0` keeps them in all day.
 
@@ -159,6 +160,24 @@ trace (Chrome performance panel → GPU track) would confirm it.
   barely show.
 - `hideUnported` walks the whole scene every 90 frames, and `freeUploaded` every 4 s. Both are
   cheap now, but they're only needed while new objects are still appearing.
+
+## Loading time
+What loading spends its time on, and what was done (all of it leaves the picture as it was):
+- **Downloads.** three.js comes minified (about 415 KB instead of 900 KB, compressed), and
+  `tools/stamp.mjs` lists every file in `index.html` as a `modulepreload`, so they're all asked for
+  at once rather than one level of imports after another.
+- **Shaders.** About 150 pipelines are built while loading, down from about 425:
+  - The renderer writes an instanced mesh's capacity into its shader, so tiles of trees and patches
+    of fur of different sizes each needed their own. They all have room for 1024 now.
+  - The pictures of distant houses are taken with one set of meshes, not a new set (and new
+    shaders) for each of the 26 designs.
+  - The warm-up drew twice in one browser frame, for the day and night lights, but the second draw
+    was skipped (the post-processing's scene pass draws once a frame). So it prepared only the day
+    shaders, and the first night frame built 80-odd more at once. It now prepares the set in use.
+- **JavaScript.** Same results from less work: number keys for the street and solids lookups,
+  distance fields skipped far from Chuck's surface, no picture encoding in material keys.
+
+`?timing` shows how long each step took on the device it's opened on.
 
 ## Re-running the measurements
 The scripts used are simple Playwright scripts that hook `renderer.render` and log

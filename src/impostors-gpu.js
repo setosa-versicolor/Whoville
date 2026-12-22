@@ -50,13 +50,15 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
   renderer.setClearColor(0x000000, 0);
   for (const rt of [rtC, rtM]) { renderer.setRenderTarget(rt); renderer.clear(); }
 
+  // The same three meshes for every building, given its geometry in turn: with new meshes each time,
+  // the renderer threw away its shaders after each building and built them again for the next.
+  const body = new THREE.Mesh(new THREE.BufferGeometry(), materials.body), glow = new THREE.Mesh(body.geometry, materials.glow), snow = new THREE.Mesh(body.geometry, materials.snow);
+  const group = new THREE.Group(); group.add(body, glow, snow); studio.add(group);
+  let old = [];
   const info = new Map();
   for (const [pi, k] of keys.entries()) {
     const { parts } = protos.get(k);
-    const body = new THREE.Mesh(mergeGeometries(parts.body), materials.body);
-    const glow = new THREE.Mesh(mergeGeometries(parts.glow), materials.glow);
-    const snow = new THREE.Mesh(mergeGeometries(parts.snow), materials.snow);
-    const group = new THREE.Group(); group.add(body, glow, snow); studio.add(group);
+    body.geometry = mergeGeometries(parts.body); glow.geometry = mergeGeometries(parts.glow); snow.geometry = mergeGeometries(parts.snow);
     const box = new THREE.Box3().setFromObject(group);
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
     let rxz = 0;
@@ -80,13 +82,15 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
       }
     }
     info.set(k, { tile: pi * VIEWS, width: fw, height: fh, bottom, cx, cz });
-    studio.remove(group);
-    // Dispose the meshes too, not just their geometry: the renderer keeps a record for each mesh it has drawn,
-    // hooked onto the (long-lived) materials, and only lets it go when the mesh says so; otherwise every
-    // studio shot's vertex arrays stay in memory for good (100+ MB on a phone).
-    for (const m of [body, glow, snow]) { m.dispatchEvent({ type: 'dispose' }); m.geometry.dispose(); }
+    for (const g of old) g.dispose();
+    old = [body.geometry, glow.geometry, snow.geometry];
     if (pi % 8 === 7) await new Promise((r) => setTimeout(r, 0));   // let the page breathe
   }
+  // Dispose the meshes too, not just their geometry: the renderer keeps a record for each mesh it has drawn,
+  // hooked onto the (long-lived) materials, and only lets it go when the mesh says so; otherwise the
+  // last vertex arrays stay in memory for good.
+  for (const m of [body, glow, snow]) m.dispatchEvent({ type: 'dispose' });
+  for (const g of old) g.dispose();
   tC.dispose(); tM.dispose();
   renderer.setRenderTarget(prev.rt);
   renderer.setViewport(0, 0, renderer.domElement.width / renderer.getPixelRatio(), renderer.domElement.height / renderer.getPixelRatio());

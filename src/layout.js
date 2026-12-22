@@ -64,7 +64,7 @@ export function buildLayout(town) {
     if (!L.angleIn(a, riverSpec.a0, riverSpec.a1)) a = angDist(a, riverSpec.a0) < angDist(a, riverSpec.a1) ? riverSpec.a0 : riverSpec.a1;
     return Math.hypot(x - riverSpec.r * Math.cos(a), y - riverSpec.r * Math.sin(a));
   };
-  L.inRiver = (x, y) => L.riverDist(x, y) < riverSpec.half;
+  L.inRiver = (x, y) => Math.abs(Math.hypot(x, y) - riverSpec.r) < riverSpec.half + 0.1 && L.riverDist(x, y) < riverSpec.half;
   L.ICE_Z = -0.7;                       // the river is frozen: walkable, slippery ice
   L.onBridge = (x, y) => Math.abs(x - bridgeSpec.x) < bridgeSpec.half && y > bridgeSpec.y0 && y < bridgeSpec.y1;
   L.onIce = (x, y) => L.inRiver(x, y) && !L.onBridge(x, y);
@@ -538,7 +538,7 @@ export function buildLayout(town) {
     // well clear of both stairs' ends, with headroom of 3.4 m or more where they cross.
     for (const o of stairs) {
       let best = null;
-      o.pts.forEach((e, k) => { if (Math.abs(e[0] - pts[0][0]) > 200) return; pts.forEach((q, j) => { const d = Math.hypot(q[0] - e[0], q[1] - e[1]); if (d < 6 && (!best || d < best.d)) best = { d, j, k, dz: Math.abs(q[2] - e[2]) }; }); });
+      o.pts.forEach((e, k) => { if (Math.abs(e[0] - pts[0][0]) > 200) return; pts.forEach((q, j) => { if (Math.abs(q[0] - e[0]) > 6 || Math.abs(q[1] - e[1]) > 6) return; const d = Math.hypot(q[0] - e[0], q[1] - e[1]); if (d < 6 && (!best || d < best.d)) best = { d, j, k, dz: Math.abs(q[2] - e[2]) }; }); });
       if (!best) continue;
       if (o.kind !== 'straight') return null;
       const m = o.pts.length - 1, ang = Math.abs(Math.cos(Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - Math.atan2(o.pts[m][1] - o.pts[0][1], o.pts[m][0] - o.pts[0][0])));
@@ -773,14 +773,15 @@ export function buildLayout(town) {
 
   // ---------- spatial index of street centre lines ----------
   const CELL = 8, hash = new Map();
-  const key = (x, y) => `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`;
+  const cellKey = (a, b) => (a + 4096) * 8192 + b + 4096, key = (x, y) => cellKey(Math.floor(x / CELL), Math.floor(y / CELL));   // (numbers: this is looked up millions of times)
   streets.forEach((s, si) => s.pts.forEach((p, i) => { const k = key(p[0], p[1]); if (!hash.has(k)) hash.set(k, []); hash.get(k).push([si, i]); }));
   // Nearest street sample within `maxD`: { s, i, d } or null.
   L.nearestStreet = (x, y, maxD = 20) => {
     let best = null;
     const r = Math.ceil(maxD / CELL), cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
     for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) {
-      for (const [si, i] of hash.get(`${cx + a},${cy + b}`) ?? []) {
+      const list = hash.get(cellKey(cx + a, cy + b)); if (!list) continue;
+      for (const [si, i] of list) {
         const p = streets[si].pts[i], d = Math.hypot(p[0] - x, p[1] - y);
         if (d < maxD && (!best || d < best.d)) best = { s: streets[si], i, d };
       }
@@ -840,12 +841,12 @@ export function buildLayout(town) {
     L.solids.push(b);
     for (let i = Math.floor((b.x - b.r) / SCELL); i <= Math.floor((b.x + b.r) / SCELL); i++)
       for (let j = Math.floor((b.y - b.r) / SCELL); j <= Math.floor((b.y + b.r) / SCELL); j++) {
-        const k = i + ',' + j; if (!sHash.has(k)) sHash.set(k, []); sHash.get(k).push(b);
+        const k = cellKey(i, j); if (!sHash.has(k)) sHash.set(k, []); sHash.get(k).push(b);
       }
     return b;
   };
   L.solidsAt = (x, y, pad = 0) => {
-    const list = sHash.get(Math.floor(x / SCELL) + ',' + Math.floor(y / SCELL));
+    const list = sHash.get(cellKey(Math.floor(x / SCELL), Math.floor(y / SCELL)));
     if (!list) return null;
     let out = null;
     for (const b of list) {
@@ -862,7 +863,9 @@ export function buildLayout(town) {
   // bank to the riverbed under the ice, a ditch up to ~1.6 m deep just outside the ice that he
   // dropped into (and out of sight under the snow) stepping off it.
   const land = (x, y) => {
-    const h = L.terrainHeight(x, y), d = L.riverDist(x, y);
+    const h = L.terrainHeight(x, y);
+    if (Math.abs(Math.hypot(x, y) - riverSpec.r) > riverSpec.half + 5.1) return h;   // (nowhere near the river: it's an arc of a circle)
+    const d = L.riverDist(x, y);
     return d >= riverSpec.half && d < riverSpec.half + 5 ? Math.max(h, L.bankZ(d)) : h;
   };
   const bridgeZ = (y) => 0.6 + 1.6 * Math.sin(Math.PI * (y - bridgeSpec.y0) / (bridgeSpec.y1 - bridgeSpec.y0));

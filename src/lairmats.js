@@ -23,7 +23,8 @@ function fbm(seed, cells, octaves = 4) {
 }
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const hex = (h) => { const c = new THREE.Color(h); return [c.r * 255, c.g * 255, c.b * 255]; };
+const HEX = new Map();   // (asked for once per pixel)
+const hex = (h) => { let v = HEX.get(h); if (!v) { const c = new THREE.Color(h); HEX.set(h, v = [c.r * 255, c.g * 255, c.b * 255]); } return v; };
 
 // Paint a texture pair: fn(u, v, x, y) → [height, [r, g, b]].
 function paint(size, fn, { strength = 2, sizeY = size } = {}) {
