@@ -116,7 +116,7 @@ function changeMode(m, text, always = false) {
     // The first frames drawn build what they need: the stall, behind the loading screen. (Not
     // compileAsync: it sets up a second copy of the frame's targets and every object's GPU state,
     // about 12 MB and 600 buffers more on a phone, which the post-processed frames never use.)
-    await warmLights?.(m === 'night');   // (the first time only)
+    await warmLights?.(m === 'night');
     busy.stage = 'warm';
     do { busy.again = false; for (let i = 0; i < 4; i++) await nextFrame(); } while (busy.again);
     busy = null; el.classList.add('gone');
@@ -1111,11 +1111,12 @@ let freedMB = 0;
 if (dayOff) collectNightLights();   // (all of them exist by now)
 // Draw everything once, a slice a frame, so its shaders are built (and its data sent to the GPU) behind the
 // loading screen. The shaders depend on which lights are on: only the set this time of day uses is
-// made ready now, and the other the first time it's needed, behind its own loading screen (changeMode).
-const warmed = new Set();
+// made ready now, and the other when it's needed, behind its own loading screen (changeMode). (Every time: the
+// renderer lets go of one set's shaders as it builds the other's.)
+let warmed = null;
 warmLights = async (night, onStep) => {
-  if (warmed.has(night)) return 0;
-  warmed.add(night);
+  if (warmed === night) return 0;
+  warmed = night;
   if (dayOff) showNightLights(night);
   // (A small picture will do: it's the shaders that matter, and nobody sees it.)
   const dpr = renderer.getPixelRatio();

@@ -105,8 +105,8 @@ render targets). Now about 0.73 GB (item 10).
    intensity 0 all day, still worked through for every pixel. Whenever none of them is lit (by
    day, outside the shops, no beacon or lair lantern burning), they now leave the scene, and
    return the moment one is needed. Only two light sets ever occur. The loading screen
-   prepares the shaders for the one in use, and the first change of day to night (or back) prepares
-   the other behind its own loading screen, so switching doesn't stall. Day frames came out
+   prepares the shaders for the one in use, and each change of day to night (or back) prepares
+   the other behind its own loading screen (the renderer keeps only one set's), so switching doesn't stall. Day frames came out
    about 20 % quicker on the software renderer used for testing (which, like a weak GPU,
    pays per pixel); the picture is the same. `?dayoff=0` keeps them in all day.
 
