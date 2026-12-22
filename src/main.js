@@ -246,6 +246,7 @@ function updateLampLights(time) {
 function updateBulbLights(time, night) {
   const bulbs = scene.userData.bulbs, dt = Math.min(0.1, Math.max(0, time - bulbT)); bulbT = time;
   if (!bulbs || !bulbLights.length) return;
+  if (!night) bulbWant = [];
   if ((bulbTick = (bulbTick + 1) % 8) === 0) {
     bulbWant = [];
     if (night) {
@@ -265,6 +266,7 @@ function updateBulbLights(time, night) {
   for (const l of bulbLights) {
     const u = l.userData; u.k ??= 0;
     u.k = Math.max(0, Math.min(1, u.k + (u.bulb && bulbWant.includes(u.bulb) ? 2.5 : -2.5) * dt));
+    if (busy && !night) u.k = 0;   // (morning comes behind the loading screen: out at once, or the last of the fade would bring all the night's shaders back after it)
     if (u.k === 0) {
       const b = u.bulb = bulbWant.find((w) => !bulbLights.some((o) => o.userData.bulb === w)) ?? null;
       if (b) { l.position.set(b[0], b[1], b[2]); l.color.setRGB(b[3], b[4], b[5]); }
@@ -1155,13 +1157,5 @@ else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));
 else openMenu();
 syncTopbar();
-// ?timing: how long loading took, step by step, on this device (tap to close).
-if (params.has('timing')) {
-  const t = [[0, 'Downloading the game'], ...(window.__loadTimes ?? []), [performance.now(), '']], el = document.createElement('pre');
-  el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:10px 12px;background:rgba(10,16,34,.88);color:#fff;font:12px/1.5 ui-monospace,monospace;border-radius:8px;white-space:pre-wrap;max-width:88vw';
-  el.textContent = t.slice(0, -1).map(([a, s], i) => `${((t[i + 1][0] - a) / 1000).toFixed(1).padStart(5)} s  ${s}`).join('\n') + `\n${(t.at(-1)[0] / 1000).toFixed(1).padStart(5)} s  in all`;
-  el.addEventListener('pointerdown', (e) => { e.stopPropagation(); el.remove(); });
-  document.body.append(el);
-}
 window.__hooville = { fly, L, player, scene, wind, trail, puffs, snowLayer, houses, renderer, camera, trees, wallTops, heist, game, startFree, startLevel, startSki, story, setDay, contact };
 requestAnimationFrame(frame);
