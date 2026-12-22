@@ -12,7 +12,7 @@
 //                sprite flakes from gpufx.js stay.)
 import * as THREE from 'three/webgpu';
 import {
-  Fn, vec2, vec3, vec4, float, int, ivec2, uniform, reference, attribute, texture, textureLoad, positionLocal, positionWorld, cameraPosition,
+  Fn, vec2, vec3, vec4, float, int, ivec2, uniform, reference, attribute, texture, textureLoad, positionGeometry, modelWorldMatrix, positionWorld, cameraPosition,
   mix, smoothstep, floor, fract, clamp, max, min, abs, exp, length, normalize, step, dot, cross, dFdx, dFdy, varying, If, Discard,
   transformNormalToView, instancedArray, instanceIndex, hash, time, mx_noise_vec3, uv, sin, select,
 } from 'three/tsl';
@@ -91,12 +91,26 @@ function markSteps(data, W, nx, ny) {
 // inside down to the level of the snow at the foot, which runs on into the wall (see mapSampler).
 // Along the top it thins to a few centimetres, so it ends in a soft edge there, not a sheet hanging
 // over; and on ground steep all over, a wall above and below, there's none.
-const CLIFF = 1.0, LEDGE = 0.6;
+// A drop of less than BANK in all is no wall but a bank, and the snow lies over it unbroken.
+const CLIFF = 1.0, LEDGE = 0.6, BANK = 2.2;
 function endAtWalls(data, W, nx, ny) {
-  const upper = new Uint8Array(nx * ny), foot = new Uint8Array(nx * ny);
+  const upper = new Uint8Array(nx * ny), foot = new Uint8Array(nx * ny), tall = new Uint8Array(nx * ny);
+  // How much the ground falls within 2 m: the lowest and highest along each row, then down the columns.
+  const lows = new Float32Array(nx * ny), highs = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let t = Math.max(0, i - 2); t <= Math.min(nx - 1, i + 2); t++) { const z = data[(j * W + t) * 4]; if (z < lo) lo = z; if (z > hi) hi = z; }
+    lows[j * nx + i] = lo; highs[j * nx + i] = hi;
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let t = Math.max(0, j - 2); t <= Math.min(ny - 1, j + 2); t++) { lo = Math.min(lo, lows[t * nx + i]); hi = Math.max(hi, highs[t * nx + i]); }
+    if (hi - lo > BANK) tall[j * nx + i] = 1;
+  }
   for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const tri = [0, 1].map((far) => { const c = [[i + far, j + far], [i + 1, j], [i, j + 1]], z = c.map(([a, b]) => data[(b * W + a) * 4]), lo = Math.min(...z); return { c, z, lo, range: Math.max(...z) - lo }; });
-    if (Math.max(tri[0].range, tri[1].range) <= CLIFF) continue;
+    const n = j * nx + i;
+    if (Math.max(tri[0].range, tri[1].range) <= CLIFF || !(tall[n] || tall[n + 1] || tall[n + nx] || tall[n + nx + 1])) continue;
     for (const { c, z, lo, range } of tri) {
       if (range <= LEDGE) continue;
       c.forEach(([a, b], k) => { (z[k] - lo > 0.3 ? upper : foot)[b * nx + a] = 1; });
@@ -105,7 +119,7 @@ function endAtWalls(data, W, nx, ny) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const n = j * nx + i, k = (j * W + i) * 4;
     if (upper[n]) data[k + 1] = foot[n] ? -0.3 : Math.min(data[k + 1], 0.07);
-    data[k + 3] = -1;   // (this map's walls are dealt with here, not by steepness: see colorNode)
+    data[k + 3] = tall[n] ? -2 : -1;   // (this map's walls are dealt with here, not by steepness: see mapSampler and colorNode)
   }
 }
 
@@ -188,12 +202,12 @@ function mapSampler({ tex, fine: F, coarse: C, ski: K }, walls = false) {
     const flat = o.xy.mul(float(1).sub(wb).sub(wc)).add(b.xy.mul(wb)).add(c.xy.mul(wc));
     const lo = min(o.x, min(b.x, c.x)), w = vec3(step(o.x, lo.add(0.3)), step(b.x, lo.add(0.3)), step(c.x, lo.add(0.3)));
     const range = (p, q, r) => max(p, max(q, r)).sub(min(p, min(q, r)));
-    const split = inF.and(max(range(a.x, b.x, c.x), range(e.x, b.x, c.x)).greaterThan(CLIFF));
+    const split = inF.and(max(range(a.x, b.x, c.x), range(e.x, b.x, c.x)).greaterThan(CLIFF)).and(min(min(a.w, b.w), min(c.w, e.w)).lessThan(-1.5));
     const dFoot = dot(w, vec3(o.y, b.y, c.y)).div(dot(w, vec3(1))), wt = vec3(float(1).sub(wb).sub(wc), wb, wc);
     const inside = flat.x.add(dot(wt, mix(vec3(o.y, b.y, c.y), vec3(-0.5), w)));
     // (For the pixels, just the snow at the foot, and w = -2: see colorNode.)
     const foot = vec2(walls === 'pixel' ? lo : max(lo, inside.sub(dFoot)), dFoot), wall = split.and(range(o.x, b.x, c.x).greaterThan(LEDGE));
-    return vec4(select(split, select(wall, foot, flat), m.xy), m.z, walls === 'pixel' ? select(wall, float(-2), m.w) : m.w);
+    return vec4(select(split, select(wall, foot, flat), m.xy), m.z, select(inF, select(wall, float(-2), float(-1)), m.w));
   };
 }
 
@@ -331,28 +345,45 @@ function makeRefill(sample, trail, player) {
 // ---------- the snow cover ----------
 // lamps: the uniforms holding the lamps nearest the camera (uLamps, uLampCount), for reflections.
 export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
-  const N = lite ? 180 : 256, R = 95, A = 0.1;
-  // A grid warped so spacing is ~7 cm round the player and a few metres at the rim. The middle
-  // (out to ~3 m) is an exactly even grid: the mesh moves with him in whole steps of it, so the
-  // vertices round him always land on the same spots in the world and the prints never swim.
-  const U0 = 0.3;
-  const g = new THREE.PlaneGeometry(2, 2, N, N); g.rotateX(-Math.PI / 2);
-  const P = g.attributes.position;
-  const warp = (u) => { const o = Math.max(0, Math.abs(u) - U0) / (1 - U0); return R * (A * u + Math.sign(u) * (1 - A) * o * o * o); };
-  // How far apart the vertices are round each one (m): the trail map is averaged over that much
-  // for the mesh's shape (see trailSoft), else a print's edge running across the coarse outer
-  // grid is snapped to it, a staircase of steps.
-  const spacing = new Float32Array(P.count), du = 2 / N;
-  for (let k = 0; k < P.count; k++) {
-    const ux = P.getX(k), uz = P.getZ(k);
-    const sx = Math.max(Math.abs(warp(ux + du) - warp(ux)), Math.abs(warp(ux) - warp(ux - du)));
-    const sz = Math.max(Math.abs(warp(uz + du) - warp(uz)), Math.abs(warp(uz) - warp(uz - du)));
-    spacing[k] = Math.max(sx, sz);
-    P.setX(k, warp(ux)); P.setZ(k, warp(uz));
+  // Square grids nested round the player, each twice as coarse as the one inside it: 6 cm apart
+  // round him, 2 m at the rim. Each moves with him in steps of two of its own cells, so every
+  // vertex stands on a fixed spot in the world (on the snow map's own corners, from 1 m down), and
+  // the shape they make holds still as he moves. (One warped grid that slid along with him changed
+  // its shape where the ground is steep: the snow's edge along every wall flickered.)
+  const H = lite ? 40 : 56, FINE = 1 / 16, LEVELS = 6, RIM = 92;   // (H: cells from the middle to the edge of each, a multiple of 4)
+  const levels = [];
+  for (let l = 0; l < LEVELS; l++) {
+    const s = FINE * 2 ** l, h = l === LEVELS - 1 ? RIM / s : H, n = 2 * h + 1;
+    const pos = new Float32Array(n * n * 3), nor = new Float32Array(n * n * 3), spacing = new Float32Array(n * n).fill(s);
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) { const k = (b * n + a) * 3; pos[k] = (a - h) * s; pos[k + 2] = (b - h) * s; nor[k + 1] = 1; }
+    // On the outer edge only every other vertex is used, those the next grid out has too, so there
+    // are no cracks between them.
+    const id = (a, b) => { if (a === 0 || a === 2 * h) b -= b % 2; if (b === 0 || b === 2 * h) a -= a % 2; return b * n + a; };
+    // The hole where the finer grid lies: that can be one cell over either way, so there's a list of
+    // triangles for each of the four cases, one after another. (Split along the same diagonal as
+    // the ground: see L.terrainHeight.)
+    const idx = [], starts = [];
+    for (const [ox, oz] of l ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]]) {
+      starts.push(idx.length);
+      const x0 = h - H / 2 + ox, z0 = h - H / 2 + oz;
+      for (let b = 0; b < 2 * h; b++) for (let a = 0; a < 2 * h; a++) {
+        if (l && a >= x0 && a < x0 + H && b >= z0 && b < z0 + H) continue;
+        const A = id(a, b), B = id(a + 1, b), C = id(a, b + 1), D = id(a + 1, b + 1);
+        if (A !== C && C !== D && A !== D) idx.push(A, C, D);
+        if (A !== D && D !== B && A !== B) idx.push(A, D, B);
+      }
+    }
+    starts.push(idx.length);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    // How far apart the vertices are (m): the trail map is averaged over that much for the mesh's
+    // shape (see trailSoft), else a print's edge running across the coarser grids is snapped to
+    // them, a staircase of steps.
+    g.setAttribute('aSpacing', new THREE.BufferAttribute(spacing, 1));
+    g.setIndex(idx); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
+    levels.push({ s, g, starts });
   }
-  g.setAttribute('aSpacing', new THREE.BufferAttribute(spacing, 1));
-  g.computeBoundingSphere(); g.boundingSphere.radius = 1e5;
-  const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
+  const player = uniform(new THREE.Vector2());
   const plain = mapSampler(map), sample = mapSampler(map, 'mesh'), sampleSnow = mapSampler(map, 'pixel');
   const size = trail.size, tex = trail.texture;
   if (!/[?&]slump=0/.test(location.search)) trail.slump = makeSlump(plain, trail, player);
@@ -364,40 +395,30 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   // Where the vertices are farther apart than that, it's averaged over the gap between them (a
   // 3×3 tent), so an edge becomes a smooth ramp between vertices instead of steps along the grid.
   // (The pixels still shade every print's edge crisply, from the trail map itself.)
-  const sr = max(float(0.07), attribute('aSpacing', 'float').mul(0.5));
+  // (Eased toward the next grid's spacing near each grid's edge, so they meet without a seam.)
+  const xz = modelWorldMatrix.mul(vec4(positionGeometry, 1)).xz, own = attribute('aSpacing', 'float');
+  const away = abs(xz.sub(player)), reach = own.mul(H);
+  const gap = own.mul(clamp(max(away.x, away.y).sub(reach.mul(0.7)).div(reach.mul(0.3).sub(own.mul(2))), 0, 1).add(1));
+  const sr = max(float(0.07), gap.mul(0.5));
   const trailSoft = (xz) => {
     let sum = trailAt(xz).mul(4);
     for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) sum = sum.add(trailAt(xz.add(vec2(sr.mul(a), sr.mul(b)))).mul(w));
     return sum.div(16);
   };
-  const xzOf = (lp) => lp.xz.add(center);
-  const fadeFar = (xz) => smoothstep(60, 90, length(xz.sub(center)));
+  const fadeFar = (xz) => smoothstep(60, 90, length(xz.sub(player)));
   const fadeTrail = (xz) => float(1).sub(smoothstep(22, 30, length(xz.sub(player))));
-  const xz = xzOf(positionLocal);
   // The smooth shape of the snow, for the vertex normal: taken a map cell apart, so the slope
   // eases across cells instead of jumping at their edges (that drew the grid as creases).
   // Footprints add their own slope per pixel, below.
-  const baseAt = (q) => { const m = sample(q); return m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35))); };   // far away it tucks under the ground's own snow
+  const base = (m, q) => m.x.add(m.y).sub(fadeFar(q).mul(m.y.add(0.35)));   // far away it tucks under the ground's own snow
   // (Taken farther apart out where the vertices are, so it's as smooth as the shape they make.)
-  const e = max(float(1.0), attribute('aSpacing', 'float'));
-  const hL = baseAt(xz.sub(vec2(e, 0))), hR = baseAt(xz.add(vec2(e, 0))), hD = baseAt(xz.sub(vec2(0, e))), hU = baseAt(xz.add(vec2(0, e)));
+  const e = max(float(1.0), gap);
+  const [[mL, hL], [mR, hR], [mD, hD], [mU, hU]] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([a, b]) => { const q = xz.add(vec2(e.mul(a), e.mul(b))), m = sample(q); return [m, base(m, q)]; });
   const objN = normalize(vec3(hL.sub(hR), e.mul(2), hD.sub(hU)));
   const m0 = sample(xz), ft0 = fadeTrail(xz), t0 = trailSoft(xz);
-  // The snow's depth averaged over the gap between vertices (a 3×3 tent, as trailSoft): out
-  // where they're farther apart than the snow map's cells, a steep drift read at single points
-  // would come out a different shape each time the mesh moves on with him (the vertices land on
-  // different spots), so steep banks seemed to crawl and their edges to grow teeth.
-  const dsr = attribute('aSpacing', 'float').mul(0.5);
-  let dSum = m0.y.mul(4), gLow = m0.x, gHigh = m0.x;
-  for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) {
-    const s = sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)).mul(2)));   // (twice as far: as far as the vertices next to it)
-    gLow = min(gLow, s.x); gHigh = max(gHigh, s.x);
-    dSum = dSum.add(sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)))).y.mul(w));
-  }
-  // Beside a wall (1) or not (0): there the mesh steps from one level to the other between two
-  // vertices, and the pixels check that what they draw really lies on the snow.
-  const besideWall = smoothstep(0.6, 0.9, gHigh.sub(gLow).div(max(dsr.mul(2), 1)));
-  const d0 = dSum.div(16);
+  const d0 = m0.y;
+  // Beside a wall (1) or not (0): there the pixels check that what they draw really lies on the snow.
+  const levelsBy = [m0, mL, mR, mD, mU].map((m) => m.x), besideWall = smoothstep(0.6, 0.9, levelsBy.reduce((a, b) => max(a, b)).sub(levelsBy.reduce((a, b) => min(a, b))).div(e));
   // The surface before anything pressed into it: walls and steps are judged on this, never on the
   // prints, so the sides of a deep print or trench stay solid snow instead of opening into holes.
   const hBase = m0.x.add(d0).sub(fadeFar(xz).mul(d0.add(0.35)));
@@ -416,7 +437,7 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.z, vGround = vNS.w;
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
-  mat.positionNode = vec3(xz.x, hC, xz.y);
+  mat.positionNode = vec3(positionGeometry.x, hC, positionGeometry.z);
   // Footprints shade per pixel: the trail's slope read straight from the map, added to the
   // smooth terrain normal from the vertices (crisp prints, whatever the mesh density).
   // Read smoothly (a cubic B-spline, from four filtered taps): plain filtering is flat within each
@@ -476,9 +497,7 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
     If(vSlope.lessThan(-1.01), () => {
       const s = sampleSnow(positionWorld.xz);
       const over = positionWorld.y.sub(s.x.add(s.y)).sub(max(vRim, 0).mul(0.22));
-      // (Beside a wall, farther off, the mesh is coarser and follows the snow less closely.)
-      const slack = select(s.w.lessThan(-1.5), float(0.12), smoothstep(4, 30, length(positionWorld.xz.sub(center))).mul(0.15).add(0.3));
-      If(over.greaterThan(slack), () => { Discard(); });
+      If(over.greaterThan(select(s.w.lessThan(-1.5), float(0.12), float(0.3))), () => { Discard(); });
     });
     return col;
   })();
@@ -520,18 +539,24 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   mat.emissiveNode = sparkle(wp, pr.oneMinus().mul(shine.oneMinus()).mul(mix(float(1), dot(nl, vec3(0.33)).mul(3).add(0.25), uNight))).add(col.mul(nl).mul(1.15)).add(reflect);
   mat.polygonOffset = true; mat.polygonOffsetFactor = -2; mat.polygonOffsetUnits = -2;
 
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.frustumCulled = false; mesh.receiveShadow = true;
-  const step0 = R * A * 2 / N;   // one step of the even middle of the grid
-  return {
-    mesh,
-    // Centred on the player (not the camera: swinging the camera round him would slide the mesh
-    // under his prints), in whole grid steps.
-    update(px, pz) {
-      center.value.set(Math.round(px / step0) * step0, Math.round(pz / step0) * step0);
-      player.value.set(px, pz);
-    },
+  const group = new THREE.Group();
+  for (const l of levels) {
+    l.mesh = new THREE.Mesh(l.g, mat); l.mesh.frustumCulled = false; l.mesh.receiveShadow = true;
+    group.add(l.mesh);
+  }
+  const update = (px, pz) => {
+    // Centred on the player (not the camera: swinging the camera round him would change the snow).
+    player.value.set(px, pz);
+    levels.forEach(({ s, g, starts, mesh }, l) => {
+      const at = (v, step) => Math.floor(v / step) * step, x = at(px, 2 * s), z = at(pz, 2 * s);
+      mesh.position.set(x, 0, z);
+      // Which way over the finer grid is, so its hole goes there.
+      const v = l ? Math.round((at(px, s) - x) / s) + 2 * Math.round((at(pz, s) - z) / s) : 0;
+      g.setDrawRange(starts[v], starts[v + 1] - starts[v]);
+    });
   };
+  update(0, 0);
+  return { mesh: group, update };
 }
 
 // ---------- snowfall on the GPU ----------
