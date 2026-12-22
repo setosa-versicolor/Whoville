@@ -182,6 +182,10 @@ two in, and **G** summons one on demand.
   the light follows slopes and steps. The street lamps nearest Chuck are real lights (four,
   or two on phones), so he, the walls and the house fronts catch warm light as he passes. The
   lamps flicker a little, and their warm amber globes have a soft glow round them.
+  On WebGPU the colours of every Christmas bulb in town are added to that map too
+  (`paintBulbGlow` in `gpulights.js`; `?bulbglow=0` leaves them out), so strings of lights
+  colour the snow and lower walls at no extra cost per frame. The few nearest Chuck are also
+  real lights, picked a little ahead of him and faded in and out as they change.
 - **Streets:** packed snow over cobblestones. The stones show through in worn tracks and
   scuffed patches, so streets stand out from the snow, even from far away.
 

@@ -169,9 +169,9 @@ lampSpot.castShadow = !lite;
 lampSpot.shadow.mapSize.set(1024, 1024); lampSpot.shadow.bias = -0.0006; lampSpot.shadow.camera.near = 0.3;
 scene.add(lampSpot, lampSpot.target);
 const nearLamps = [], lampTmp = new THREE.Vector3();
-const bulbLights = [];
-let bulbTick = 0;
-if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLight('#ffffff', 0, 4.5, 2); scene.add(bl); bulbLights.push(bl); }
+const bulbLights = [], BULB_REACH = 9;
+let bulbTick = 0, bulbT = 0, bulbWant = [];
+if (GPU) for (let i = 0; i < (lite ? 2 : 4); i++) { const bl = new THREE.PointLight('#ffffff', 0, BULB_REACH, 1.6); scene.add(bl); bulbLights.push(bl); }
 // By day the lights above are all at intensity 0, but the renderer still works through every
 // one of them for every pixel. So when none of them is lit (by day, outside the shops, with no
 // constable's beacon or lair lantern burning) they leave the scene altogether, and come back the
@@ -230,17 +230,42 @@ function updateLampLights(time) {
     pl.position.copy(hit[1]);
     pl.intensity = 15 * flickAt(i + 1) * fade(hit);
   });
-  // The nearest Christmas bulbs (WebGPU) as small coloured lights, so Chuck, the snow and
-  // the walls under a string of lights catch its colours.
-  const bulbs = scene.userData.bulbs;
-  if (bulbs && bulbLights.length && (bulbTick = (bulbTick + 1) % 8) === 0) {
-    const px = player.pos.x, py = player.pos.z, pz = -player.pos.y, best = [];
-    for (const b of bulbs) { const d = (b[0] - px) ** 2 + (b[1] - py) ** 2 + (b[2] - pz) ** 2; if (d < 144) best.push([d, b]); }
-    best.sort((a, b) => a[0] - b[0]);
-    bulbLights.forEach((bl, i) => { const h = best[i * 2]; if (!h || !night) { bl.intensity = 0; return; } bl.position.set(h[1][0], h[1][1], h[1][2]); bl.color.setRGB(h[1][3], h[1][4], h[1][5]); bl.intensity = 2.2; });
-  }
+  updateBulbLights(time, night);
   // The baked pools breathe a touch too.
   if (night) SNOW_UNIFORMS.uNight.value = 0.95 + 0.05 * Math.sin(time * 3.1) * Math.sin(time * 1.7);
+}
+// The nearest Christmas bulbs (WebGPU) as small coloured lights, so Chuck and the walls under a
+// string of lights catch its colours. (The snow has them all, painted in: gpulights.js.) They're
+// picked a little ahead of him, and each light fades out before it moves to another bulb and
+// fades in there, so nothing pops as he passes.
+function updateBulbLights(time, night) {
+  const bulbs = scene.userData.bulbs, dt = Math.min(0.1, Math.max(0, time - bulbT)); bulbT = time;
+  if (!bulbs || !bulbLights.length) return;
+  if ((bulbTick = (bulbTick + 1) % 8) === 0) {
+    bulbWant = [];
+    if (night) {
+      const ahead = (v) => Math.max(-5, Math.min(5, v * 0.6));
+      const px = player.pos.x + ahead(player.vel?.x ?? 0), py = player.pos.z + 1.2, pz = -player.pos.y + ahead(player.vel?.z ?? 0), best = [];   // (vel is in three.js axes)
+      for (const b of bulbs) {
+        const d = Math.hypot(b[0] - px, b[1] - py, b[2] - pz);
+        if (d < BULB_REACH + 2) best.push([d - (bulbLights.some((l) => l.userData.bulb === b) ? 1.5 : 0), b]);   // (one that's lit stays unless another is plainly nearer)
+      }
+      best.sort((a, b) => a[0] - b[0]);
+      for (const [, b] of best) {   // (a few metres apart, so they light him from different sides)
+        if (bulbWant.length >= bulbLights.length) break;
+        if (bulbWant.every((o) => Math.hypot(o[0] - b[0], o[1] - b[1], o[2] - b[2]) > 2.5)) bulbWant.push(b);
+      }
+    }
+  }
+  for (const l of bulbLights) {
+    const u = l.userData; u.k ??= 0;
+    u.k = Math.max(0, Math.min(1, u.k + (u.bulb && bulbWant.includes(u.bulb) ? 2.5 : -2.5) * dt));
+    if (u.k === 0) {
+      const b = u.bulb = bulbWant.find((w) => !bulbLights.some((o) => o.userData.bulb === w)) ?? null;
+      if (b) { l.position.set(b[0], b[1], b[2]); l.color.setRGB(b[3], b[4], b[5]); }
+    }
+    l.intensity = 5 * u.k * u.k * (3 - 2 * u.k);
+  }
 }
 if (params.has('snow')) wind.snowOverride = +params.get('snow');
 const puffs = new Particles(L, wind, trail, lite ? 2500 : 6000);
