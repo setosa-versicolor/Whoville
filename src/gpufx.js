@@ -50,7 +50,7 @@ function flakes(pts) {
     const edge = float(1).sub(smoothstep(0.38, 0.5, max(abs(rel.x).div(uBox.x), max(abs(rel.y).div(uBox.y), abs(rel.z).div(uBox.z)))));
     const k = fract(seed.x.mul(13.7).add(seed.w.mul(3.1)));
     size = NEAR ? seed.y.mul(0.22).add(0.14) : seed.y.mul(0.035).add(0.025).add(pow(k, 6).mul(0.07));
-    const shown = step(fract(seed.z.mul(7.31).add(seed.y.mul(2.7))), uFall);
+    const shown = step(fract(seed.z.mul(7.31).add(seed.y.mul(2.7))), NEAR ? min(uFall, 0.5) : uFall);   // (never a face full of the near ones)
     alpha = edge.mul(NEAR ? 0.16 : 0.9).mul(shown);
   }
   // Flakes passing near a lamp glint warm.
@@ -86,7 +86,10 @@ function puffs(pts) {
   const depth = positionView.z.negate();
   const d = length(uv().sub(0.5));
   mat.colorNode = R(U, 'uColor', 'color');
-  mat.opacityNode = smoothstep(0.5, 0.1, d).mul(alpha).mul(smoothstep(0.2, 1.0, depth));
+  // Big puffs of thin powder (off the roofs and walls) are soft all through, not discs, and any
+  // puff fades away as it comes close enough to fill the view. (See particles.js.)
+  const round = smoothstep(0.5, 0.1, d), veil = smoothstep(0.25, 0.5, size).mul(smoothstep(0.8, 0.5, alpha));
+  mat.opacityNode = mix(round, round.mul(round), veil).mul(alpha).mul(smoothstep(0.2, 1.0, depth)).mul(smoothstep(0.25, 0.09, size.div(max(depth, 0.01))));
   const sp = sprite(mat, 0);
   const seen = src.map((a) => a.version);
   sp.onBeforeRender = () => {

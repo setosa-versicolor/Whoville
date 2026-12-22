@@ -11,7 +11,8 @@ varying float vAlpha;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_PointSize = max(1.0, aSize * uScale / -mv.z);
-  vAlpha = aAlpha * smoothstep(0.2, 1.0, -mv.z);
+  // (A puff fades away as it comes close enough to fill the view.)
+  vAlpha = aAlpha * smoothstep(0.2, 1.0, -mv.z) * (1.0 - smoothstep(0.09, 0.25, aSize / max(-mv.z, 0.01)));
   gl_Position = projectionMatrix * mv;
 }`;
 const FS = /* glsl */ `
@@ -103,7 +104,7 @@ export class Particles {
   walls(pts, dt) {
     const g = this.wind.gust;
     if (g < 0.4) return;
-    const rate = 6 * Math.pow((g - 0.4) / 0.6, 1.5);
+    const rate = 3 * Math.pow((g - 0.4) / 0.6, 1.2);
     for (const q of pts) {
       q[3] = (q[3] ?? Math.random()) + rate * dt;
       while (q[3] >= 1) {
@@ -163,7 +164,9 @@ export class Particles {
   // Wind stripping powder off the roofs, and the odd clump sliding off the eaves.
   roofs(houses, dt) {
     const w = this.wind, g = w.gust;
-    const plume = 110 * Math.max(0, g - 0.3) ** 2;          // particles per second per roof
+    // Particles per second per roof: more the harder it blows, levelling off in a gale (a veil of
+    // powder, not a wall of it).
+    const plume = 15 * (1 - Math.exp(-7 * Math.max(0, g - 0.3) ** 2));
     const clumpChance = g > 0.62 ? 0.06 * (g - 0.62) / 0.38 : 0;
     const wx = w.vec.x / (w.speed || 1), wz = w.vec.z / (w.speed || 1);
     const wAng = Math.atan2(wz, wx);
@@ -178,7 +181,7 @@ export class Particles {
         const y = c.base + (c.top - c.base) * Math.sqrt(Math.max(0, 1 - (rr / c.r) ** 2)) + 0.1;
         this.spawn(x, y, z,
           w.vec.x * 0.25 + (Math.random() - 0.5) * 0.8, 0.3 + Math.random() * 0.7, w.vec.z * 0.25 + (Math.random() - 0.5) * 0.8,
-          0.9 + Math.random() * 1.2, 0.3 + Math.random() * 0.45, 0.2 + 0.25 * g, 0.25, 0.9);
+          0.9 + Math.random() * 1.2, 0.3 + Math.random() * 0.45, 0.24 + 0.1 * g, 0.25, 0.9);
       }
       if (Math.random() < clumpChance * dt) {
         // A clump breaks off the downwind eave and drops.

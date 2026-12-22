@@ -51,11 +51,11 @@ void main() {
   float k = fract(aSeed.x * 13.7 + aSeed.w * 3.1);
   size = 0.025 + 0.035 * aSeed.y + 0.07 * pow(k, 6.0);
   // The weather sets how many flakes are falling right now.
-  float shown = step(fract(aSeed.z * 7.31 + aSeed.y * 2.7), uFall);
+  float pick = fract(aSeed.z * 7.31 + aSeed.y * 2.7), shown = step(pick, uFall);
   vAlpha = edge * 0.9 * shown;
   #ifdef NEAR
     size = 0.14 + 0.22 * aSeed.y;
-    vAlpha = edge * 0.28 * shown;
+    vAlpha = edge * 0.28 * step(pick, min(uFall, 0.5));   // (never a face full of them)
     vSoft = 1.0;
   #else
     vSoft = 0.0;
@@ -95,7 +95,7 @@ function makePoints(count, box, defines) {
   geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
   const uniforms = {
     uTime: { value: 0 }, uScale: { value: 800 }, uGust: { value: 0 }, uGround: { value: 0 }, uFall: { value: 1 },
-    uCam: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() },
+    uCam: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() },   // (uWind: how far the wind has carried things; uVel: its velocity now)
     uBox: { value: box }, uColor: { value: new THREE.Color('#ffffff') },
     uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector3()) }, uLampCount: { value: 0 },
   };
@@ -138,7 +138,7 @@ export class Flakes {
       u.uFall.value = this.wind.snowfall ?? 1;
       u.uGround.value = groundZ;
       u.uCam.value.copy(camera.position);
-      u.uWind.value.copy(this.wind.offset);
+      u.uWind.value.copy(this.wind.offset); u.uVel.value.copy(this.wind.vec);
       u.uColor.value.set(night ? '#dfe8ff' : '#ffffff');
     }
   }

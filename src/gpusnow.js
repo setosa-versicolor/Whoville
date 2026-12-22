@@ -564,7 +564,7 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
 export function makeComputeSnow(map, U, { count = 60000 } = {}) {
   const pos = instancedArray(count, 'vec3'), vel = instancedArray(count, 'vec3');
   const uTime = reference('value', 'float', U.uTime), uGust = reference('value', 'float', U.uGust), uFall = reference('value', 'float', U.uFall);
-  const uCam = reference('value', 'vec3', U.uCam), uWind = reference('value', 'vec3', U.uWind);
+  const uCam = reference('value', 'vec3', U.uCam), uWind = reference('value', 'vec3', U.uWind), uVel = reference('value', 'vec3', U.uVel);   // (how far the wind has blown; how fast it blows now)
   const box = vec3(80, 46, 80), dt = uniform(0.016);
   const sample = mapSampler(map);
   const idx = float(instanceIndex);
@@ -577,8 +577,8 @@ export function makeComputeSnow(map, U, { count = 60000 } = {}) {
     const p = pos.element(instanceIndex), v = vel.element(instanceIndex);
     const h0 = rnd(0), fall = h0.mul(0.9).add(0.55);
     // Swirling turbulence that drifts with the wind, stronger in gusts.
-    const turb = mx_noise_vec3(p.mul(0.09).add(vec3(uTime.mul(0.15), uTime.mul(0.05), 0)).sub(uWind.mul(uTime.mul(0.02)))).mul(uGust.mul(2.2).add(0.7));
-    const target = uWind.mul(rnd(7).mul(0.35).add(0.7)).add(turb).add(vec3(0, fall.negate(), 0));
+    const turb = mx_noise_vec3(p.mul(0.09).add(vec3(uTime.mul(0.15), uTime.mul(0.05), 0)).sub(uWind.mul(0.06))).mul(uGust.mul(2.2).add(0.7));
+    const target = uVel.mul(rnd(7).mul(0.35).add(0.7)).add(turb).add(vec3(0, fall.negate(), 0));
     v.assign(v.add(target.sub(v).mul(float(1).sub(exp(dt.mul(-2.5))))));
     p.assign(p.add(v.mul(dt)));
     // Keep each flake within the box round the camera (wrap sideways).
