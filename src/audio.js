@@ -1,7 +1,7 @@
 // Sound: everything made on the spot with Web Audio (no sound files). Crunchy footsteps, thumps,
 // jingles, shrieks and whistles, the wind outdoors, and the band at the Music Hall playing a carol.
 // Browsers (iPhones especially) only let sound start from a tap or key press: unlock() runs on the
-// first one. The 🔊 button turns it all off and on (remembered).
+// first one. The Sound switch in Settings turns it all off and on (remembered).
 
 const KEY = 'hooville.sound';
 const NOTE = (n) => 440 * 2 ** ((n - 69) / 12);

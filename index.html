@@ -96,8 +96,12 @@
   .big { display: block; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 14px 16px; margin: 10px 0; font: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); cursor: pointer; }
   .big b { display: block; font-size: 18px; margin-bottom: 2px; }
   .big span { font-size: 13px; opacity: 0.8; }
-  #coolBtn { padding: 10px 16px; } #coolBtn b { font-size: 15px; }
-  #coolBtn[aria-pressed="true"] { background: rgba(110, 190, 255, 0.28); }
+  .set { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 11px 16px; margin: 8px 0; font: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); cursor: pointer; }
+  .set > span { flex: 1; } .set b { display: block; font-size: 16px; } .set small { display: block; font-size: 13px; line-height: 1.35; opacity: 0.8; margin-top: 1px; }
+  .set i { display: none; }
+  .set[role="switch"] i { display: block; flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.22); transition: background 0.15s; }
+  .set i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .set[aria-checked="true"] i { background: #5cab45; } .set[aria-checked="true"] i::after { transform: translateX(18px); }
   .big.primary { background: linear-gradient(135deg, #3f8f3a, #2f6b33); }
   .big.locked { opacity: 0.45; cursor: default; }
   .big .tag { float: right; font-size: 12px; opacity: 0.85; }
@@ -185,73 +189,73 @@
     "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
     "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
     "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-    "./src/audio.js": "./src/audio.js?v=5f93c5d95f",
-    "./src/buildmat.js": "./src/buildmat.js?v=5f93c5d95f",
-    "./src/character.js": "./src/character.js?v=5f93c5d95f",
-    "./src/chuck.js": "./src/chuck.js?v=5f93c5d95f",
-    "./src/chuckhands.js": "./src/chuckhands.js?v=5f93c5d95f",
-    "./src/chuckhead.js": "./src/chuckhead.js?v=5f93c5d95f",
-    "./src/chuckreal.js": "./src/chuckreal.js?v=5f93c5d95f",
-    "./src/chuckrealize.js": "./src/chuckrealize.js?v=5f93c5d95f",
-    "./src/chuckscarf.js": "./src/chuckscarf.js?v=5f93c5d95f",
-    "./src/chunks.js": "./src/chunks.js?v=5f93c5d95f",
-    "./src/clockworks.js": "./src/clockworks.js?v=5f93c5d95f",
-    "./src/flycam.js": "./src/flycam.js?v=5f93c5d95f",
-    "./src/game.js": "./src/game.js?v=5f93c5d95f",
-    "./src/gpu.js": "./src/gpu.js?v=5f93c5d95f",
-    "./src/gpufx.js": "./src/gpufx.js?v=5f93c5d95f",
-    "./src/gpuglass.js": "./src/gpuglass.js?v=5f93c5d95f",
-    "./src/gpulights.js": "./src/gpulights.js?v=5f93c5d95f",
-    "./src/gpumats.js": "./src/gpumats.js?v=5f93c5d95f",
-    "./src/gpumem.js": "./src/gpumem.js?v=5f93c5d95f",
-    "./src/gpusnow.js": "./src/gpusnow.js?v=5f93c5d95f",
-    "./src/gputrees.js": "./src/gputrees.js?v=5f93c5d95f",
-    "./src/gpuwalls.js": "./src/gpuwalls.js?v=5f93c5d95f",
-    "./src/grotto.js": "./src/grotto.js?v=5f93c5d95f",
-    "./src/heist.js": "./src/heist.js?v=5f93c5d95f",
-    "./src/houses.js": "./src/houses.js?v=5f93c5d95f",
-    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=5f93c5d95f",
-    "./src/impostors.js": "./src/impostors.js?v=5f93c5d95f",
-    "./src/lairmats.js": "./src/lairmats.js?v=5f93c5d95f",
-    "./src/landmarks.js": "./src/landmarks.js?v=5f93c5d95f",
-    "./src/layout.js": "./src/layout.js?v=5f93c5d95f",
-    "./src/locomotion.js": "./src/locomotion.js?v=5f93c5d95f",
-    "./src/main.js": "./src/main.js?v=5f93c5d95f",
-    "./src/markers.js": "./src/markers.js?v=5f93c5d95f",
-    "./src/market.js": "./src/market.js?v=5f93c5d95f",
-    "./src/marquee.js": "./src/marquee.js?v=5f93c5d95f",
-    "./src/missionkit.js": "./src/missionkit.js?v=5f93c5d95f",
-    "./src/missions.js": "./src/missions.js?v=5f93c5d95f",
-    "./src/musichall.js": "./src/musichall.js?v=5f93c5d95f",
-    "./src/nightwatch.js": "./src/nightwatch.js?v=5f93c5d95f",
-    "./src/portal.js": "./src/portal.js?v=5f93c5d95f",
-    "./src/post.js": "./src/post.js?v=5f93c5d95f",
-    "./src/ragdoll.js": "./src/ragdoll.js?v=5f93c5d95f",
-    "./src/sdf.js": "./src/sdf.js?v=5f93c5d95f",
-    "./src/shadowlod.js": "./src/shadowlod.js?v=5f93c5d95f",
-    "./src/skis.js": "./src/skis.js?v=5f93c5d95f",
-    "./src/smoke.js": "./src/smoke.js?v=5f93c5d95f",
-    "./src/snow/contact.js": "./src/snow/contact.js?v=5f93c5d95f",
-    "./src/snow/flakes.js": "./src/snow/flakes.js?v=5f93c5d95f",
-    "./src/snow/layer.js": "./src/snow/layer.js?v=5f93c5d95f",
-    "./src/snow/look.js": "./src/snow/look.js?v=5f93c5d95f",
-    "./src/snow/particles.js": "./src/snow/particles.js?v=5f93c5d95f",
-    "./src/snow/settle.js": "./src/snow/settle.js?v=5f93c5d95f",
-    "./src/snow/trail.js": "./src/snow/trail.js?v=5f93c5d95f",
-    "./src/snow/wind.js": "./src/snow/wind.js?v=5f93c5d95f",
-    "./src/snowballs.js": "./src/snowballs.js?v=5f93c5d95f",
-    "./src/story.js": "./src/story.js?v=5f93c5d95f",
-    "./src/toboggan.js": "./src/toboggan.js?v=5f93c5d95f",
-    "./src/touch.js": "./src/touch.js?v=5f93c5d95f",
-    "./src/townhouse.js": "./src/townhouse.js?v=5f93c5d95f",
-    "./src/townsfolk.js": "./src/townsfolk.js?v=5f93c5d95f",
-    "./src/townsperson.js": "./src/townsperson.js?v=5f93c5d95f",
-    "./src/util3d.js": "./src/util3d.js?v=5f93c5d95f",
-    "./src/wallvariants.js": "./src/wallvariants.js?v=5f93c5d95f",
-    "./src/weld.js": "./src/weld.js?v=5f93c5d95f",
-    "./src/whimsy.js": "./src/whimsy.js?v=5f93c5d95f",
-    "./src/world.js": "./src/world.js?v=5f93c5d95f",
-    "./src/xmastree.js": "./src/xmastree.js?v=5f93c5d95f"
+    "./src/audio.js": "./src/audio.js?v=095d2f8237",
+    "./src/buildmat.js": "./src/buildmat.js?v=095d2f8237",
+    "./src/character.js": "./src/character.js?v=095d2f8237",
+    "./src/chuck.js": "./src/chuck.js?v=095d2f8237",
+    "./src/chuckhands.js": "./src/chuckhands.js?v=095d2f8237",
+    "./src/chuckhead.js": "./src/chuckhead.js?v=095d2f8237",
+    "./src/chuckreal.js": "./src/chuckreal.js?v=095d2f8237",
+    "./src/chuckrealize.js": "./src/chuckrealize.js?v=095d2f8237",
+    "./src/chuckscarf.js": "./src/chuckscarf.js?v=095d2f8237",
+    "./src/chunks.js": "./src/chunks.js?v=095d2f8237",
+    "./src/clockworks.js": "./src/clockworks.js?v=095d2f8237",
+    "./src/flycam.js": "./src/flycam.js?v=095d2f8237",
+    "./src/game.js": "./src/game.js?v=095d2f8237",
+    "./src/gpu.js": "./src/gpu.js?v=095d2f8237",
+    "./src/gpufx.js": "./src/gpufx.js?v=095d2f8237",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=095d2f8237",
+    "./src/gpulights.js": "./src/gpulights.js?v=095d2f8237",
+    "./src/gpumats.js": "./src/gpumats.js?v=095d2f8237",
+    "./src/gpumem.js": "./src/gpumem.js?v=095d2f8237",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=095d2f8237",
+    "./src/gputrees.js": "./src/gputrees.js?v=095d2f8237",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=095d2f8237",
+    "./src/grotto.js": "./src/grotto.js?v=095d2f8237",
+    "./src/heist.js": "./src/heist.js?v=095d2f8237",
+    "./src/houses.js": "./src/houses.js?v=095d2f8237",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=095d2f8237",
+    "./src/impostors.js": "./src/impostors.js?v=095d2f8237",
+    "./src/lairmats.js": "./src/lairmats.js?v=095d2f8237",
+    "./src/landmarks.js": "./src/landmarks.js?v=095d2f8237",
+    "./src/layout.js": "./src/layout.js?v=095d2f8237",
+    "./src/locomotion.js": "./src/locomotion.js?v=095d2f8237",
+    "./src/main.js": "./src/main.js?v=095d2f8237",
+    "./src/markers.js": "./src/markers.js?v=095d2f8237",
+    "./src/market.js": "./src/market.js?v=095d2f8237",
+    "./src/marquee.js": "./src/marquee.js?v=095d2f8237",
+    "./src/missionkit.js": "./src/missionkit.js?v=095d2f8237",
+    "./src/missions.js": "./src/missions.js?v=095d2f8237",
+    "./src/musichall.js": "./src/musichall.js?v=095d2f8237",
+    "./src/nightwatch.js": "./src/nightwatch.js?v=095d2f8237",
+    "./src/portal.js": "./src/portal.js?v=095d2f8237",
+    "./src/post.js": "./src/post.js?v=095d2f8237",
+    "./src/ragdoll.js": "./src/ragdoll.js?v=095d2f8237",
+    "./src/sdf.js": "./src/sdf.js?v=095d2f8237",
+    "./src/shadowlod.js": "./src/shadowlod.js?v=095d2f8237",
+    "./src/skis.js": "./src/skis.js?v=095d2f8237",
+    "./src/smoke.js": "./src/smoke.js?v=095d2f8237",
+    "./src/snow/contact.js": "./src/snow/contact.js?v=095d2f8237",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=095d2f8237",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=095d2f8237",
+    "./src/snow/look.js": "./src/snow/look.js?v=095d2f8237",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=095d2f8237",
+    "./src/snow/settle.js": "./src/snow/settle.js?v=095d2f8237",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=095d2f8237",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=095d2f8237",
+    "./src/snowballs.js": "./src/snowballs.js?v=095d2f8237",
+    "./src/story.js": "./src/story.js?v=095d2f8237",
+    "./src/toboggan.js": "./src/toboggan.js?v=095d2f8237",
+    "./src/touch.js": "./src/touch.js?v=095d2f8237",
+    "./src/townhouse.js": "./src/townhouse.js?v=095d2f8237",
+    "./src/townsfolk.js": "./src/townsfolk.js?v=095d2f8237",
+    "./src/townsperson.js": "./src/townsperson.js?v=095d2f8237",
+    "./src/util3d.js": "./src/util3d.js?v=095d2f8237",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=095d2f8237",
+    "./src/weld.js": "./src/weld.js?v=095d2f8237",
+    "./src/whimsy.js": "./src/whimsy.js?v=095d2f8237",
+    "./src/world.js": "./src/world.js?v=095d2f8237",
+    "./src/xmastree.js": "./src/xmastree.js?v=095d2f8237"
   }
 }
 </script>
@@ -276,7 +280,6 @@
   <button class="big primary" id="pickGame"><b>Game mode</b><span>Levels to beat: pilfer, deliver, beat the clock.</span></button>
   <button class="big" id="pickFree"><b>Free roam</b><span>Wander the town by day or night, no clock.</span></button>
   <button class="big" id="pickSki"><b>Ski Curmudgeon</b><span>Down the mountain, off the big jump, and wipe out in style.</span></button>
-  <button class="big" id="coolBtn" aria-pressed="false"><b>Cool mode <span class="tag" id="coolState">Off</span></b><span>30 frames a second: a little less smooth, but cooler and easier on the battery.</span></button>
   <button id="pickStory" style="margin-top:8px;font-size:13px">▶ The story</button>
   <button id="crashBtn" style="display:none;margin-top:8px;font-size:12px;opacity:.8">Crash reports</button>
 </div></div>
@@ -285,6 +288,14 @@
   <div id="levelsTotal"></div>
   <div id="levelList"></div>
   <div class="row"><button id="levelsBack">Back</button></div>
+</div></div>
+<div id="settings" class="overlay"><div class="card">
+  <h2>Settings</h2>
+  <button class="set" id="setSound" role="switch" aria-checked="true"><span><b>Sound</b></span><i></i></button>
+  <button class="set" id="setCool" role="switch" aria-checked="false"><span><b>Cool mode</b><small>30 frames a second: cooler, and easier on the battery. Off is smoother.</small></span><i></i></button>
+  <button class="set" id="setInfo" role="switch" aria-checked="false"><span><b>Details panel</b><small>Where you are, the time, the wind and houses pilfered.</small></span><i></i></button>
+  <button class="set" id="setHelp"><span><b>How to play</b></span>›</button>
+  <div class="row"><button id="setDone">Done</button></div>
 </div></div>
 <div id="intro" class="overlay"><div class="card">
   <h2>How to play</h2>
@@ -321,12 +332,10 @@
   <div class="row"><button id="resMenu">Levels</button><button id="resRetry">Retry</button><button class="primary" id="resNext">Next level</button></div>
 </div></div>
 <div id="topbar">
-  <button id="tbHelp" title="How to play">?</button>
-  <button id="tbInfo" title="Details">i</button>
   <button id="tbMap" title="Map">🗺</button>
   <button id="tbTravel" data-free title="Travel">✈︎</button>
   <button id="tbNight" data-free title="Day / night">☀︎</button>
-  <button id="tbSound" title="Sound on / off">🔊</button>
+  <button id="tbSettings" title="Settings" aria-label="Settings">⚙︎</button>
   <button id="tbMenu" title="Menu">☰</button>
 </div>
 <div id="hud"><div><span class="t" id="hudTime">0:00</span> <span class="nm" id="hudName"></span></div><div id="hudGoals"></div></div>
@@ -461,6 +470,6 @@
   console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
 })();
 </script>
-<script type="module" src="./src/main.js?v=5f93c5d95f"></script>
+<script type="module" src="./src/main.js?v=095d2f8237"></script>
 </body>
 </html>

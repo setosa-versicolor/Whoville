@@ -607,14 +607,14 @@ function adaptResolution() {
 
 // ---------- loop ----------
 const timer = new THREE.Clock();
-// Cool mode (a switch in the menu, remembered): see frame().
+// Cool mode (in Settings, remembered; on unless turned off on phones): see frame().
 let coolMode = false, coolAt = 0;
 function setCool(on, keep = true) {
   coolMode = on; res.ft = on ? 1 / 30 : 1 / 60; res.slow = res.fast = 0; res.hold = Math.max(res.hold, 2.5); res.check = null;
-  $('coolBtn').setAttribute('aria-pressed', on); $('coolState').textContent = on ? 'On' : 'Off';
-  if (keep) try { localStorage.setItem('hooville.cool', on ? '1' : '0'); } catch { /* private mode */ }
+  $('setCool').setAttribute('aria-checked', on);
+  if (keep) try { localStorage.setItem('hooville.cool30', on ? '1' : '0'); } catch { /* private mode */ }
 }
-{ let on = params.get('cool') === '1'; if (!params.has('cool')) try { on = localStorage.getItem('hooville.cool') === '1'; } catch { /* private mode */ } setCool(on, false); }
+{ let v = params.get('cool'); if (v == null) try { v = localStorage.getItem('hooville.cool30'); } catch { /* private mode */ } setCool(v == null ? lite : v === '1', false); }
 let t = 0;
 function frame() {
   // (Behind the loading screen while shaders are built: nothing drawn, the clock held.)
@@ -978,7 +978,7 @@ game = new Game({ L, scene, player, heist, houses, onReset: () => {
   changeMode('night');
 } });
 game.missions = missions; game.folk = folk; missions.ctx.game = game;
-const overlays = ['menu', 'levels', 'intro', 'result', 'brief'];
+const overlays = ['menu', 'settings', 'levels', 'intro', 'result', 'brief'];
 const show = (id) => { for (const o of overlays) $(o).classList.toggle('on', o === id); paused = !!id || !playMode; menuUp = !!id; };
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function syncTopbar() {
@@ -986,9 +986,9 @@ function syncTopbar() {
   document.body.classList.toggle('game', playMode === 'game');
   document.body.classList.toggle('ski', playMode === 'ski');
   $('tbNight').textContent = mode === 'night' ? '☀︎' : '☾';
-  $('tbSound').textContent = sound.on ? '🔊' : '🔇';
+  $('setSound').setAttribute('aria-checked', sound.on);
   $('tbMap').classList.toggle('on', minimap.classList.contains('on'));
-  $('tbInfo').classList.toggle('on', $('status').classList.contains('on'));
+  $('setInfo').setAttribute('aria-checked', $('status').classList.contains('on'));
 }
 function toggleMap() { minimap.classList.toggle('on'); minimap.classList.remove('big'); syncTopbar(); }
 function updateHud() {
@@ -1071,7 +1071,6 @@ function tapScroll(el, fn) {
   el.addEventListener('pointerleave', () => { down = null; });
   el.addEventListener('pointerup', (e) => { if (down?.id !== e.pointerId) return; down = null; e.preventDefault(); e.stopPropagation(); fn(); });
 }
-tapScroll($('coolBtn'), () => setCool(!coolMode));   // (the menu scrolls on a phone held sideways)
 tap($('pickFree'), startFree);
 tap($('pickSki'), startSki);
 tap($('pickGame'), openLevels);
@@ -1082,12 +1081,16 @@ addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') &&
 tap($('resRetry'), () => startLevel(game.level.id));
 tap($('resNext'), () => startLevel(game.level.id + 1));
 tap($('resMenu'), () => { game.stop(); playMode = null; syncTopbar(); openLevels(); });
-tap($('tbHelp'), openIntro);
-tap($('tbInfo'), () => { $('status').classList.toggle('on'); syncTopbar(); });
+tap($('tbSettings'), () => show('settings'));
+// (On release: the card scrolls on a phone held sideways.)
+tapScroll($('setSound'), () => { sound.unlock(); sound.setOn(!sound.on); syncTopbar(); });
+tapScroll($('setCool'), () => setCool(!coolMode));
+tapScroll($('setInfo'), () => { $('status').classList.toggle('on'); syncTopbar(); });
+tapScroll($('setHelp'), openIntro);
+tapScroll($('setDone'), () => show(null));
 tap($('tbMap'), toggleMap);
 tap($('tbTravel'), () => actions.travel());
 tap($('tbNight'), () => actions.night());
-tap($('tbSound'), () => { sound.unlock(); sound.setOn(!sound.on); syncTopbar(); });
 tap($('tbMenu'), () => { game.stop(); skiRun.stop(); playMode = null; syncTopbar(); openMenu(); });
 // The opening: the poem, flying over the town to Chuck (story.js). First visit, or Menu → The story.
 const story = makeStory({ L, camera, player });
