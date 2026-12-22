@@ -60,27 +60,23 @@ export async function warmUp(scene, renderer, draw, onStep) {
   const list = [];
   scene.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine || o.isSprite) && o.visible) list.push(o); });
   const inList = new Set(list);
-  const culled = list.map((o) => o.frustumCulled);
-  for (const o of list) { o.visible = false; o.frustumCulled = false; }
   const sizeOf = (o) => { if (!o.geometry) return 0; const bufs = new Set(attrsOf(o.geometry).map((a) => (a.isInterleavedBufferAttribute ? a.data : a))); let b = 0; for (const x of bufs) b += x.array?.byteLength ?? 0; return b; };
   const BATCH = 24e6, MAX_N = 250;
   let freed = 0, i = 0;
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
-  try {
-    while (i < list.length) {
-      const batch = []; let bytes = 0;
-      while (i < list.length && (bytes < BATCH && batch.length < MAX_N || !batch.length)) { const o = list[i++]; batch.push(o); bytes += sizeOf(o); }
-      // Show this slice (and any of our meshes it hangs under), draw it, hide it again.
-      const shown = [];
-      for (const o of batch) for (let p = o; p; p = p.parent) if (inList.has(p) && !p.visible) { p.visible = true; shown.push(p); }
-      draw();
-      for (const o of shown) o.visible = false;
-      freed += freeUploaded(scene, renderer);
-      onStep?.(i / list.length);
-      await frame();
-    }
-  } finally {
-    list.forEach((o, k) => { o.visible = true; o.frustumCulled = culled[k]; });
+  while (i < list.length) {
+    const batch = []; let bytes = 0;
+    while (i < list.length && (bytes < BATCH && batch.length < MAX_N || !batch.length)) { const o = list[i++]; batch.push(o); bytes += sizeOf(o); }
+    // Show only this slice (and any of our meshes it hangs under), draw it, and put everything back at once:
+    // on the change of day to night the game goes on between slices, and may show or hide things itself.
+    const show = new Set();
+    for (const o of batch) for (let p = o; p; p = p.parent) if (inList.has(p)) show.add(p);
+    const was = list.map((o) => [o.visible, o.frustumCulled]);
+    for (const o of list) { o.visible = o.visible && show.has(o); o.frustumCulled = false; }
+    try { draw(); } finally { list.forEach((o, k) => { [o.visible, o.frustumCulled] = was[k]; }); }
+    freed += freeUploaded(scene, renderer);
+    onStep?.(i / list.length);
+    await frame();
   }
   return freed;
 }

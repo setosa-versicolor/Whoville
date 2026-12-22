@@ -1123,11 +1123,7 @@ warmLights = async (night, onStep) => {
   const draw = () => { sun.shadow.needsUpdate = true; post.render(0); };   // (its shadows too, though a phone's aren't redrawn every frame)
   try {
     if (!(memSave && renderer.backend?.isWebGPUBackend)) { draw(); return 0; }   // (at least what's in view)
-    if (warmed.size === 1) return await warmUp(scene, renderer, draw, onStep);
-    // The other set, later: its data is on the GPU already, so all in one go (nothing else runs meanwhile).
-    const all = []; scene.traverse((o) => { if (o.frustumCulled) { all.push(o); o.frustumCulled = false; } });
-    try { draw(); } finally { for (const o of all) o.frustumCulled = true; }
-    return 0;
+    return await warmUp(scene, renderer, draw, onStep);
   } catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); return 0; }
   finally { renderer.setPixelRatio(dpr); resize(); }
 };
