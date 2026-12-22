@@ -4,6 +4,7 @@ import { V, rng, tint, clean } from './util3d.js';
 import { applySnowLook } from './snow/look.js';
 import { buildLot } from './townhouse.js';
 import { buildMarquee } from './marquee.js';
+import { mergeWelded, welder } from './weld.js';
 import { makeBuildingMaterials, prepParts, setSurf, SURF, moveSwing } from './buildmat.js';
 import { buildAtlas, impostorMesh, DITHER_GLSL } from './impostors.js';
 import { chimneySmoke } from './smoke.js';
@@ -129,7 +130,9 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   // Patterned walls and glass windows (see buildmat.js).
   const mats = makeBuildingMaterials({ relief: !lite });
   const bodyMat = mats.body, glowMat = mats.glass;
-  const bodies = [], glows = [], snows = [];
+  // (The pieces are welded together as they're made, and let go: see weld.js. Only the glass is kept a
+  // while, for glassSources, and the WebGL impostors' pieces.)
+  const bodies = welder(), glows = [], snows = welder(), keepParts = !!impostors && impostors !== 'gpu';
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), L.houses.length);
   const m = new THREE.Matrix4();
   const placeOf = (h) => new THREE.Matrix4().compose(V(h.x, h.y, h.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), h.facing), new THREE.Vector3(1, 1, 1));
@@ -169,9 +172,9 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     pushDrifts(parts.drifts, place);
     if (parts.solids) parts.solids.core = parts.core;
     pushSolids(parts.solids, place, h);
-    for (const g of parts.body) bodies.push(moveSwing(g.applyMatrix4(place)));
+    for (const g of parts.body) bodies.add(moveSwing(g.applyMatrix4(place)));
     for (const g of parts.glow) glows.push(g.applyMatrix4(place));
-    for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.push(g.applyMatrix4(place)); }
+    for (const g of parts.snow) { if (g.attributes.color) g.deleteAttribute('color'); snows.add(g.applyMatrix4(place)); }
     h.height = parts.height;
     setCap(h, parts.cap, place);
     if (parts.smoke) smokeTops.push(parts.smoke.clone().applyMatrix4(place));
@@ -182,7 +185,12 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   const addLot = (b, kind) => {
     const wc = nearest(W_CLASSES, b.w), dc = nearest(D_CLASSES, b.d), v = hashStr(b.id) % VARIANTS;
     const key = `${kind}-${wc}-${dc}-${v}`;
-    if (!protos.has(key)) protos.set(key, { parts: prepParts(buildLot(`proto-${key}`, { w: wc, d: dc }, kind)), list: [] });
+    if (!protos.has(key)) {
+      const parts = prepParts(buildLot(`proto-${key}`, { w: wc, d: dc }, kind));
+      for (const g of parts.snow) if (g.attributes.color) g.deleteAttribute('color');
+      protos.set(key, { parts, geo: { body: mergeWelded(parts.body), glow: mergeWelded(parts.glow), snow: mergeWelded(parts.snow) }, list: [] });
+      if (!keepParts) parts.body = parts.snow = [];
+    }
     const p = protos.get(key);
     const sx = b.d / dc, sz = b.w / wc;
     const mtx = placeOf(b).multiply(new THREE.Matrix4().makeScale(sx, 1, sz));
@@ -222,25 +230,23 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   }
 
   const group = new THREE.Group();
-  const bodyMesh = new THREE.Mesh(mergeGeometries(bodies), bodyMat);
+  const bodyMesh = new THREE.Mesh(bodies.done(), bodyMat);
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
-  const snowMesh = new THREE.Mesh(mergeGeometries(snows), ROOF_SNOW);
+  const snowMesh = new THREE.Mesh(snows.done(), ROOF_SNOW);
   snowMesh.castShadow = true; snowMesh.receiveShadow = true;
   lights.visible = false;   // (the old pilfer-status balls; floating tags mark houses now: markers.js)
-  group.add(bodyMesh, new THREE.Mesh(mergeGeometries(glows), glowMat), snowMesh, lights);
+  group.add(bodyMesh, new THREE.Mesh(mergeWelded(glows), glowMat), snowMesh, lights);
   // Full-detail instances (only the ones near the camera are drawn; see updateLOD).
   const lotBody = dithered(bodyMat), lotGlow = dithered(glowMat), lotSnow = dithered(ROOF_SNOW);
   for (const p of protos.values()) {
     const n = p.list.length;
-    const mk = (geoms, mat) => {
-      const g = mergeGeometries(geoms);
+    const mk = (g, mat) => {
       g.setAttribute('aFade', p.fade);
       g.computeBoundingSphere();   // (for culling the instances, below; worked out while the positions are here)
       const im = new THREE.InstancedMesh(g, mat, n); im.count = 0; return im;
     };
-    for (const g of p.parts.snow) if (g.attributes.color) g.deleteAttribute('color');
     p.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage);
-    p.meshes = { body: mk(p.parts.body, lotBody), glow: mk(p.parts.glow, lotGlow), snow: mk(p.parts.snow, lotSnow) };
+    p.meshes = { body: mk(p.geo.body, lotBody), glow: mk(p.geo.glow, lotGlow), snow: mk(p.geo.snow, lotSnow) };
     p.slot = []; p.lastK = 0;   // which building each instance showed last frame (so unchanged ones aren't re-sent)
     p.meshes.body.castShadow = p.meshes.body.receiveShadow = true;
     p.meshes.snow.castShadow = true;
@@ -250,7 +256,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
   // Impostors for everything further away: snapshots of each prototype, drawn as cards.
   // (Without impostors, on the WebGPU path until they're ported, every building is full detail.)
   // impostors: true (WebGL), 'gpu' (the WebGPU renderer's version), or false (full detail everywhere).
-  const protoMap = new Map([...protos].map(([k, p]) => [k, { parts: p.parts }])), mats3 = { body: bodyMat, glow: glowMat, snow: ROOF_SNOW };
+  const protoMap = new Map([...protos].map(([k, p]) => [k, { parts: p.parts, geo: p.geo }])), mats3 = { body: bodyMat, glow: glowMat, snow: ROOF_SNOW };
   const gpuImp = impostors === 'gpu' ? await import('./impostors-gpu.js') : null;
   const atlas = gpuImp ? await gpuImp.buildAtlasGPU(renderer, protoMap, mats3, { lite }) : impostors ? buildAtlas(renderer, protoMap, mats3, { lite }) : null;
   const all = [...protos.entries()].flatMap(([k, p]) => p.list.map((it) => ({ ...it, key: k, p })));
@@ -352,7 +358,7 @@ export async function buildHouses(L, { lite = false, renderer, impostors = true 
     // with the placement of every building using it, and the merged one-off buildings' glass.
     // The pieces each building was put together from: once the window light and bulb halos have read them
     // (at load), they're just memory. (The merged meshes and the impostors are what's drawn.)
-    releaseBuild() { bodies.length = 0; glows.length = 0; snows.length = 0; for (const p of protos.values()) { p.parts.body = []; p.parts.glow = []; p.parts.snow = []; } },
+    releaseBuild() { glows.length = 0; for (const p of protos.values()) { p.parts.body = []; p.parts.glow = []; p.parts.snow = []; } },
     glassSources: () => ({ protos: [...protos.values()].map((p) => ({ glow: p.parts.glow, mtxs: p.list.map((i) => i.mtx) })), merged: glows }),
     stats: () => ({ prototypes: protos.size, near: all.filter((i) => i.fade > 0).length, far: cards?.geometry.instanceCount ?? 0, total: all.length }),
     setNight(on) {

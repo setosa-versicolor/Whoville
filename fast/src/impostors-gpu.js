@@ -20,7 +20,6 @@ export function fadeMask(card) {
   const f = varying(attribute('aFade', 'float')), b = bayer4();
   return card ? f.lessThanEqual(0.001).or(f.lessThanEqual(b)) : f.greaterThanEqual(0.999).or(f.greaterThan(b));
 }
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export async function buildAtlasGPU(renderer, protos, materials, { lite = false } = {}) {
   const size = lite ? 2048 : 4096;
@@ -57,12 +56,16 @@ export async function buildAtlasGPU(renderer, protos, materials, { lite = false 
   let old = [];
   const info = new Map();
   for (const [pi, k] of keys.entries()) {
-    const { parts } = protos.get(k);
-    body.geometry = mergeGeometries(parts.body); glow.geometry = mergeGeometries(parts.glow); snow.geometry = mergeGeometries(parts.snow);
+    const { geo } = protos.get(k);
+    // (The finished buildings' own data, in geometries of our own: the instances' fades aren't wanted here.)
+    for (const [m, g] of [[body, geo.body], [glow, geo.glow], [snow, geo.snow]]) {
+      m.geometry = new THREE.BufferGeometry(); m.geometry.setIndex(g.index);
+      for (const [n, a] of Object.entries(g.attributes)) if (!a.isInstancedBufferAttribute) m.geometry.setAttribute(n, a);
+    }
     const box = new THREE.Box3().setFromObject(group);
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
     let rxz = 0;
-    for (const m of [body, snow]) { const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i += 3) rxz = Math.max(rxz, Math.hypot(p.getX(i) - cx, p.getZ(i) - cz)); }
+    for (const m of [body, snow]) { const p = m.geometry.attributes.position, ix = m.geometry.index.array; for (let i = 0; i < ix.length; i += 3) rxz = Math.max(rxz, Math.hypot(p.getX(ix[i]) - cx, p.getZ(ix[i]) - cz)); }
     const bottom = -0.4, H = box.max.y - bottom;
     const s = Math.max((2 * rxz * 1.08) / TW, (H * 1.06) / TH), fw = TW * s, fh = TH * s;
     Object.assign(cam, { left: -fw / 2, right: fw / 2, bottom: -fh / 2, top: fh / 2 }); cam.updateProjectionMatrix();
