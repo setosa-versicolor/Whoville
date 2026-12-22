@@ -84,6 +84,31 @@ function markSteps(data, W, nx, ny) {
   }
 }
 
+// Snow ends at a wall instead of stretching down it. A map cell whose corners differ by more
+// than CLIFF has a wall in it. It's two triangles, the same two the ground is drawn with (see
+// L.terrainHeight): one that's nearly level (within LEDGE) is ground beside the wall, with snow on
+// it; else it's wall, and there the snow slips inside the hill just past the top edge and stays
+// inside down to the level of the snow at the foot, which runs on into the wall (see mapSampler).
+// Along the top it thins to a few centimetres, so it ends in a soft edge there, not a sheet hanging
+// over; and on ground steep all over, a wall above and below, there's none.
+const CLIFF = 1.0, LEDGE = 0.6;
+function endAtWalls(data, W, nx, ny) {
+  const upper = new Uint8Array(nx * ny), foot = new Uint8Array(nx * ny);
+  for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    const tri = [0, 1].map((far) => { const c = [[i + far, j + far], [i + 1, j], [i, j + 1]], z = c.map(([a, b]) => data[(b * W + a) * 4]), lo = Math.min(...z); return { c, z, lo, range: Math.max(...z) - lo }; });
+    if (Math.max(tri[0].range, tri[1].range) <= CLIFF) continue;
+    for (const { c, z, lo, range } of tri) {
+      if (range <= LEDGE) continue;
+      c.forEach(([a, b], k) => { (z[k] - lo > 0.3 ? upper : foot)[b * nx + a] = 1; });
+    }
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const n = j * nx + i, k = (j * W + i) * 4;
+    if (upper[n]) data[k + 1] = foot[n] ? -0.3 : Math.min(data[k + 1], 0.07);
+    data[k + 3] = -1;   // (this map's walls are dealt with here, not by steepness: see colorNode)
+  }
+}
+
 // Snow smooths what's under it: soften the small landings and kinks of the streets' surface
 // (they would show as creases along the map's grid), but never across a wall or a step.
 function smoothStreets(data, W, nx, ny) {
@@ -131,6 +156,7 @@ export function bakeSnowMap(L) {
   }
   markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);
+  endAtWalls(data, W, G.nx, G.ny);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
@@ -139,7 +165,8 @@ export function bakeSnowMap(L) {
 
 // Bilinear sample of the map at three.js (x, z) (world y = -z), by hand (float textures need
 // not be filterable everywhere): the fine part inside its bounds, the coarse part beyond.
-function mapSampler({ tex, fine: F, coarse: C, ski: K }) {
+// (walls: with the snow ending at walls, for the cover: 'mesh' for its vertices, 'pixel' for its pixels.)
+function mapSampler({ tex, fine: F, coarse: C, ski: K }, walls = false) {
   const fx1 = F.x0 + (F.nx - 2) * F.s, fy1 = F.y0 + (F.ny - 2) * F.s;
   const kx1 = K.x0 + (K.nx - 2) * K.s, ky1 = K.y0 + (K.ny - 2) * K.s;
   return (xz) => {
@@ -152,7 +179,21 @@ function mapSampler({ tex, fine: F, coarse: C, ski: K }) {
     const fx = clamp(wx.sub(x0).div(s), 0, nx.sub(1.001)), fy = clamp(wy.sub(y0).div(s), 0, ny.sub(1.001));
     const i = floor(fx), j = floor(fy), u = fx.sub(i), v = fy.sub(j);
     const at = (di, dj) => textureLoad(tex, ivec2(int(i).add(di), int(j).add(dj).add(r0)));
-    return mix(mix(at(0, 0), at(1, 0), u), mix(at(0, 1), at(1, 1), u), v);
+    const a = at(0, 0), b = at(1, 0), c = at(0, 1), e = at(1, 1), m = mix(mix(a, b, u), mix(c, e, u), v);
+    if (!walls) return m;
+    // In a cell with a wall in it (the fine map's), the triangle this is in: as it is, or if it's the
+    // wall, just inside it, but never below the snow at its foot. (It meets the snow above and below
+    // without a jump, so its edges don't depend on where the mesh's vertices fall.)
+    const near = u.add(v).lessThan(1), o = select(near, a, e), wb = select(near, u, v.oneMinus()), wc = select(near, v, u.oneMinus());
+    const flat = o.xy.mul(float(1).sub(wb).sub(wc)).add(b.xy.mul(wb)).add(c.xy.mul(wc));
+    const lo = min(o.x, min(b.x, c.x)), w = vec3(step(o.x, lo.add(0.3)), step(b.x, lo.add(0.3)), step(c.x, lo.add(0.3)));
+    const range = (p, q, r) => max(p, max(q, r)).sub(min(p, min(q, r)));
+    const split = inF.and(max(range(a.x, b.x, c.x), range(e.x, b.x, c.x)).greaterThan(CLIFF));
+    const dFoot = dot(w, vec3(o.y, b.y, c.y)).div(dot(w, vec3(1))), wt = vec3(float(1).sub(wb).sub(wc), wb, wc);
+    const inside = flat.x.add(dot(wt, mix(vec3(o.y, b.y, c.y), vec3(-0.5), w)));
+    // (For the pixels, just the snow at the foot, and w = -2: see colorNode.)
+    const foot = vec2(walls === 'pixel' ? lo : max(lo, inside.sub(dFoot)), dFoot), wall = split.and(range(o.x, b.x, c.x).greaterThan(LEDGE));
+    return vec4(select(split, select(wall, foot, flat), m.xy), m.z, walls === 'pixel' ? select(wall, float(-2), m.w) : m.w);
   };
 }
 
@@ -312,10 +353,10 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   g.setAttribute('aSpacing', new THREE.BufferAttribute(spacing, 1));
   g.computeBoundingSphere(); g.boundingSphere.radius = 1e5;
   const center = uniform(new THREE.Vector2()), player = uniform(new THREE.Vector2());
-  const sample = mapSampler(map);
+  const plain = mapSampler(map), sample = mapSampler(map, 'mesh'), sampleSnow = mapSampler(map, 'pixel');
   const size = trail.size, tex = trail.texture;
-  if (!/[?&]slump=0/.test(location.search)) trail.slump = makeSlump(sample, trail, player);
-  makeRefill(sample, trail, player);
+  if (!/[?&]slump=0/.test(location.search)) trail.slump = makeSlump(plain, trail, player);
+  makeRefill(plain, trail, player);
   const trailAt = (xz) => textureLevel(tex, vec2(xz.x.div(size), float(1).sub(xz.y.div(size))), 0);
   // The shape the mesh takes: the trail softened over a few centimetres, as loose snow slumps.
   // The walls of a print then lean a little, so the mesh follows them smoothly, without the
@@ -347,23 +388,31 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
   // would come out a different shape each time the mesh moves on with him (the vertices land on
   // different spots), so steep banks seemed to crawl and their edges to grow teeth.
   const dsr = attribute('aSpacing', 'float').mul(0.5);
-  let dSum = m0.y.mul(4);
-  for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) dSum = dSum.add(sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)))).y.mul(w));
+  let dSum = m0.y.mul(4), gLow = m0.x, gHigh = m0.x;
+  for (const [a, b, w] of [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 1], [1, -1, 1], [-1, 1, 1], [-1, -1, 1]]) {
+    const s = sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)).mul(2)));   // (twice as far: as far as the vertices next to it)
+    gLow = min(gLow, s.x); gHigh = max(gHigh, s.x);
+    dSum = dSum.add(sample(xz.add(vec2(dsr.mul(a), dsr.mul(b)))).y.mul(w));
+  }
+  // Beside a wall (1) or not (0): there the mesh steps from one level to the other between two
+  // vertices, and the pixels check that what they draw really lies on the snow.
+  const besideWall = smoothstep(0.6, 0.9, gHigh.sub(gLow).div(max(dsr.mul(2), 1)));
   const d0 = dSum.div(16);
   // The surface before anything pressed into it: walls and steps are judged on this, never on the
   // prints, so the sides of a deep print or trench stay solid snow instead of opening into holes.
   const hBase = m0.x.add(d0).sub(fadeFar(xz).mul(d0.add(0.35)));
   // Pressed down by prints (to 15% of the depth at most), pushed up by rims and mounds.
   // (G below 0: snow that slid away, see makeSlump.)
-  const hC = hBase.sub(d0.mul(clamp(t0.r, 0, 1)).mul(0.85).mul(ft0)).add(clamp(t0.g, d0.div(-0.22), GMAX).mul(0.22).mul(ft0));
+  const hC = hBase.sub(d0.max(0).mul(clamp(t0.r, 0, 1)).mul(0.85).mul(ft0)).add(clamp(t0.g, d0.max(0).div(-0.22), GMAX).mul(0.22).mul(ft0));
   // Packed into one varying: GPUs allow only ~16 values between the vertex and pixel stages, and
   // with the shadow lookups five separate ones overflowed it (the cover then silently didn't draw).
   // (Each value gets its own slot: packing two into one number broke where the GPU blended it
   // between vertices, drawing thin false lines along every step in the packed value.)
-  const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y, m0.z));
+  const vPack = varying(vec4(t0.r.mul(ft0), t0.g.mul(ft0), m0.y.max(0), m0.z));
   // (The normal travels as x and z only, y rebuilt below, to make room for the base height.)
   // (w: the ground itself, under the snow, for where the cover gives way: see colorNode.)
-  const vNS = varying(vec4(objN.x, objN.z, m0.w, m0.x));
+  // (z: the steepness; in the town's fine map, where that's -1, -1 - besideWall.)
+  const vNS = varying(vec4(objN.x, objN.z, select(m0.w.lessThan(-0.5), besideWall.negate().sub(1), m0.w), m0.x));
   const vPress = vPack.x, vRim = vPack.y, vDepth = vPack.z, vStreet = vPack.w, vSlope = vNS.z, vGround = vNS.w;
 
   const mat = new THREE.MeshStandardNodeMaterial({ color: '#f7faff', roughness: 0.9 });
@@ -420,7 +469,17 @@ export function makeSnowCover(map, trail, { lite = false, lamps = null } = {}) {
     // was under it.)
     const bp = vec3(positionWorld.x, vGround, positionWorld.z);
     const fN = normalize(cross(dFdx(bp), dFdy(bp)));
-    If(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6)), () => { Discard(); });
+    If(vSlope.greaterThan(-0.5).and(abs(fN.y).lessThan(0.45).or(vSlope.greaterThan(1.6))), () => { Discard(); });
+    // In town, the snow itself ends at the walls (endAtWalls). What's left to cut away is any of the
+    // mesh showing on a wall above the snow at its foot, and any sheet of it hanging between two far
+    // apart vertices, one above a wall and one below: where it's well above the snow there.
+    If(vSlope.lessThan(-1.01), () => {
+      const s = sampleSnow(positionWorld.xz);
+      const over = positionWorld.y.sub(s.x.add(s.y)).sub(max(vRim, 0).mul(0.22));
+      // (Beside a wall, farther off, the mesh is coarser and follows the snow less closely.)
+      const slack = select(s.w.lessThan(-1.5), float(0.12), smoothstep(4, 30, length(positionWorld.xz.sub(center))).mul(0.15).add(0.3));
+      If(over.greaterThan(slack), () => { Discard(); });
+    });
     return col;
   })();
   mat.roughnessNode = mix(float(0.9), 0.1, shine);

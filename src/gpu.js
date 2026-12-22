@@ -190,7 +190,7 @@ export async function gpuSnow(L, trail, layer, scene, camera, renderer, { lite }
       const fx = (x - F.x0) / F.s, fy = (y - F.y0) / F.s, i = Math.floor(fx), j = Math.floor(fy);
       if (i < 0 || j < 0 || i >= F.nx - 1 || j >= F.ny - 1) return d;
       const u = fx - i, v = fy - j, at = (a, b) => data[((j + b) * W + i + a) * 4 + 1];
-      return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+      return Math.max(0, (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v);
     };
   }
   const mainFlakes = [];

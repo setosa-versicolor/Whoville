@@ -100,7 +100,7 @@ float snowAO(vec3 wp) {
 
 // Patch an already-prepared standard-material shader (vSnowWorld must be set in the vertex
 // shader). sparkle: a GLSL float expression for the sparkle amount.
-export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false, street = false, lights = true, trample = street ? '1.0' : null } = {}) {
+export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = true, wall = false, cliffs = false, street = false, lights = true, trample = street ? '1.0' : null } = {}) {
   const edgeExpr = street ? 'smoothstep(0.62, 0.95, abs(vStreetUV.x) / max(1.0, vStreetHalfW))' : '0.0';
   Object.assign(sh.uniforms, SNOW_UNIFORMS);
   sh.fragmentShader = sh.fragmentShader
@@ -155,7 +155,14 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     stone = mix(stone, vec3(0.55, 0.5, 0.47), far);
     diffuseColor.rgb = mix(diffuseColor.rgb * 0.96, stone, bare * 0.9);
   }` : ''}
-  ${wall ? `{
+  ${wall ? `float wallMix = vWall;
+  ${cliffs ? `{
+    // A crisp, ragged line between stone and snow (as in gpumats.js).
+    float fy = abs(normalize(cross(dFdx(vSnowWorld), dFdy(vSnowWorld))).y), steep = sqrt(max(0.0, 1.0 - fy * fy)) / max(fy, 0.01);
+    float amount = mix(vWall * smoothstep(0.5, 0.7, steep), 1.0, smoothstep(2.0, 2.4, steep));
+    wallMix = smoothstep(-0.05, 0.05, amount - (0.3 + 0.4 * snowNoise(vSnowWorld.xz * 1.3 + vSnowWorld.y * 0.9)));
+  }` : ''}
+  {
     // Steep banks and retaining walls: rough-coursed stone, a little snow clinging to the ledges.
     vec3 q = vSnowWorld * vec3(1.25, 2.6, 1.25);
     float row = floor(q.y), off = fract(row * 0.5) * 2.0;
@@ -166,7 +173,7 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     vec3 stone = mix(vec3(0.55, 0.47, 0.44), vec3(0.66, 0.6, 0.55), h) * (0.85 + 0.3 * snowNoise(vSnowWorld.xz * 0.7 + vSnowWorld.y));
     stone = mix(stone, vec3(0.36, 0.33, 0.32), clamp(mortar, 0.0, 1.0) * 0.8);
     float ledge = smoothstep(0.75, 0.95, fract(q.y)) * 0.6;
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(stone, vec3(0.95), ledge), vWall);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(stone, vec3(0.95), ledge), wallMix);
   }` : ''}`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${trample ? '\n  roughnessFactor = mix(roughnessFactor, 0.18, snowWet);' : ''}`)
     .replace('#include <lights_fragment_end>', /* glsl */ `#include <lights_fragment_end>
@@ -177,7 +184,7 @@ export function patchSnowFragment(sh, { sparkle = '1.0', relief = '1.0', ao = tr
     reflectedLight.indirectDiffuse *= mix(vec3(1.0), vec3(0.76, 0.87, 1.2), shade);
     reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.025, 0.045, 0.085) * shade;
   }`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - vWall)' : ''}${trample ? ' * (1.0 - snowWet)' : ''} * (uNight > 0.5 ? 0.25 + 3.0 * dot(nightLight(vSnowWorld), vec3(0.33)) : 1.0));${lights ? `
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n  totalEmissiveRadiance += snowSparkle(vSnowWorld, (${sparkle})${wall ? ' * (1.0 - wallMix)' : ''}${trample ? ' * (1.0 - snowWet)' : ''} * (uNight > 0.5 ? 0.25 + 3.0 * dot(nightLight(vSnowWorld), vec3(0.33)) : 1.0));${lights ? `
   {
     // Lamplight and window light pooled on the ground at night (up-facing surfaces only).
     vec3 nW2 = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

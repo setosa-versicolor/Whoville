@@ -95,6 +95,18 @@ export function snowNodeMaterial(src, extra = {}) {
   if (o.wall) {
     // Steep banks and retaining walls: rough-coursed stone with a little snow on the ledges.
     wallMix = attribute('aWall', 'float');
+    if (o.cliffs) {
+      // A crisp, ragged line between stone and snow: faded in across a face, the stone looked like snow
+      // turning transparent. A face that's plainly level or plainly a wall is all one or the other.
+      const fc = normalize(cross(dFdx(wp), dFdy(wp))), fy = abs(fc.y), steep = float(1).sub(fy.mul(fy)).max(0).sqrt().div(fy.max(0.01));
+      const amount = mix(wallMix.mul(smoothstep(0.5, 0.7, steep)), float(1), smoothstep(2.0, 2.4, steep));
+      const ragged = noise2(wp.xz.mul(1.3).add(wp.y.mul(0.9))).mul(0.4).add(0.3);
+      wallMix = smoothstep(-0.05, 0.05, amount.sub(ragged));
+      // Level ground right beside a wall is lit as level ground (its corners' normals lean out over the
+      // drop, which drew a dark seam along the top of every wall).
+      const up = fc.mul(fc.y.sign()), lean = smoothstep(0.93, 0.8, dot(normalize(normalWorld), up)).mul(smoothstep(0.8, 0.9, fy));
+      m.normalNode = normalize(mix(m.normalNode, cameraViewMatrix.transformDirection(up), lean));
+    }
     const q = wp.mul(vec3(1.25, 2.6, 1.25)), row = floor(q.y), off = fract(row.mul(0.5));
     const qq = q.add(vec3(off, 0, off)), cid = floor(qq), fq = fract(qq);
     const h = hash2(cid.xz.add(cid.y.mul(7.13)));

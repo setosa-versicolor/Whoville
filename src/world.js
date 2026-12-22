@@ -27,7 +27,7 @@ const withPlazaUV = (g) => {
   g.setAttribute('aStreetUV', new THREE.BufferAttribute(uv, 2));
   return g;
 };
-const HILL = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }), { wall: true });
+const HILL = applySnowLook(new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.95 }), { wall: true, cliffs: true });
 
 // Street-lamp positions, collected by the dressing functions; warm light pools go under them.
 const LAMP_POOLS = [];
@@ -137,15 +137,19 @@ export function buildWorld(L, { lite = false } = {}) {
   groundMesh.receiveShadow = true;
   world.add(groundMesh);
   {
-    const st = lite ? 1.5 : 1, n = Math.round((2 * HB) / st), pos = new Float32Array((n + 1) * (n + 1) * 3), wall = new Float32Array((n + 1) * (n + 1));
+    // (The layout's own grid on phones too: the snow and his feet go by it, and on a coarser one the
+    // walls stood up to a metre from where the snow on them ended.)
+    const st = 1, n = Math.round((2 * HB) / st), pos = new Float32Array((n + 1) * (n + 1) * 3), wall = new Float32Array((n + 1) * (n + 1));
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
       const x = -HB + i * st, y = -HB + j * st, k = j * (n + 1) + i;
       pos[k * 3] = x; pos[k * 3 + 1] = L.terrainHeight(x, y); pos[k * 3 + 2] = -y;
-      const sl = L.slopeAt(x, y);
-      // Stone on real walls: carved faces steeper than ~48°, or anything near vertical. Steep but
-      // walkable natural slopes stay snow (stone there read as tilted paving).
-      const carved = Math.min(1, Math.max(0, (L.cutAt(x, y) - 0.5) / 1.0));
-      wall[k] = Math.max(Math.min(1, Math.max(0, (sl - 1.1) / 0.5)) * carved, Math.min(1, Math.max(0, (sl - 2.0) / 0.8)));
+      // Stone on real walls: faces carved here or right beside here and steeper than ~48°, or anything
+      // near vertical. Steep but walkable natural slopes stay snow (stone there read as tilted
+      // paving). The shader draws a crisp line where this passes a half (`cliffs`): drawn as it is,
+      // the stone faded in from corner to corner, and the snow looked see-through.
+      let cut = 0; const sl = L.slopeAt(x, y);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cut = Math.max(cut, L.cutAt(x + a, y + b));
+      wall[k] = Math.max(Math.min(1, Math.max(0, (sl - 1.1) / 0.5)) * Math.min(1, Math.max(0, (cut - 0.5) / 1.0)), Math.min(1, Math.max(0, (sl - 2.0) / 0.8)));
     }
     // A cell straddling a carved step (a retaining wall, the drop between two legs of a hairpin)
     // would be drawn as one diagonal slope from the lower level to the upper: a sloping white
