@@ -176,6 +176,12 @@ What loading spends its time on, and what was done (all of it leaves the picture
     shaders, and the first night frame built 80-odd more at once. It now prepares the set in use.
 - **JavaScript.** Same results from less work: number keys for the street and solids lookups,
   distance fields skipped far from Chuck's surface, no picture encoding in material keys.
+- **Memory.** iPhones closed the page partway through loading (crash reports: twice in a row, in
+  "Building 223 houses" and "Painting walls"), and started again. Loading reached about 1.6 GB: the
+  houses' loose pieces and the finished meshes were both in memory, with every corner stored several times,
+  until the weld near the end. Pieces are now merged and welded as they're made and let go
+  (`welder` in `weld.js`), and the hill and streets welded once built. The peak is about 0.8 GB,
+  and the triangles are the same, corner for corner.
 
 `?timing` shows how long each step took on the device it's opened on.
 

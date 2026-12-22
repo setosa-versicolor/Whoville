@@ -7,6 +7,7 @@
 // the GPU reads stay the same, so the picture is identical; vertex memory drops by about two
 // thirds, and the GPU can reuse a vertex it has just transformed.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // 32-bit words of an array, for exact comparison (floats compared by their bits).
 const words = (arr) => (arr.BYTES_PER_ELEMENT === 4 ? new Uint32Array(arr.buffer, arr.byteOffset, arr.length) : arr);
@@ -97,3 +98,17 @@ export function weldStatic(root, { minVerts = 3000 } = {}) {
   });
   return { welded, savedMB: saved / 1048576 };
 }
+
+// Merge pieces into one welded geometry as they come: add() each, then done(). They're merged and
+// welded a batch at a time and let go, so the town's loose pieces and the finished meshes, every
+// corner stored six times over in both, are never all in memory at once. (That was over 1.5 GB at
+// its height, and iPhones closed the page for it halfway through loading.)
+export function welder(batch = 60000) {
+  const made = []; let list = [], n = 0;
+  const flush = () => { if (!list.length) return; const g = mergeGeometries(list); list = []; n = 0; weldGeometry(g, { minGain: -Infinity }); made.push(g); };
+  return {
+    add(g) { list.push(g); n += g.attributes.position.count; if (n >= batch) flush(); },
+    done() { flush(); const g = made.length === 1 ? made[0] : mergeGeometries(made); made.length = 0; return g; },
+  };
+}
+export const mergeWelded = (geoms) => { const w = welder(); for (const g of geoms) w.add(g); return w.done(); };

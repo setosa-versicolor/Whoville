@@ -128,6 +128,7 @@ function changeMode(m, text, always = false) {
 BUILD.bakeDrifts = GPU;   // WebGPU: drifts and banks become part of the deformable snow
 await loadStep('Carving the hill and paving the streets…', 0.18);
 const { world, colliders, animated, nightLights, lampGlobes, trees, wallTops, skiTrees } = buildWorld(L, { lite });
+if (params.get('weld') !== '0') weldStatic(world);   // (at once, before there's more: a phone hasn't the memory for the town as it's first built)
 nightLights.visible = mode === 'night';
 window.__nightLights = nightLights;
 await loadStep('Building 223 houses…', 0.35);
@@ -555,7 +556,8 @@ if (params.get('chunks') !== '0') { const t0 = performance.now(), r = chunkStati
 if (realMod) { let lamps = null; scene.traverse((o) => { const u = o.material?.uniforms; if (!lamps && o.isPoints && u?.uLamps && u?.uFall) lamps = u; }); realMod.realizeChuck(player.rig, { lamps }); }   // (before the scene's conversion; lamps: as convertMaterials finds them, for the fur's night glow)
 if (GPU) { await gpuMod.portSnow(trail, snowLayer); console.log('materials converted:', await gpuMod.convertMaterials(scene, renderer, { lite, L, houses })); await loadStep('Letting it snow…', 0.85); const fxMod = await import('./gpufx.js'); console.log('effects ported:', fxMod.portFx(scene)); gpuBreath = fxMod.breathFx(scene); if (params.get('newsnow') !== '0') gpuSnowFx = await gpuMod.gpuSnow(L, trail, snowLayer, scene, camera, renderer, { lite }); /* the snow redesign (?newsnow=0 for the old layer) */ gpuMod.noAOWrites(scene); gpuMod.hideUnported(scene); console.log('renderer:', renderer.backendName); }
 // Each distinct vertex stored once (see weld.js): about two thirds less vertex memory, same picture.
-// After the material conversion, which reads some geometry vertex by vertex. (?weld=0 to compare.)
+// (The hill, the streets and the houses are already, from when they were built; this gets the rest,
+// and what the tiles and the conversion repeated.)
 if (params.get('weld') !== '0') { const t0 = performance.now(), r = weldStatic(scene); console.log(`welded ${r.welded} geometries, ${Math.round(r.savedMB)} MB less vertex data (${Math.round(performance.now() - t0)} ms)`); }
 post.setNight(mode === 'night');
 function resize() {

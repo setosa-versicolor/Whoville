@@ -146,6 +146,7 @@ export async function convertMaterials(scene, renderer, { lite = false, L = null
     scene.userData.bulbs = h?.bulbs ?? null;
     const painted = h && L && new URLSearchParams(location.search).get('bulbglow') !== '0' ? B.paintBulbGlow(L, h.bulbs) : 0;   // (?bulbglow=0: without)
     console.log('bulb halos:', h?.count ?? 0, 'painted pools:', painted);
+    houses.releaseBuild?.();   // (nobody needs the loose glass now)
   }
   // Make sure the walls compile on this device; if not, use the earlier (procedural) walls.
   const check = await W.compilesHere(renderer, W.wallNodeMaterial(new THREE.MeshStandardMaterial({ vertexColors: true }), { baked, picks }));
