@@ -246,6 +246,7 @@ function updateLampLights(time) {
 function updateBulbLights(time, night) {
   const bulbs = scene.userData.bulbs, dt = Math.min(0.1, Math.max(0, time - bulbT)); bulbT = time;
   if (!bulbs || !bulbLights.length) return;
+  if (!night) bulbWant = [];
   if ((bulbTick = (bulbTick + 1) % 8) === 0) {
     bulbWant = [];
     if (night) {
@@ -265,6 +266,7 @@ function updateBulbLights(time, night) {
   for (const l of bulbLights) {
     const u = l.userData; u.k ??= 0;
     u.k = Math.max(0, Math.min(1, u.k + (u.bulb && bulbWant.includes(u.bulb) ? 2.5 : -2.5) * dt));
+    if (busy && !night) u.k = 0;   // (morning comes behind the loading screen: out at once, or the last of the fade would bring all the night's shaders back after it)
     if (u.k === 0) {
       const b = u.bulb = bulbWant.find((w) => !bulbLights.some((o) => o.userData.bulb === w)) ?? null;
       if (b) { l.position.set(b[0], b[1], b[2]); l.color.setRGB(b[3], b[4], b[5]); }
