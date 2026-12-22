@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0e1a3a">
+<title>Hooville Walk</title>
+<style>
+  :root {
+    --ink: #fff; --panel: rgba(20, 28, 48, 0.62); --accent: #8fd14f;
+    --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px);
+    --st: env(safe-area-inset-top, 0px); --sb: env(safe-area-inset-bottom, 0px);
+  }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: #0e1a3a;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    /* No page zoom, scroll, bounce, text selection or long-press menus. */
+    touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+  }
+  body { position: fixed; inset: 0; }
+  canvas#game { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; }
+  .panel { position: fixed; background: var(--panel); color: var(--ink); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(4px); pointer-events: none; }
+  #status { top: calc(56px + var(--st)); right: calc(10px + var(--sr)); font-size: 13px; line-height: 1.5; display: none; z-index: 16; }
+  #status.on { display: block; }
+  #status b { color: var(--accent); font-size: 18px; }
+  #where { opacity: 0.85; }
+  #compass { top: calc(12px + var(--st)); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 6px 12px; font-size: 14px; }
+  #compass.on { display: flex; }
+  #compassArrow { font-size: 22px; color: #ffd27a; transition: transform 0.08s linear; text-shadow: 0 0 6px rgba(255, 200, 100, 0.8); }
+  #compass { flex-wrap: wrap; justify-content: center; max-width: 200px; }
+  body.game #compass, body.touch #compass { top: calc(110px + var(--st)); }
+  #balance { position: relative; height: 10px; width: 160px; margin: 4px 0 3px; border-radius: 5px; background: rgba(255,255,255,0.18); overflow: hidden; display: none; }
+  #balance.on { display: block; }
+  #balanceFill { height: 100%; width: 0%; background: linear-gradient(90deg, #8fd14f, #f2c14e 60%, #e2504f); transition: width 0.1s; }
+  #balance span { position: absolute; right: 4px; top: -2px; font-size: 9px; opacity: 0.8; }
+  #help { bottom: 12px; left: 12px; font-size: 12px; line-height: 1.6; max-width: 320px; }
+  #help kbd { background: rgba(255,255,255,0.18); border-radius: 4px; padding: 0 5px; font-family: inherit; }
+  #prompt { left: 50%; bottom: 18%; transform: translateX(-50%); font-size: 16px; display: none; }
+  #toast { left: 50%; top: 22%; transform: translateX(-50%); font-size: 18px; opacity: 0; transition: opacity 0.3s; }
+  #toast.on { opacity: 1; }
+  body.skiing #toast { font-size: 14px; max-width: min(360px, 72vw); line-height: 1.3; }   /* (on skis, small: he's what you're watching) */
+  #toast { max-width: min(560px, 86vw); text-align: center; line-height: 1.35; }
+  #meter { left: 50%; top: calc(64px + var(--st)); transform: translateX(-50%); font-size: 13px; display: none; text-align: center; min-width: 200px; }
+  #meter.on { display: block; }
+  #meterBar { height: 7px; border-radius: 4px; background: rgba(255,255,255,0.15); overflow: hidden; margin-top: 4px; }
+  #meterFill { height: 100%; width: 0%; background: linear-gradient(90deg, #8fd14f, #f2c14e 55%, #e2504f); transition: width 0.15s; }
+  #meter.warn #meterLabel { color: #ffb4a8; }
+  #fade { position: fixed; inset: 0; background: #05070d; opacity: 0; pointer-events: none; transition: opacity 0.22s; z-index: 30; }
+  #fade.on { opacity: 1; }
+  #minimap { position: fixed; right: calc(10px + var(--sr)); top: calc(56px + var(--st)); width: 200px; height: 200px; border-radius: 10px; background: var(--panel); touch-action: none; display: none; z-index: 15; }
+  #minimap.on { display: block; }
+  #minimap.big { width: min(520px, 90vw); height: min(520px, 90vw); }
+  /* ---------- loading ---------- */
+  #loading { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 35%, #1d3266 0%, #0b1430 70%); color: #dfe8ff; overflow: hidden; transition: opacity 0.6s; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading.off { display: none; }
+  /* (Up again later, for a moment, while day turns to night and so on: quicker, no progress bar.) */
+  #loading.busy { transition: opacity 0.2s; }
+  #loading.busy .bar { display: none; }
+  #loading .lcard { display: grid; justify-items: center; gap: 14px; text-align: center; padding: 20px; }
+  #loading h1 { margin: 0; font: 700 clamp(28px, 7vw, 46px)/1.1 Georgia, serif; color: #fff3c4; letter-spacing: 0.02em; text-shadow: 0 2px 18px rgba(255, 200, 110, 0.45); }
+  #loading .flake { width: 84px; height: 84px; animation: spin 6s linear infinite; filter: drop-shadow(0 0 10px rgba(180, 220, 255, 0.7)); }
+  #loading .bar { width: min(260px, 70vw); height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
+  #loading .fill { height: 100%; width: 3%; border-radius: 4px; background: linear-gradient(90deg, #8fd14f, #ffd166); transition: width 0.4s ease-out; }
+  #loading .step { font-size: 14px; opacity: 0.8; min-height: 1.4em; }
+  #loading .snow { position: absolute; top: -10px; color: #fff; opacity: 0.8; animation: fall linear infinite; pointer-events: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes fall { to { transform: translate3d(40px, 110vh, 0) rotate(240deg); } }
+
+  /* ---------- menus and cards ---------- */
+  /* The opening (story.js): letterbox bars and the poem, a couplet at a time. */
+  #story { position: fixed; inset: 0; z-index: 40; display: none; pointer-events: auto; }
+  #story.on { display: block; }
+  body.story > :not(#game):not(#story):not(#loading):not(script) { display: none !important; }
+  #story .bar { position: absolute; left: 0; right: 0; height: 9vh; background: #000; transition: transform 1.2s ease; }
+  #story .bar.top { top: 0; transform: translateY(-100%); }
+  #story .bar.bot { bottom: 0; transform: translateY(100%); }
+  #story.on .bar { transform: none; }
+  #story .shade { position: absolute; left: 0; right: 0; bottom: 9vh; height: 30vh; background: linear-gradient(to top, rgba(4, 8, 22, 0.6), rgba(4, 8, 22, 0)); opacity: 0; transition: opacity 1.2s ease; }
+  #story.on .shade { opacity: 1; }
+  #story .poem { position: absolute; left: 16px; right: 16px; bottom: calc(9vh + 4vh); text-align: center; }
+  #story .poem p { margin: 0.25em auto; max-width: 30em; font: italic 400 clamp(16px, 4.2vw, 30px)/1.3 Georgia, 'Times New Roman', serif; color: #fff3c4; text-wrap: balance;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9); opacity: 0; transform: translateY(6px); transition: opacity 1s ease, transform 1.4s ease; }
+  #story .poem p.on { opacity: 1; transform: none; }
+  #story .poem .w { opacity: 0; transition: opacity 0.7s ease; }
+  #story .poem .w.on { opacity: 1; }
+  #story .skip { position: absolute; top: calc(9vh + 10px); right: 14px; background: rgba(0, 0, 0, 0.35); color: #eef2ff; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 6px 14px; font: 13px system-ui, sans-serif; opacity: 0.75; }
+  .overlay { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: rgba(8, 14, 34, 0.55); backdrop-filter: blur(3px); padding: 16px; }
+  .overlay.on { display: grid; }
+  .card { background: rgba(20, 28, 52, 0.92); color: #eef2ff; border-radius: 16px; padding: 20px 22px; max-width: 420px; width: 100%; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4); max-height: calc(100dvh - 32px); overflow: auto; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .card h2 { margin: 0 0 4px; font: 700 26px/1.15 Georgia, serif; color: #fff3c4; }
+  .card p { margin: 6px 0 14px; opacity: 0.85; line-height: 1.45; font-size: 14px; }
+  .big { display: block; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 14px 16px; margin: 10px 0; font: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); cursor: pointer; }
+  .big b { display: block; font-size: 18px; margin-bottom: 2px; }
+  .big span { font-size: 13px; opacity: 0.8; }
+  .set { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 0; border-radius: 12px; padding: 11px 16px; margin: 8px 0; font: inherit; color: #fff; background: rgba(255, 255, 255, 0.1); cursor: pointer; }
+  .set > span { flex: 1; } .set b { display: block; font-size: 16px; } .set small { display: block; font-size: 13px; line-height: 1.35; opacity: 0.8; margin-top: 1px; }
+  .set i { display: none; }
+  .set[role="switch"] i { display: block; flex: none; position: relative; width: 46px; height: 28px; border-radius: 14px; background: rgba(255, 255, 255, 0.22); transition: background 0.15s; }
+  .set i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+  .set[aria-checked="true"] i { background: #5cab45; } .set[aria-checked="true"] i::after { transform: translateX(18px); }
+  .big.primary { background: linear-gradient(135deg, #3f8f3a, #2f6b33); }
+  .big.locked { opacity: 0.45; cursor: default; }
+  .big .tag { float: right; font-size: 12px; opacity: 0.85; }
+  .big .tag.stars { font-size: 16px; letter-spacing: 1px; opacity: 1; color: #ffd166; }
+  .big .tag.stars i { font-style: normal; color: rgba(255, 255, 255, 0.28); }
+  /* A level's three stars: what each asks, earned or not (the briefing and the result). */
+  .stars { list-style: none; margin: 0 0 14px; padding: 0; font-size: 13.5px; line-height: 1.35; }
+  .stars li { display: flex; gap: 9px; align-items: baseline; margin: 6px 0; opacity: 0.6; }
+  .stars li::before { content: '☆'; font-size: 18px; color: rgba(255, 255, 255, 0.5); flex: none; }
+  .stars li.got { opacity: 1; }
+  .stars li.got::before { content: '★'; color: #ffd166; }
+  .stars li.fresh::before { animation: starPop 0.7s cubic-bezier(0.3, 1.8, 0.5, 1) both; text-shadow: 0 0 10px #ffd166; }
+  .stars li:nth-child(2).fresh::before { animation-delay: 0.25s; } .stars li:nth-child(3).fresh::before { animation-delay: 0.5s; }
+  .stars li .new { margin-left: auto; font-size: 11px; color: #ffd166; font-weight: 700; flex: none; }
+  @keyframes starPop { from { transform: scale(0) rotate(-90deg); } }
+  #levelsTotal { font-size: 15px; color: #ffd166; margin: 0 0 4px; }
+  .row { display: flex; gap: 10px; margin-top: 8px; }
+  .row button { flex: 1; border: 0; border-radius: 10px; padding: 11px; font: 600 15px system-ui, sans-serif; color: #fff; background: rgba(255, 255, 255, 0.12); cursor: pointer; }
+  .row button.primary { background: #3f8f3a; }
+  .ctl { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; font-size: 14px; margin: 10px 0 6px; }
+  .ctl kbd { background: rgba(255, 255, 255, 0.16); border-radius: 5px; padding: 1px 7px; font-family: inherit; white-space: nowrap; justify-self: start; }
+  .goals { margin: 8px 0 4px; padding: 0; list-style: none; font-size: 14px; }
+  .goals li { margin: 3px 0; }
+
+  /* ---------- top bar: small round icon buttons ---------- */
+  #topbar { position: fixed; z-index: 20; top: calc(10px + var(--st)); right: calc(10px + var(--sr)); display: flex; gap: 8px; }
+  #topbar button { width: 38px; height: 38px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.3); background: rgba(20, 28, 48, 0.6); color: #fff; font: 600 17px system-ui, sans-serif; display: grid; place-items: center; padding: 0; backdrop-filter: blur(4px); cursor: pointer; touch-action: none; }
+  #topbar button.on { background: rgba(143, 209, 79, 0.55); }
+  #topbar [data-free] { display: none; }
+  body.free #topbar [data-free] { display: grid; }
+
+  /* ---------- game mode HUD ---------- */
+  #hud { position: fixed; z-index: 15; top: calc(10px + var(--st)); left: calc(10px + var(--sl)); max-width: calc(100vw - 280px - var(--sl) - var(--sr)); display: none; box-sizing: border-box; background: var(--panel); color: #fff; border-radius: 12px; padding: 8px 12px; font-size: 13px; line-height: 1.4; backdrop-filter: blur(4px); pointer-events: none; }
+  body.game #hud { display: block; }
+  #hud .t { font: 700 20px/1 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  #hud .t.low { color: #ff8a7a; }
+  #hud .nm { opacity: 0.8; font-size: 12px; }
+  #hud .g { display: inline-block; margin-right: 10px; }
+  #hud .g b { color: var(--accent); }
+
+
+  /* ---------- touch ---------- */
+  #touch { display: none; }
+  body.touch #touch { display: block; }
+  body.touch #prompt { display: none !important; }
+  body.touch #status { font-size: 12px; padding: 7px 10px; line-height: 1.4; max-width: 46vw; }
+  body.touch #status b { font-size: 15px; }
+  body.touch #minimap { width: 150px; height: 150px; }
+  body.touch #minimap.big { width: min(360px, 80vw); height: min(360px, 80vw); }
+  #stick { position: fixed; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: rgba(255,255,255,0.12); border: 2px solid rgba(255,255,255,0.35); pointer-events: none; opacity: 0; transition: opacity 0.15s; }
+  #stick.on { opacity: 1; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,255,255,0.55); transform: translate(-50%, -50%); }
+  #stickHint { position: fixed; left: calc(14px + var(--sl)); bottom: calc(14px + var(--sb)); max-width: min(52vw, 260px); color: rgba(255,255,255,0.8); font-size: 12px; line-height: 1.4; pointer-events: none; transition: opacity 0.6s; }
+  #stickHint.gone { opacity: 0; }
+  #stickHint { display: none; }   /* (the How to play card covers it) */
+  .tbtn {
+    position: fixed; border: 0; border-radius: 50%; color: #fff; font: 600 14px system-ui, sans-serif;
+    background: rgba(20, 28, 48, 0.6); border: 2px solid rgba(255,255,255,0.35); backdrop-filter: blur(4px);
+    touch-action: none; display: grid; place-items: center; padding: 0;
+  }
+  .tbtn.pressed { background: rgba(143, 209, 79, 0.7); }
+  #btnJump.alt { background: rgba(70, 140, 200, 0.7); border-color: rgba(220, 240, 255, 0.8); }
+  #btnJump { right: calc(22px + var(--sr)); bottom: calc(26px + var(--sb)); width: 78px; height: 78px; font-size: 15px; }
+  #btnSnow { right: calc(30px + var(--sr)); bottom: calc(116px + var(--sb)); width: 62px; height: 62px; font-size: 12px; background: rgba(70, 110, 170, 0.6); }
+  /* The toboggan's Brake (shown while riding, on any device; it takes the Jump button's place on phones). */
+  #btnBrake { right: calc(22px + var(--sr)); bottom: calc(26px + var(--sb)); width: 88px; height: 88px; font-size: 17px; z-index: 6; display: none; background: rgba(160, 40, 40, 0.62); border-color: rgba(255, 220, 210, 0.7); line-height: 1.1; user-select: none; -webkit-user-select: none; cursor: pointer; }
+  #btnBrake small { display: block; font-size: 10px; font-weight: 500; opacity: 0.8; }
+  body.touch #btnBrake small { display: none; }
+  #btnBrake.show { display: grid; }
+  #btnBrake.on, #btnBrake.held { background: rgba(230, 60, 50, 0.9); transform: scale(0.94); }
+  body.riding #btnJump { display: none; }
+  /* Ski mode: back to the top of the run (where the snowball button goes), the day/night toggle. */
+  #btnTop { right: calc(30px + var(--sr)); bottom: calc(116px + var(--sb)); width: 62px; height: 62px; font-size: 14px; background: rgba(214, 40, 40, 0.6); display: none; line-height: 1.1; }
+  #btnTop small { display: block; font-size: 10px; font-weight: 500; opacity: 0.8; }
+  body.touch #btnTop small { display: none; }
+  body.skiing #btnTop { display: grid; }
+  body.skiing #btnSnow { display: none; }
+  body.ski #topbar #tbNight { display: grid; }
+  #btnPilfer { right: calc(112px + var(--sr)); bottom: calc(40px + var(--sb)); width: 72px; height: 72px; background: rgba(98, 216, 78, 0.75); display: none; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js",
+    "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.min.js",
+    "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.min.js",
+    "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js",
+    "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+    "./src/audio.js": "./src/audio.js?v=85523fe981",
+    "./src/buildmat.js": "./src/buildmat.js?v=85523fe981",
+    "./src/character.js": "./src/character.js?v=85523fe981",
+    "./src/chuck.js": "./src/chuck.js?v=85523fe981",
+    "./src/chuckhands.js": "./src/chuckhands.js?v=85523fe981",
+    "./src/chuckhead.js": "./src/chuckhead.js?v=85523fe981",
+    "./src/chuckreal.js": "./src/chuckreal.js?v=85523fe981",
+    "./src/chuckrealize.js": "./src/chuckrealize.js?v=85523fe981",
+    "./src/chuckscarf.js": "./src/chuckscarf.js?v=85523fe981",
+    "./src/chunks.js": "./src/chunks.js?v=85523fe981",
+    "./src/clockworks.js": "./src/clockworks.js?v=85523fe981",
+    "./src/flycam.js": "./src/flycam.js?v=85523fe981",
+    "./src/game.js": "./src/game.js?v=85523fe981",
+    "./src/gpu.js": "./src/gpu.js?v=85523fe981",
+    "./src/gpufx.js": "./src/gpufx.js?v=85523fe981",
+    "./src/gpuglass.js": "./src/gpuglass.js?v=85523fe981",
+    "./src/gpulights.js": "./src/gpulights.js?v=85523fe981",
+    "./src/gpumats.js": "./src/gpumats.js?v=85523fe981",
+    "./src/gpumem.js": "./src/gpumem.js?v=85523fe981",
+    "./src/gpusnow.js": "./src/gpusnow.js?v=85523fe981",
+    "./src/gputrees.js": "./src/gputrees.js?v=85523fe981",
+    "./src/gpuwalls.js": "./src/gpuwalls.js?v=85523fe981",
+    "./src/grotto.js": "./src/grotto.js?v=85523fe981",
+    "./src/heist.js": "./src/heist.js?v=85523fe981",
+    "./src/houses.js": "./src/houses.js?v=85523fe981",
+    "./src/impostors-gpu.js": "./src/impostors-gpu.js?v=85523fe981",
+    "./src/impostors.js": "./src/impostors.js?v=85523fe981",
+    "./src/lairmats.js": "./src/lairmats.js?v=85523fe981",
+    "./src/landmarks.js": "./src/landmarks.js?v=85523fe981",
+    "./src/layout.js": "./src/layout.js?v=85523fe981",
+    "./src/locomotion.js": "./src/locomotion.js?v=85523fe981",
+    "./src/main.js": "./src/main.js?v=85523fe981",
+    "./src/markers.js": "./src/markers.js?v=85523fe981",
+    "./src/market.js": "./src/market.js?v=85523fe981",
+    "./src/marquee.js": "./src/marquee.js?v=85523fe981",
+    "./src/missionkit.js": "./src/missionkit.js?v=85523fe981",
+    "./src/missions.js": "./src/missions.js?v=85523fe981",
+    "./src/musichall.js": "./src/musichall.js?v=85523fe981",
+    "./src/nightwatch.js": "./src/nightwatch.js?v=85523fe981",
+    "./src/portal.js": "./src/portal.js?v=85523fe981",
+    "./src/post.js": "./src/post.js?v=85523fe981",
+    "./src/ragdoll.js": "./src/ragdoll.js?v=85523fe981",
+    "./src/sdf.js": "./src/sdf.js?v=85523fe981",
+    "./src/shadowlod.js": "./src/shadowlod.js?v=85523fe981",
+    "./src/skis.js": "./src/skis.js?v=85523fe981",
+    "./src/smoke.js": "./src/smoke.js?v=85523fe981",
+    "./src/snow/contact.js": "./src/snow/contact.js?v=85523fe981",
+    "./src/snow/flakes.js": "./src/snow/flakes.js?v=85523fe981",
+    "./src/snow/layer.js": "./src/snow/layer.js?v=85523fe981",
+    "./src/snow/look.js": "./src/snow/look.js?v=85523fe981",
+    "./src/snow/particles.js": "./src/snow/particles.js?v=85523fe981",
+    "./src/snow/settle.js": "./src/snow/settle.js?v=85523fe981",
+    "./src/snow/trail.js": "./src/snow/trail.js?v=85523fe981",
+    "./src/snow/wind.js": "./src/snow/wind.js?v=85523fe981",
+    "./src/snowballs.js": "./src/snowballs.js?v=85523fe981",
+    "./src/story.js": "./src/story.js?v=85523fe981",
+    "./src/toboggan.js": "./src/toboggan.js?v=85523fe981",
+    "./src/touch.js": "./src/touch.js?v=85523fe981",
+    "./src/townhouse.js": "./src/townhouse.js?v=85523fe981",
+    "./src/townsfolk.js": "./src/townsfolk.js?v=85523fe981",
+    "./src/townsperson.js": "./src/townsperson.js?v=85523fe981",
+    "./src/util3d.js": "./src/util3d.js?v=85523fe981",
+    "./src/wallvariants.js": "./src/wallvariants.js?v=85523fe981",
+    "./src/weld.js": "./src/weld.js?v=85523fe981",
+    "./src/whimsy.js": "./src/whimsy.js?v=85523fe981",
+    "./src/world.js": "./src/world.js?v=85523fe981",
+    "./src/xmastree.js": "./src/xmastree.js?v=85523fe981"
+  }
+}
+</script>
+<!-- preload -->
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.min.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.min.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/geometries/RoundedBoxGeometry.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/math/MeshSurfaceSampler.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/BloomNode.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/GTAONode.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/SMAANode.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/tsl/display/FXAANode.js">
+<link rel="modulepreload" href="./src/main.js?v=85523fe981">
+<link rel="modulepreload" href="./src/layout.js?v=85523fe981">
+<link rel="modulepreload" href="./src/world.js?v=85523fe981">
+<link rel="modulepreload" href="./src/xmastree.js?v=85523fe981">
+<link rel="modulepreload" href="./src/util3d.js?v=85523fe981">
+<link rel="modulepreload" href="./src/lairmats.js?v=85523fe981">
+<link rel="modulepreload" href="./src/houses.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/look.js?v=85523fe981">
+<link rel="modulepreload" href="./src/townhouse.js?v=85523fe981">
+<link rel="modulepreload" href="./src/whimsy.js?v=85523fe981">
+<link rel="modulepreload" href="./src/buildmat.js?v=85523fe981">
+<link rel="modulepreload" href="./src/marquee.js?v=85523fe981">
+<link rel="modulepreload" href="./src/impostors.js?v=85523fe981">
+<link rel="modulepreload" href="./src/smoke.js?v=85523fe981">
+<link rel="modulepreload" href="./src/impostors-gpu.js?v=85523fe981">
+<link rel="modulepreload" href="./src/landmarks.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chunks.js?v=85523fe981">
+<link rel="modulepreload" href="./src/grotto.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuck.js?v=85523fe981">
+<link rel="modulepreload" href="./src/character.js?v=85523fe981">
+<link rel="modulepreload" href="./src/heist.js?v=85523fe981">
+<link rel="modulepreload" href="./src/locomotion.js?v=85523fe981">
+<link rel="modulepreload" href="./src/ragdoll.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/wind.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/trail.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/layer.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/flakes.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/particles.js?v=85523fe981">
+<link rel="modulepreload" href="./src/touch.js?v=85523fe981">
+<link rel="modulepreload" href="./src/game.js?v=85523fe981">
+<link rel="modulepreload" href="./src/markers.js?v=85523fe981">
+<link rel="modulepreload" href="./src/townsfolk.js?v=85523fe981">
+<link rel="modulepreload" href="./src/townsperson.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snowballs.js?v=85523fe981">
+<link rel="modulepreload" href="./src/audio.js?v=85523fe981">
+<link rel="modulepreload" href="./src/missions.js?v=85523fe981">
+<link rel="modulepreload" href="./src/musichall.js?v=85523fe981">
+<link rel="modulepreload" href="./src/missionkit.js?v=85523fe981">
+<link rel="modulepreload" href="./src/clockworks.js?v=85523fe981">
+<link rel="modulepreload" href="./src/toboggan.js?v=85523fe981">
+<link rel="modulepreload" href="./src/market.js?v=85523fe981">
+<link rel="modulepreload" href="./src/nightwatch.js?v=85523fe981">
+<link rel="modulepreload" href="./src/skis.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpumem.js?v=85523fe981">
+<link rel="modulepreload" href="./src/story.js?v=85523fe981">
+<link rel="modulepreload" href="./src/flycam.js?v=85523fe981">
+<link rel="modulepreload" href="./src/weld.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/contact.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpu.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpumats.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpuwalls.js?v=85523fe981">
+<link rel="modulepreload" href="./src/wallvariants.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpuglass.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gputrees.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpulights.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpusnow.js?v=85523fe981">
+<link rel="modulepreload" href="./src/snow/settle.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuckrealize.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuckreal.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuckhead.js?v=85523fe981">
+<link rel="modulepreload" href="./src/sdf.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuckhands.js?v=85523fe981">
+<link rel="modulepreload" href="./src/chuckscarf.js?v=85523fe981">
+<link rel="modulepreload" href="./src/gpufx.js?v=85523fe981">
+<link rel="modulepreload" href="./src/portal.js?v=85523fe981">
+<link rel="modulepreload" href="./src/shadowlod.js?v=85523fe981">
+<link rel="preload" as="fetch" crossorigin href="layout/town.json?v=85523fe981">
+<!-- /preload -->
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="loading">
+  <div class="lcard">
+    <svg class="flake" viewBox="-50 -50 100 100" aria-hidden="true"><g stroke="#e8f3ff" stroke-width="5" stroke-linecap="round" fill="none">
+      <g id="arm"><path d="M0 0V-44M0-26l-10-10M0-26l10-10M0-12l-8-8M0-12l8-8"/></g>
+      <use href="#arm" transform="rotate(60)"/><use href="#arm" transform="rotate(120)"/><use href="#arm" transform="rotate(180)"/><use href="#arm" transform="rotate(240)"/><use href="#arm" transform="rotate(300)"/></g>
+      <circle r="6" fill="#ffd166"/></svg>
+    <h1>The Hooville Heist</h1>
+    <div class="bar"><div class="fill" id="loadFill"></div></div>
+    <div class="step" id="loadStep">Waking up Hooville…</div>
+  </div>
+</div>
+<div id="menu" class="overlay"><div class="card">
+  <h2>The Hooville Heist</h2>
+  <p>Every townsperson down in Hooville is fast asleep…</p>
+  <p>You play the role of Chuck - a curmudgeonly green creature that lives in a cave and detests holiday cheer.</p>
+  <button class="big primary" id="pickGame"><b>Game mode</b><span>Levels to beat: pilfer, deliver, beat the clock.</span></button>
+  <button class="big" id="pickFree"><b>Free roam</b><span>Wander the town by day or night, no clock.</span></button>
+  <button class="big" id="pickSki"><b>Ski Curmudgeon</b><span>Down the mountain, off the big jump, and wipe out in style.</span></button>
+  <button id="pickStory" style="margin-top:8px;font-size:13px">▶ The story</button>
+  <button id="crashBtn" style="display:none;margin-top:8px;font-size:12px;opacity:.8">Crash reports</button>
+</div></div>
+<div id="levels" class="overlay"><div class="card">
+  <h2>Levels</h2>
+  <div id="levelsTotal"></div>
+  <div id="levelList"></div>
+  <div class="row"><button id="levelsBack">Back</button></div>
+</div></div>
+<div id="settings" class="overlay"><div class="card">
+  <h2>Settings</h2>
+  <button class="set" id="setSound" role="switch" aria-checked="true"><span><b>Sound</b></span><i></i></button>
+  <button class="set" id="setCool" role="switch" aria-checked="false"><span><b>Cool mode</b><small>30 frames a second: cooler, and easier on the battery. Off is smoother.</small></span><i></i></button>
+  <button class="set" id="setInfo" role="switch" aria-checked="false"><span><b>Details panel</b><small>Where you are, the time, the wind and houses pilfered.</small></span><i></i></button>
+  <button class="set" id="setHelp"><span><b>How to play</b></span>›</button>
+  <div class="row"><button id="setDone">Done</button></div>
+</div></div>
+<div id="intro" class="overlay"><div class="card">
+  <h2>How to play</h2>
+  <div class="ctl" id="ctlTouch">
+    <kbd>Left side</kbd><span>drag to move, push far to run</span>
+    <kbd>Right side</kbd><span>drag to look, pinch to zoom</span>
+    <kbd>Jump</kbd><span>the big button; tap it again in the air to belly slide (down a hill, all the way to the bottom)</span>
+    <kbd>Pilfer</kbd><span>appears when you're at a door</span>
+    <kbd>Snowball</kbd><span>scoop one up and throw it at whoever you're facing</span>
+  </div>
+  <div class="ctl" id="ctlKeys">
+    <kbd>W A S D</kbd><span>move</span>
+    <kbd>Shift</kbd><span>run</span>
+    <kbd>Space</kbd><span>jump · again in the air to belly slide · again to get up</span>
+    <kbd>E</kbd><span>pilfer a house (at its door)</span>
+    <kbd>F</kbd><span>throw a snowball at whoever you're facing</span>
+    <kbd>Drag</kbd><span>look (double-click locks the mouse) · scroll to zoom</span>
+    <kbd>M</kbd><span>map</span>
+    <kbd>N · 1–4</kbd><span>day/night · travel (free roam)</span>
+  </div>
+  <p>Carry the sacks back to your sled by the North Bridge. The more you carry, the wobblier you get!</p>
+  <div class="row"><button class="primary" id="introOk">Got it</button></div>
+</div></div>
+<div id="brief" class="overlay"><div class="card">
+  <h2 id="briefTitle"></h2>
+  <p id="briefText"></p>
+  <ul class="stars" id="briefStars"></ul>
+  <div class="row"><button class="primary" id="briefOk">OK, let’s go!</button></div>
+</div></div>
+<div id="result" class="overlay"><div class="card">
+  <h2 id="resTitle"></h2>
+  <p id="resText"></p>
+  <ul class="stars" id="resStars"></ul>
+  <div class="row"><button id="resMenu">Levels</button><button id="resRetry">Retry</button><button class="primary" id="resNext">Next level</button></div>
+</div></div>
+<div id="topbar">
+  <button id="tbMap" title="Map">🗺</button>
+  <button id="tbTravel" data-free title="Travel">✈︎</button>
+  <button id="tbNight" data-free title="Day / night">☀︎</button>
+  <button id="tbSettings" title="Settings" aria-label="Settings">⚙︎</button>
+  <button id="tbMenu" title="Menu">☰</button>
+</div>
+<div id="hud"><div><span class="t" id="hudTime">0:00</span> <span class="nm" id="hudName"></span></div><div id="hudGoals"></div></div>
+<div id="status" class="panel">
+  Houses pilfered: <b id="count">0 / 223</b><br>
+  <span id="sacks">Sacks: 0 on your back · 0 safe in the sled</span><br>
+  <span id="clock">10:00 PM</span><br>
+  <span id="where"></span>
+</div>
+<div id="compass" class="panel"><div id="compassArrow">➤</div><span id="compassText">Sled</span><div id="balance"><div id="balanceFill"></div><span>balance</span></div></div>
+<div id="prompt" class="panel">Press <b>E</b> to pilfer</div>
+<div id="toast" class="panel"></div>
+<div id="meter" class="panel"><span id="meterLabel"></span><div id="meterBar"><div id="meterFill"></div></div></div>
+<div id="fade"></div>
+<canvas id="minimap"></canvas>
+<div id="touch">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="stickHint">Left side: drag to move (push far to run)<br>Right side: drag to look, pinch to zoom</div>
+  <button class="tbtn" id="btnJump" data-act="jump">Jump</button>
+  <button class="tbtn" id="btnPilfer" data-act="pilfer">Pilfer</button>
+  <button class="tbtn" id="btnSnow" data-act="snowball">Snow&shy;ball</button>
+</div>
+<script>
+// Loading progress, called by main.js between its steps (awaiting it lets the page paint).
+(() => {
+  const L = document.getElementById('loading');
+  for (let i = 0; i < 26; i++) { const f = document.createElement('span'); f.className = 'snow'; f.textContent = '❄'; f.style.left = Math.random() * 100 + 'vw'; f.style.fontSize = 8 + Math.random() * 14 + 'px'; f.style.animationDuration = 5 + Math.random() * 7 + 's'; f.style.animationDelay = -Math.random() * 10 + 's'; L.appendChild(f); }
+  const times = window.__loadTimes = [];   // (when each step began: shown by ?timing, at the end of main.js)
+  window.__load = (text, frac) => {
+    if (times.at(-1)?.[1] !== text) times.push([performance.now(), text]);
+    document.getElementById('loadStep').textContent = text;
+    if (frac != null) document.getElementById('loadFill').style.width = Math.round(frac * 100) + '%';
+    return new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  };
+})();
+</script>
+<script>
+// Flight recorder. When iOS runs short of memory it kills the page outright and Safari reloads
+// it: no event, no error. So while the game runs we keep a running note (what it was doing,
+// how big the scene is, recent errors) saved every few seconds, and mark it closed when the
+// page is closed properly. Found unclosed on the next load = it crashed; the note is kept as a
+// crash report (the last 10), viewable and copyable from the menu ("Crash reports"), or ?crashlog.
+(() => {
+  const KEY = 'hooville.flight', LOG = 'hooville.crashes';
+  const get = (k) => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full or private */ } };
+  // The last session: did it end cleanly?
+  const prev = get(KEY), crashes = get(LOG) ?? [];
+  let fresh = null;
+  if (prev && !prev.clean && prev.beats > 0) {
+    prev.ended = prev.t; prev.kind = prev.hidden ? 'killed in the background' : 'crashed while playing';
+    crashes.push(prev); while (crashes.length > 10) crashes.shift(); put(LOG, crashes);
+    if (!prev.hidden) fresh = prev;
+  }
+  // (Which build: the stamp on the game's modules in the import map, from tools/stamp.mjs.)
+  const build = /\?v=(\w+)/.exec(document.querySelector('script[type="importmap"]')?.textContent ?? '')?.[1] ?? '?';
+  const rec = { id: Date.now().toString(36), start: Date.now(), t: Date.now(), beats: 0, clean: false, hidden: false,
+    build, ua: navigator.userAgent, url: location.search, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`,
+    phase: 'loading', errors: [], trend: [] };
+  const save = () => { rec.t = Date.now(); put(KEY, rec); };
+  const loadStep = window.__load;
+  if (loadStep) window.__load = (text, frac) => { rec.phase = 'loading: ' + text; save(); return loadStep(text, frac); };
+  // What the game is up to (main.js fills in window.__flightState).
+  let frames = 0, worst = 0, lastF = performance.now();
+  const tick = (now) => { frames++; worst = Math.max(worst, now - lastF); lastF = now; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  let lastBeat = performance.now();
+  setInterval(() => {
+    const now = performance.now(), secs = (now - lastBeat) / 1000; lastBeat = now;
+    rec.beats++; rec.up = Math.round((Date.now() - rec.start) / 1000);
+    rec.fps = Math.round(frames / secs); rec.worstFrameMs = Math.round(worst); frames = 0; worst = 0;
+    try { rec.state = window.__flightState?.() ?? rec.state; } catch (e) { rec.state = { err: String(e) }; }
+    if (performance.memory) rec.heapMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+    // Every 20 s, a sample for the trend (is something growing until it falls over?).
+    if (rec.beats % 10 === 1) { rec.trend.push({ up: rec.up, fps: rec.fps, heapMB: rec.heapMB, ...(rec.state?.mem ?? {}) }); if (rec.trend.length > 30) rec.trend.shift(); }
+    save();
+  }, 2000);
+  window.__flight = {
+    phase(p) { rec.phase = p; try { rec.state = window.__flightState?.() ?? rec.state; } catch { /* not ready */ } save(); },
+    error(m) { rec.errors.push(`${Math.round((Date.now() - rec.start) / 1000)}s ${String(m).slice(0, 300)}`); if (rec.errors.length > 12) rec.errors.shift(); save(); },
+    note(m) { this.error('note: ' + m); },
+  };
+  const closed = () => { rec.clean = true; save(); };
+  addEventListener('pagehide', closed); addEventListener('beforeunload', closed);
+  addEventListener('pageshow', () => { if (rec.clean) { rec.clean = false; save(); } });   // back from the bfcache
+  document.addEventListener('visibilitychange', () => { rec.hidden = document.hidden; save(); });
+  // (errors reach the record through window.__report, below)
+  save();
+
+  // The crash reports, as a page you can read and copy.
+  const show = () => {
+    const list = get(LOG) ?? [];
+    let o = document.getElementById('crashes');
+    if (!o) {
+      o = document.createElement('div'); o.id = 'crashes'; o.className = 'overlay on'; o.style.zIndex = 60;
+      o.innerHTML = '<div class="card" style="max-width:min(640px,92vw)"><h2>Crash reports</h2><p id="crashSum"></p><pre id="crashText" style="max-height:50vh;overflow:auto;font:11px/1.35 ui-monospace,monospace;white-space:pre-wrap;background:rgba(0,0,0,.25);padding:8px;border-radius:8px"></pre><div class="row"><button id="crashClear">Clear</button><button id="crashCopy">Copy</button><button class="primary" id="crashClose">Close</button></div></div>';
+      document.body.appendChild(o);
+      const on = (id, f) => document.getElementById(id).addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); f(); });
+      on('crashClose', () => o.remove());
+      on('crashClear', () => { put(LOG, []); o.remove(); window.__flightMenu?.(); });
+      on('crashCopy', async () => { const t = document.getElementById('crashText').textContent; try { await navigator.clipboard.writeText(t); document.getElementById('crashCopy').textContent = 'Copied!'; } catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('crashText')); getSelection().removeAllRanges(); getSelection().addRange(r); } });
+    }
+    document.getElementById('crashSum').textContent = list.length ? `${list.length} unexpected ${list.length > 1 ? 'reloads' : 'reload'} recorded on this device. Copy and paste them to whoever is fixing it.` : 'No crashes recorded on this device.';
+    document.getElementById('crashText').textContent = list.slice().reverse().map((c) => JSON.stringify({ when: new Date(c.ended).toLocaleString(), utc: new Date(c.ended).toISOString().slice(0, 19).replace('T', ' '), build: c.build ?? '(not recorded)', kind: c.kind, upSecs: c.up, phase: c.phase, fps: c.fps, worstFrameMs: c.worstFrameMs, heapMB: c.heapMB, state: c.state, errors: c.errors, trend: c.trend, screen: c.screen, url: c.url, ua: c.ua }, null, 1)).join('\n\n');
+  };
+  window.__crashes = { count: () => (get(LOG) ?? []).length, show, fresh };
+  if (/[?&]crashlog\b/.test(location.search)) addEventListener('DOMContentLoaded', show);
+})();
+</script>
+<script>
+// Errors on screen: phones have no console, so anything that goes wrong while loading or
+// drawing shows up in a small box at the bottom (tap it to hide). Each message once.
+(() => {
+  const seen = new Set();
+  window.__report = (msg) => {
+    msg = String(msg).slice(0, 400);
+    if (seen.has(msg) || seen.size > 6) return;
+    seen.add(msg);
+    let box = document.getElementById('errbox');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'errbox';
+      Object.assign(box.style, { position: 'fixed', left: '8px', right: '8px', bottom: '8px', maxHeight: '40vh', overflow: 'auto', font: '11px/1.35 ui-monospace, monospace', color: '#ffe0e0', background: 'rgba(60,0,0,.85)', padding: '6px 8px', borderRadius: '8px', zIndex: 99, whiteSpace: 'pre-wrap' });
+      box.onclick = () => box.remove();
+      (document.body ?? document.documentElement).appendChild(box);
+    }
+    window.__flight?.error(msg);
+    box.textContent += (box.textContent ? '\n' : '') + msg;
+  };
+  const where = (e) => (e?.stack ?? '').split('\n').slice(0, 3).join(' | ').replace(/https?:\/\/[^ )]*\//g, '');
+  addEventListener('error', (e) => window.__report('Error: ' + (e.message ?? e) + (e.error ? ' @ ' + where(e.error) : '')));
+  addEventListener('unhandledrejection', (e) => window.__report('Unhandled: ' + (e.reason?.message ?? e.reason) + ' @ ' + where(e.reason)));
+  // three.js reports GPU problems (device lost, pipelines that fail) through console.error.
+  const ce = console.error;
+  console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
+})();
+</script>
+<script>
+// ?timing: how long loading took, step by step, on this device, the first few frames included (tap to close).
+if (new URLSearchParams(location.search).has('timing')) {
+  const t = [[0, 'Downloading the game']], load = window.__load;
+  window.__load = (text, frac) => { if (t.at(-1)[1] !== text) t.push([performance.now(), text]); return load(text, frac); };
+  const wait = setInterval(() => {
+    if (!window.__hooville) return;
+    clearInterval(wait); t.push([performance.now(), 'First frames']);
+    let n = 5; const next = () => { if (n--) return requestAnimationFrame(next);
+      const end = performance.now(), s = (v) => (v / 1000).toFixed(1).padStart(5) + ' s  ', el = document.createElement('pre');
+      el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:10px 12px;background:rgba(10,16,34,.88);color:#fff;font:12px/1.5 ui-monospace,monospace;border-radius:8px;white-space:pre-wrap;max-width:88vw';
+      el.textContent = 'New version\n' + t.map(([a, x], i) => s((t[i + 1]?.[0] ?? end) - a) + x).join('\n') + '\n' + s(end) + 'in all';
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); el.remove(); });
+      document.body.append(el); };
+    requestAnimationFrame(next);
+  }, 20);
+}
+</script>
+<script type="module" src="./src/main.js?v=85523fe981"></script>
+</body>
+</html>

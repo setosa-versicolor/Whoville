@@ -182,6 +182,10 @@
   body.ski #topbar #tbNight { display: grid; }
   #btnPilfer { right: calc(112px + var(--sr)); bottom: calc(40px + var(--sb)); width: 72px; height: 72px; background: rgba(98, 216, 78, 0.75); display: none; }
 </style>
+<script>
+// ?fast: the faster-loading version on trial, in fast/ (the same game; the rest of the address goes along).
+if (new URLSearchParams(location.search).has('fast')) location.replace('fast/' + location.search + location.hash);
+</script>
 <script type="importmap">
 {
   "imports": {
@@ -469,6 +473,24 @@
   const ce = console.error;
   console.error = (...a) => { ce.apply(console, a); const m = a.map(String).join(' '); if (/WebGPU|pipeline|Device Lost|WebGL/i.test(m) && !/VALIDATE_STATUS/.test(m)) window.__report(m); };
 })();
+</script>
+<script>
+// ?timing: how long loading took, step by step, on this device, the first few frames included (tap to close).
+if (new URLSearchParams(location.search).has('timing')) {
+  const t = [[0, 'Downloading the game']], load = window.__load;
+  window.__load = (text, frac) => { if (t.at(-1)[1] !== text) t.push([performance.now(), text]); return load(text, frac); };
+  const wait = setInterval(() => {
+    if (!window.__hooville) return;
+    clearInterval(wait); t.push([performance.now(), 'First frames']);
+    let n = 5; const next = () => { if (n--) return requestAnimationFrame(next);
+      const end = performance.now(), s = (v) => (v / 1000).toFixed(1).padStart(5) + ' s  ', el = document.createElement('pre');
+      el.style.cssText = 'position:fixed;left:8px;top:8px;z-index:99;margin:0;padding:10px 12px;background:rgba(10,16,34,.88);color:#fff;font:12px/1.5 ui-monospace,monospace;border-radius:8px;white-space:pre-wrap;max-width:88vw';
+      el.textContent = 'Current version\n' + t.map(([a, x], i) => s((t[i + 1]?.[0] ?? end) - a) + x).join('\n') + '\n' + s(end) + 'in all';
+      el.addEventListener('pointerdown', (e) => { e.stopPropagation(); el.remove(); });
+      document.body.append(el); };
+    requestAnimationFrame(next);
+  }, 20);
+}
 </script>
 <script type="module" src="./src/main.js?v=095d2f8237"></script>
 </body>
