@@ -219,6 +219,12 @@ two in, and **G** summons one on demand.
   (`?dayoff=0` keeps them in).
   See `docs/performance-review.md`.
 
+- **Cooler phones:** on a phone the sun's (or moon's) shadow map is redrawn 30 times a second
+  rather than every frame (`?shadowrate=0`), from shorter triangle lists that leave out detail too
+  small for it to show (`src/shadowlod.js`, `?shadowlod=0`). Everywhere, a lamp's shading is
+  skipped where none of its light reaches (`?lightskip=0`). **Cool mode**, a switch in the menu
+  that is remembered (`?cool=1`), runs at 30 frames a second: about half the work.
+
 - **WebGPU renderer (the default):** the game runs on three.js's WebGPU renderer (`src/gpu.js`),
   falling back to WebGL 2 by itself where WebGPU isn't available; `?gpu=0` gives the older
   WebGL renderer. It has its own node-based post-processing (ambient occlusion, bloom, tone

@@ -71,6 +71,9 @@ sun.shadow.mapSize.set(lite ? 1024 : 2048, lite ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 900 });
 sun.shadow.bias = -0.0008;
 scene.add(hemi, sun, sun.target);
+const sunLazy = lite && params.get('shadowrate') !== '0', sunShadowPos = new THREE.Vector3(1e9, 0, 0);
+let sunShadowAt = -1e9, sunShadowMode = null;
+if (sunLazy) { sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true; }
 let player, houses;
 const MODES = {
   day: { sky: '#bcdcf5', fog: 0.00045, hemi: ['#d8ecff', '#f2ecff', 1.4], sun: ['#fff1dc', 2.4], dir: [0.45, 0.8, 0.35], exposure: 1.05 },
@@ -579,10 +582,10 @@ function adaptResolution() {
   if (dprPinned || document.hidden || raw <= 0 || raw > 0.5) return;   // (a hidden tab, or a one-off hitch)
   if ((res.hold -= raw) > 0) return;                                   // settling: just loaded, or just changed
   res.ft += (raw - res.ft) * Math.min(1, raw / 0.75);                  // frame time, smoothed over ~¾ s
-  res.slow = res.ft > 1 / 40 ? res.slow + raw : 0;
-  res.fast = res.ft < 1 / 52 ? res.fast + raw : 0;
+  res.slow = res.ft > (coolMode ? 1 / 22 : 1 / 40) ? res.slow + raw : 0;
+  res.fast = res.ft < (coolMode ? 1 / 27 : 1 / 52) ? res.fast + raw : 0;
   const set = (v) => {
-    res.dpr = Math.round(v * 100) / 100; res.slow = res.fast = 0; res.hold = 2.5; res.ft = 1 / 60;
+    res.dpr = Math.round(v * 100) / 100; res.slow = res.fast = 0; res.hold = 2.5; res.ft = coolMode ? 1 / 30 : 1 / 60;
     renderer.setPixelRatio(res.dpr); resize();
   };
   // A step down that didn't make frames quicker (the slowness wasn't from drawing pixels: too much
@@ -604,6 +607,14 @@ function adaptResolution() {
 
 // ---------- loop ----------
 const timer = new THREE.Clock();
+// Cool mode (a switch in the menu, remembered): see frame().
+let coolMode = false, coolAt = 0;
+function setCool(on, keep = true) {
+  coolMode = on; res.ft = on ? 1 / 30 : 1 / 60; res.slow = res.fast = 0; res.hold = Math.max(res.hold, 2.5); res.check = null;
+  $('coolBtn').setAttribute('aria-pressed', on); $('coolState').textContent = on ? 'On' : 'Off';
+  if (keep) try { localStorage.setItem('hooville.cool', on ? '1' : '0'); } catch { /* private mode */ }
+}
+{ let on = params.get('cool') === '1'; if (!params.has('cool')) try { on = localStorage.getItem('hooville.cool') === '1'; } catch { /* private mode */ } setCool(on, false); }
 let t = 0;
 function frame() {
   // (Behind the loading screen while shaders are built: nothing drawn, the clock held.)
@@ -611,6 +622,12 @@ function frame() {
   // Behind a menu (dimmed and blurred, the game paused) half the frames are enough: the GPU and
   // the phone get a rest. (The resolution isn't judged meanwhile: these gaps aren't slowness.)
   if (menuUp) { res.hold = Math.max(res.hold, 1); if ((menuSkip = !menuSkip)) { requestAnimationFrame(frame); return; } }
+  // Cool mode: 30 frames a second, about half the work, so a phone stays cooler.
+  if (coolMode && !busy) {
+    const now = performance.now();
+    if (now - coolAt < 1000 / 30 - 5) { requestAnimationFrame(frame); return; }
+    coolAt = now;
+  }
   // One bad frame shouldn't stop the game: report it on screen and keep going.
   try { frameBody(); } catch (e) { window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | ')); }
   requestAnimationFrame(frame);
@@ -727,6 +744,13 @@ function frameBody() {
   sun.position.set(p.x + d[0] * 400, p.y + d[1] * 400, p.z + d[2] * 400);
   sun.target.position.copy(p);
   moon.visible = stars.visible = mode === 'night';
+  // On a phone its shadow map is redrawn about 30 times a second, not every frame: it's half of all
+  // the triangles, and a shadow hardly moves in between. (When Chuck's going so fast that his would
+  // trail by more than a dot of the map, as on skis, it's every frame. ?shadowrate=0: always.)
+  if (sunLazy) {
+    const now = performance.now();
+    if (now - sunShadowAt > 31 || sunShadowMode !== mode || sunShadowPos.distanceToSquared(p) > 0.07) { sun.shadow.needsUpdate = true; sunShadowAt = now; sunShadowMode = mode; sunShadowPos.copy(p); }
+  }
 
   near = nearestHouse();
   // His mood, for the rig's acting: sneaking up on an unrobbed house at night (eyeing its door),
@@ -1047,6 +1071,7 @@ function tapScroll(el, fn) {
   el.addEventListener('pointerleave', () => { down = null; });
   el.addEventListener('pointerup', (e) => { if (down?.id !== e.pointerId) return; down = null; e.preventDefault(); e.stopPropagation(); fn(); });
 }
+tapScroll($('coolBtn'), () => setCool(!coolMode));   // (the menu scrolls on a phone held sideways)
 tap($('pickFree'), startFree);
 tap($('pickSki'), startSki);
 tap($('pickGame'), openLevels);
@@ -1073,14 +1098,19 @@ tap($('pickStory'), () => { show(null); paused = true; story.start(openMenu); })
 // the JavaScript copies as we go (gpumem.js), instead of all at once on the first frame.
 houses.releaseBuild?.();   // (the house build pieces: drawn from the merged meshes now)
 const memSave = GPU && !params.has('keepgeo');
+if (GPU && lite && params.get('shadowlod') !== '0') {
+  const t0 = performance.now(), s = (await import('./shadowlod.js')).lightenShadows(scene, sun);
+  console.log(`shadow triangles: ${Math.round(s.before / 1000)}k -> ${Math.round(s.after / 1000)}k in ${s.meshes} meshes (${Math.round(performance.now() - t0)} ms)`);
+}
 let freedMB = 0;
 if (dayOff) collectNightLights();   // (all of them exist by now)
+const drawAll = () => { sun.shadow.needsUpdate = true; post.render(0); };   // (its shadows too, though a phone's aren't redrawn every frame)
 if (memSave) {
-  try { freedMB = Math.round(await warmUp(scene, renderer, () => { if (dayOff) { showNightLights(false); post.render(0); showNightLights(true); } post.render(0); }, (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
+  try { freedMB = Math.round(await warmUp(scene, renderer, () => { if (dayOff) { showNightLights(false); drawAll(); showNightLights(true); } drawAll(); }, (k) => loadStep('Lighting the lamps…', 0.96 + 0.04 * k)) / 1048576); console.log('warm-up freed', freedMB, 'MB'); }
   catch (e) { window.__report?.('Warm-up error: ' + (e?.message ?? e)); }
 }
 // (Without the slice-by-slice warm-up, at least prepare what's in view for both light sets.)
-if (dayOff && !(memSave && renderer.backend?.isWebGPUBackend)) { showNightLights(false); post.render(0); showNightLights(true); post.render(0); }
+if (dayOff && !(memSave && renderer.backend?.isWebGPUBackend)) { showNightLights(false); drawAll(); showNightLights(true); drawAll(); }
 await loadStep('Almost ready…', 1);
 // Loaded: fade the loading screen, then the intro (first visit) or the menu.
 // (?play=free or ?level=N skips straight in, for testing and links.)
@@ -1089,7 +1119,7 @@ window.__flightState = () => {
   const i = renderer.info, P = player.pos;
   return { mode: playMode, level: game?.level?.id ?? null, night: mode === 'night', paused, lite, gpu: renderer.backendName ?? (GPU ? 'webgpu?' : 'webgl'),
     pos: [Math.round(P.x), Math.round(P.y), Math.round(P.z)], indoors: !!player.indoors, load: player.load, folk: folk.agents.filter((a) => a.active).length,
-    canvas: `${canvas.width}x${canvas.height}`, dpr: res.dpr,
+    canvas: `${canvas.width}x${canvas.height}`, dpr: res.dpr, cool: coolMode,
     mem: { geo: i.memory?.geometries, tex: i.memory?.textures, calls: i.render?.calls, tris: i.render?.triangles, freedMB } };
 };
 window.__flight?.phase('playing');

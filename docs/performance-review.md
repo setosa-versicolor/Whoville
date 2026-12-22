@@ -73,6 +73,14 @@ render targets). Now about 0.73 GB (item 10).
    down didn't make frames quicker (the processor, not the pixels, was the bottleneck), it is
    undone at once and not tried again for a minute, so the picture isn't blurred for nothing.
    `?dpr=1.5` (any number) pins the ratio instead.
+10. **Cooler phones.** Measured on Main Street at night with phone settings: 7.3M triangles a
+   frame, 3.7M of them in the sun/moon shadow map. That map now draws 2.8M (`src/shadowlod.js`:
+   corners within 7 cm count as one, against 27 cm per dot), 30 times a second instead of every
+   frame, so about 63 % fewer shadow triangles at 60 fps and 32 % fewer in all. Off or
+   out-of-reach lamps are skipped per pixel (the picture is identical), and the canvas no longer
+   has its own 4× samples (the scene pass has them). Cool mode, in the menu, caps it at 30 fps.
+   The software renderer used for testing shows no clear change in frame time from the first
+   four: the gain has to be judged on a phone.
 
 10. **GPU memory: 1.29 GB → 0.73 GB.** Measured by logging every buffer and texture the
    renderer allocates:

@@ -44,6 +44,12 @@ export function freeUploaded(scene, renderer) {
     for (const b of todo) { freed += b.array.byteLength; b.array = new b.array.constructor(0); }
     u.freed = true;
   });
+  // The shorter triangle lists the shadow map draws with (shadowlod.js).
+  scene.traverse((o) => {
+    const ix = o.geometry?.userData?.shadowIndex;
+    if (!ix || !ix.array.byteLength || !backend.get(ix).buffer) return;
+    freed += ix.array.byteLength; ix.array = new ix.array.constructor(0);
+  });
   return freed;
 }
 

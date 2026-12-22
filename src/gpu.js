@@ -3,15 +3,34 @@
 // to WebGL 2 by itself. Custom shaders are being ported one by one: until a part is ported it's
 // drawn with plain materials (or hidden, for effects that can't run without their shader).
 import * as THREE from 'three/webgpu';
-import { pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition, texture as tslTexture, int, convertToTexture } from 'three/tsl';
+import { If, pass, mrt, output, normalView, vec3, vec4, float, uniform, uv, Fn, mix, smoothstep, length, dot, renderOutput, hash, screenUV, time, reference, uniformArray, Loop, step, normalize, atan, max, min, exp, getViewPosition, cameraProjectionMatrixInverse, cameraWorldMatrix, cameraPosition, texture as tslTexture, int, convertToTexture } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { SURF, interleaveAttributes } from './buildmat.js';
 
+// three.js works through every light for every pixel, even one that's switched off or too far away
+// to reach it. Here a lamp's whole shading is skipped wherever none of its light arrives: the sum
+// is the same, since those would have added exactly zero. (?lightskip=0 to compare.)
+class NearLightsNode extends THREE.LightsNode {
+  static get type() { return 'NearLightsNode'; }
+  setupDirectLight(builder, lightNode, data) {
+    const l = lightNode.light;
+    if (!(l?.isPointLight || l?.isSpotLight)) { super.setupDirectLight(builder, lightNode, data); return; }
+    const lightColor = vec3(data.lightColor).toVar();
+    If(max(lightColor.r, max(lightColor.g, lightColor.b)).greaterThan(0), () => { super.setupDirectLight(builder, lightNode, { ...data, lightColor }); });
+  }
+}
+class NearLighting extends THREE.Lighting {
+  createNode(lights = []) { return new NearLightsNode().setLights(lights); }
+}
+
 export async function makeGpuRenderer(canvas, { lite }) {
-  const renderer = new THREE.WebGPURenderer({ canvas, antialias: true });
+  // (The town is drawn with 4 samples a pixel, in makeGpuPost. The canvas itself only ever gets the
+  // finished picture, one full-screen triangle: there, more samples and a depth buffer are wasted.)
+  const renderer = new THREE.WebGPURenderer({ canvas, antialias: false, depth: false, alpha: false });
+  if (new URLSearchParams(location.search).get('lightskip') !== '0') renderer.lighting = new NearLighting();
   await renderer.init();
   renderer.isGPU = true;
   renderer.backendName = renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL 2 (fallback)';
@@ -23,7 +42,7 @@ export function makeGpuPost(renderer, scene, camera, { lite = false } = {}) {
   const Pipeline = THREE.RenderPipeline ?? THREE.PostProcessing;
   const pipe = new Pipeline(renderer);
   pipe.outputColorTransform = false;   // tone mapping is done in the graph, before the grade
-  const scenePass = pass(scene, camera);
+  const scenePass = pass(scene, camera, { samples: 4 });
   const color = scenePass.getTextureNode('output');
   let lit = color;
   let aoPass = null;
