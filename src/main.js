@@ -635,8 +635,53 @@ function frame() {
     coolAt = now;
   }
   // One bad frame shouldn't stop the game: report it on screen and keep going.
-  try { frameBody(); } catch (e) { window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | ')); }
+  try { frameBody(); gpuFails = 0; } catch (e) {
+    // (Several in a row from the GPU itself: it's gone, and every frame after will fail too.)
+    if (/command ?encoder|unable to (make|finish)|device.*(lost|invalid)|(lost|invalid).*device/i.test(e?.message ?? e)) { if (++gpuFails >= 4) { gpuDied(e.message); return; } }
+    window.__report?.('Frame error: ' + (e?.message ?? e) + ' @ ' + (e?.stack ?? '').split('\n').slice(1, 3).join(' | '));
+  }
   requestAnimationFrame(frame);
+}
+// iOS sometimes shuts down a page's graphics (short of memory, or too hot) while the page itself
+// lives on: nothing can be drawn again until it's loaded afresh. So note where he is and what
+// he's taken, reload behind the loading screen, and pick up from there (see resume, at the end).
+// If it dies again within two minutes, ask first rather than going round in circles.
+const RESUME = 'hooville.resume';
+let gpuFails = 0, gpuGone = false;
+function gpuDied(why) {
+  if (gpuGone) return;
+  gpuGone = true;
+  let last = null; try { last = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null'); } catch { /* none */ }
+  const again = last && Date.now() - last.at < 120000;
+  window.__flight?.dead(why);
+  const P = player.pos, homes = L.houses.map((h, i) => (h.stolen ? i : -1)).filter((i) => i >= 0);
+  const s = { at: Date.now(), used: false, play: playMode, level: playMode === 'game' ? game.level?.id : null, night: mode === 'night', pos: [P.x, P.y, (player.heading * 180) / Math.PI], clock, dawn,
+    homes, load: heist.origins.map((h) => L.houses.indexOf(h)).filter((i) => i >= 0), safe: heist.safe + heist.flying.length + heist.sacks.length };   // (sacks lying about count as delivered)
+  try { sessionStorage.setItem(RESUME, JSON.stringify(s)); } catch { /* private mode: from the menu, then */ }
+  document.getElementById('errbox')?.remove();
+  const el = $('loading'); el.classList.remove('off', 'gone'); el.classList.add('busy');
+  $('loadStep').textContent = again ? 'Your phone’s graphics stopped again. Tap to carry on (closing other tabs may help).' : 'Your phone’s graphics stopped. Picking up where you left off…';
+  if (again) el.addEventListener('pointerdown', () => location.reload(), { once: true });
+  else setTimeout(() => location.reload(), 1200);
+}
+{ const lost = renderer.onDeviceLost; if (lost) renderer.onDeviceLost = (i) => { if (i?.reason !== 'destroyed') { console.warn('GPU lost', i?.message); gpuDied(i?.message || i?.reason || 'device lost'); } }; }
+// Back after that: the same mode, place, time of night and haul. True if there was something to resume.
+function resume() {
+  let s = null; try { s = JSON.parse(sessionStorage.getItem(RESUME) ?? 'null'); } catch { /* none */ }
+  if (!s || s.used || Date.now() - s.at > 300000 || !s.play) return false;
+  try { sessionStorage.setItem(RESUME, JSON.stringify({ at: s.at, used: true })); } catch { /* private mode */ }
+  if (s.play === 'game') { startLevel(s.level); return true; }
+  if (s.play === 'ski') { startSki(); return true; }
+  startFree();
+  for (const i of s.homes) { const h = L.houses[i]; if (h && !h.stolen) { h.stolen = true; stolen++; houses.markStolen(i); } }
+  for (const i of s.load) { heist.origins.push(L.houses[i]); player.addSack(); }
+  heist.safe = s.safe; heist.sled.count = s.safe; heist.sled.heap.count = Math.min(240, s.safe); heist.sled.heap.instanceMatrix.needsUpdate = true;
+  $('count').textContent = `${stolen} / ${L.houses.length}`;
+  clock = s.clock; dawn = s.dawn;
+  player.spawn(...s.pos);
+  if (!s.night) changeMode('day');
+  toast('Your phone’s graphics stopped, so the game restarted. You’re back where you were.');
+  return true;
 }
 function frameBody() {
   adaptResolution();
@@ -1150,10 +1195,11 @@ canvas.addEventListener('webglcontextlost', () => window.__flight?.note('WebGL c
 window.__flightMenu = () => { const n = window.__crashes?.count() ?? 0; $('crashBtn').style.display = n ? '' : 'none'; $('crashBtn').textContent = `Crash reports (${n})`; };
 window.__flightMenu();
 $('crashBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); window.__crashes?.show(); });
-if (window.__crashes?.fresh) setTimeout(() => toast('Hooville closed unexpectedly last time. A crash report was saved (Menu → Crash reports).'), 1500);   // (the first frames still take a moment to draw)
+if (window.__crashes?.fresh && !window.__crashes.fresh.dead) setTimeout(() => toast('Hooville closed unexpectedly last time. A crash report was saved (Menu → Crash reports).'), 1500);   // (the first frames still take a moment to draw)
 $('loading').classList.add('gone'); setTimeout(() => { if (!busy) $('loading').classList.add('off'); }, 700);   // (kept, hidden, for changeMode)
 let seenIntro = false; try { seenIntro = !!(localStorage.getItem('hooville.intro') ?? localStorage.getItem('whoville.intro')); } catch { /* private mode */ }
 if (fly.enabled) { startFree(); player.updateCamera(0.016); fly.enter(fly.start); }   // (?fly=x,y,z,heading,pitch,fov, or just ?fly: from where Chuck's camera is)
+else if (resume()) { /* back where he was when the graphics stopped */ }
 else if (params.get('play') === 'free') startFree();
 else if (params.has('level')) startLevel(+params.get('level'));
 else if (!seenIntro || params.has('story')) story.start(() => (seenIntro ? openMenu() : openIntro()));

@@ -95,6 +95,7 @@ function markSteps(data, W, nx, ny) {
 const CLIFF = 1.0, LEDGE = 0.6, BANK = 2.2;
 function endAtWalls(data, W, nx, ny) {
   const upper = new Uint8Array(nx * ny), foot = new Uint8Array(nx * ny), tall = new Uint8Array(nx * ny);
+  const kind = new Uint8Array(nx * ny * 2);   // each triangle: 0 ground, 1 wall, 2 level in a cell with a wall in it
   // How much the ground falls within 2 m: the lowest and highest along each row, then down the columns.
   const lows = new Float32Array(nx * ny), highs = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -111,7 +112,8 @@ function endAtWalls(data, W, nx, ny) {
     const tri = [0, 1].map((far) => { const c = [[i + far, j + far], [i + 1, j], [i, j + 1]], z = c.map(([a, b]) => data[(b * W + a) * 4]), lo = Math.min(...z); return { c, z, lo, range: Math.max(...z) - lo }; });
     const n = j * nx + i;
     if (Math.max(tri[0].range, tri[1].range) <= CLIFF || !(tall[n] || tall[n + 1] || tall[n + nx] || tall[n + nx + 1])) continue;
-    for (const { c, z, lo, range } of tri) {
+    for (const [f, { c, z, lo, range }] of tri.entries()) {
+      kind[n * 2 + f] = range > LEDGE ? 1 : 2;
       if (range <= LEDGE) continue;
       c.forEach(([a, b], k) => { (z[k] - lo > 0.3 ? upper : foot)[b * nx + a] = 1; });
     }
@@ -120,6 +122,38 @@ function endAtWalls(data, W, nx, ny) {
     const n = j * nx + i, k = (j * W + i) * 4;
     if (upper[n]) data[k + 1] = foot[n] ? -0.3 : Math.min(data[k + 1], 0.07);
     data[k + 3] = tall[n] ? -2 : -1;   // (this map's walls are dealt with here, not by steepness: see mapSampler and colorNode)
+  }
+  clearShelves(kind, data, W, nx, ny);
+}
+// A wall that crosses the grid at a slant leaves the odd level triangle partway up it, on its own or
+// a few together, and the snow on each stood out as a white tooth on the bare rock. Too small to
+// hold snow: there it sinks out of sight, unless a corner also belongs to proper ground.
+const SHELF = 6;   // (triangles: 3 m²)
+function clearShelves(kind, data, W, nx, ny) {
+  const tri = (i, j, f) => (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1 ? -1 : (j * nx + i) * 2 + f);
+  const beside = (t) => { const n = t >> 1, i = n % nx, j = (n / nx) | 0; return t & 1 ? [t - 1, tri(i + 1, j, 0), tri(i, j + 1, 0)] : [t + 1, tri(i - 1, j, 1), tri(i, j - 1, 1)]; };
+  const seen = new Uint8Array(kind.length), shelf = [];
+  for (let t = 0; t < kind.length; t++) {
+    if (kind[t] !== 2 || seen[t]) continue;
+    // (As far as it takes to tell: a shelf is walled in all round within a few triangles.)
+    const group = [t], own = new Set(group); let open = false;
+    for (let k = 0; k < group.length && !open; k++) for (const v of beside(group[k])) {
+      if (v < 0 || kind[v] === 1 || own.has(v)) continue;
+      if (kind[v] === 0 || group.length >= SHELF) { open = true; break; }
+      own.add(v); group.push(v);
+    }
+    for (const v of group) seen[v] = 1;   // (part of something bigger: the rest of it finds that out for itself)
+    if (!open) shelf.push(...group);
+  }
+  const mine = new Set(shelf);
+  for (const t of shelf) {
+    const n = t >> 1, i = n % nx, j = (n / nx) | 0, f = t & 1;
+    for (const [a, b] of [[i + f, j + f], [i + 1, j], [i, j + 1]]) {
+      // The six triangles that meet at this corner.
+      const round = [tri(a, b, 0), tri(a - 1, b, 0), tri(a - 1, b, 1), tri(a, b - 1, 0), tri(a, b - 1, 1), tri(a - 1, b - 1, 1)];
+      const ground = round.some((v) => v >= 0 && kind[v] !== 1 && !mine.has(v)), k = (b * W + a) * 4;
+      data[k + 1] = Math.min(data[k + 1], ground ? 0.03 : -0.3);
+    }
   }
 }
 
