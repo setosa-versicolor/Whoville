@@ -756,16 +756,29 @@ export function buildLayout(town) {
   L.grid = { ...G, H, slope, type, cut, base };
   L.cutAt = (x, y) => sample(cut, x, y) ?? 0;
   // Heights use the same two triangles per cell as the rendered hill mesh (split along the
-  // diagonal from (i+1, j) to (i, j+1)), so what you stand on is exactly what you see; on a
+  // diagonal from (i+1, j) to (i, j+1), or the other one where G.flip says so: see alignWalls), so what you stand on is exactly what you see; on a
   // wall that drops many metres inside one cell, bilinear blending would disagree by metres.
+  let flip = null;
   const sampleTri = (x, y) => {
     const fx = (x - G.x0) / G.s, fy = (y - G.y0) / G.s;
     if (!(fx >= 0 && fy >= 0 && fx < G.nx - 1 && fy < G.ny - 1)) return null;
     const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, k = j * G.nx + i;
     const h00 = H[k], h10 = H[k + 1], h01 = H[k + G.nx], h11 = H[k + G.nx + 1];
+    if (flip?.[k]) return u >= v ? h00 + (h10 - h00) * u + (h11 - h10) * v : h00 + (h01 - h00) * v + (h11 - h01) * u;
     return u + v <= 1 ? h00 + (h10 - h00) * u + (h01 - h00) * v : h11 + (h01 - h11) * (1 - u) + (h10 - h11) * (1 - v);
   };
   L.terrainHeight = (x, y) => sampleTri(x, y) ?? L.landHeight(x, y);
+  // A wall running along a cell's diagonal is a clean edge; one running across it came out as a saw,
+  // a tooth to every cell, at its top and its foot. So steep cells are split along whichever diagonal
+  // is nearer level: the way the wall runs. (Done last, once the town is laid out: the houses and
+  // stairs were placed by the heights as they were, and are best left where they are.)
+  L.alignWalls = () => {
+    flip = L.grid.flip = new Uint8Array(G.nx * G.ny);
+    for (let j = 0; j < G.ny - 1; j++) for (let i = 0; i < G.nx - 1; i++) {
+      const k = j * G.nx + i, a = H[k], b = H[k + 1], c = H[k + G.nx], e = H[k + G.nx + 1];
+      if (Math.max(a, b, c, e) - Math.min(a, b, c, e) > 0.8 && Math.abs(a - e) < Math.abs(b - c) - 0.05) flip[k] = 1;
+    }
+  };
   L.slopeAt = (x, y) => sample(slope, x, y) ?? 0;
   L.cellType = cellType;
   L.streets = streets; L.plazas = plazas;
@@ -932,6 +945,7 @@ export function buildLayout(town) {
   placeLots(L);
   const cl = landmarks.cindy_lou?.pos;
   if (cl) L.cindyLou = L.houses.reduce((a, b) => (Math.hypot(a.x - cl[0], a.y - cl[1]) < Math.hypot(b.x - cl[0], b.y - cl[1]) ? a : b));
+  L.alignWalls();
   return L;
 }
 

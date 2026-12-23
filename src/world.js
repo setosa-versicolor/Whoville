@@ -157,7 +157,11 @@ export function buildWorld(L, { lite = false } = {}) {
     // and a vertical stone face between them, where the step really is. Natural slopes stay smooth.
     const idx = new Uint32Array(n * n * 6);
     let q = 0;
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; idx.set([k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1], q); q += 6; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      // (Split the way the layout splits it.)
+      const k = j * (n + 1) + i, G = L.grid, f = G.flip?.[Math.round((-HB + j - G.y0) / G.s) * G.nx + Math.round((-HB + i - G.x0) / G.s)];
+      idx.set(f ? [k, k + 1, k + n + 2, k, k + n + 2, k + n + 1] : [k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1], q); q += 6;
+    }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aWall', new THREE.BufferAttribute(wall, 1));
     g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();

@@ -182,6 +182,9 @@ What loading spends its time on, and what was done (all of it leaves the picture
   until the weld near the end. Pieces are now merged and welded as they're made and let go
   (`welder` in `weld.js`), and the hill and streets welded once built. The peak is about 0.8 GB,
   and the triangles are the same, corner for corner.
+- **When the graphics die mid-game.** iOS can shut down a page's GPU while the page lives on: every
+  frame then fails ("Unable to make command encoder"). `gpuDied` in `main.js` saves a crash report
+  ("graphics stopped"), reloads, and goes back to the same place, time of night and haul.
 
 `?timing` shows how long each step took on the device it's opened on.
 

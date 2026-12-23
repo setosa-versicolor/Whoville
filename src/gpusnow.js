@@ -93,9 +93,8 @@ function markSteps(data, W, nx, ny) {
 // over; and on ground steep all over, a wall above and below, there's none.
 // A drop of less than BANK in all is no wall but a bank, and the snow lies over it unbroken.
 const CLIFF = 1.0, LEDGE = 0.6, BANK = 2.2;
-function endAtWalls(data, W, nx, ny) {
+function endAtWalls(data, W, nx, ny, flip) {
   const upper = new Uint8Array(nx * ny), foot = new Uint8Array(nx * ny), tall = new Uint8Array(nx * ny);
-  const kind = new Uint8Array(nx * ny * 2);   // each triangle: 0 ground, 1 wall, 2 level in a cell with a wall in it
   // How much the ground falls within 2 m: the lowest and highest along each row, then down the columns.
   const lows = new Float32Array(nx * ny), highs = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -109,11 +108,10 @@ function endAtWalls(data, W, nx, ny) {
     if (hi - lo > BANK) tall[j * nx + i] = 1;
   }
   for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
-    const tri = [0, 1].map((far) => { const c = [[i + far, j + far], [i + 1, j], [i, j + 1]], z = c.map(([a, b]) => data[(b * W + a) * 4]), lo = Math.min(...z); return { c, z, lo, range: Math.max(...z) - lo }; });
-    const n = j * nx + i;
+    const n = j * nx + i, fl = flip?.[n];
+    const tri = [0, 1].map((far) => { const c = fl ? [far ? [i, j + 1] : [i + 1, j], [i, j], [i + 1, j + 1]] : [[i + far, j + far], [i + 1, j], [i, j + 1]], z = c.map(([a, b]) => data[(b * W + a) * 4]), lo = Math.min(...z); return { c, z, lo, range: Math.max(...z) - lo }; });
     if (Math.max(tri[0].range, tri[1].range) <= CLIFF || !(tall[n] || tall[n + 1] || tall[n + nx] || tall[n + nx + 1])) continue;
-    for (const [f, { c, z, lo, range }] of tri.entries()) {
-      kind[n * 2 + f] = range > LEDGE ? 1 : 2;
+    for (const { c, z, lo, range } of tri) {
       if (range <= LEDGE) continue;
       c.forEach(([a, b], k) => { (z[k] - lo > 0.3 ? upper : foot)[b * nx + a] = 1; });
     }
@@ -121,39 +119,9 @@ function endAtWalls(data, W, nx, ny) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const n = j * nx + i, k = (j * W + i) * 4;
     if (upper[n]) data[k + 1] = foot[n] ? -0.3 : Math.min(data[k + 1], 0.07);
-    data[k + 3] = tall[n] ? -2 : -1;   // (this map's walls are dealt with here, not by steepness: see mapSampler and colorNode)
-  }
-  clearShelves(kind, data, W, nx, ny);
-}
-// A wall that crosses the grid at a slant leaves the odd level triangle partway up it, on its own or
-// a few together, and the snow on each stood out as a white tooth on the bare rock. Too small to
-// hold snow: there it sinks out of sight, unless a corner also belongs to proper ground.
-const SHELF = 6;   // (triangles: 3 m²)
-function clearShelves(kind, data, W, nx, ny) {
-  const tri = (i, j, f) => (i < 0 || j < 0 || i >= nx - 1 || j >= ny - 1 ? -1 : (j * nx + i) * 2 + f);
-  const beside = (t) => { const n = t >> 1, i = n % nx, j = (n / nx) | 0; return t & 1 ? [t - 1, tri(i + 1, j, 0), tri(i, j + 1, 0)] : [t + 1, tri(i - 1, j, 1), tri(i, j - 1, 1)]; };
-  const seen = new Uint8Array(kind.length), shelf = [];
-  for (let t = 0; t < kind.length; t++) {
-    if (kind[t] !== 2 || seen[t]) continue;
-    // (As far as it takes to tell: a shelf is walled in all round within a few triangles.)
-    const group = [t], own = new Set(group); let open = false;
-    for (let k = 0; k < group.length && !open; k++) for (const v of beside(group[k])) {
-      if (v < 0 || kind[v] === 1 || own.has(v)) continue;
-      if (kind[v] === 0 || group.length >= SHELF) { open = true; break; }
-      own.add(v); group.push(v);
-    }
-    for (const v of group) seen[v] = 1;   // (part of something bigger: the rest of it finds that out for itself)
-    if (!open) shelf.push(...group);
-  }
-  const mine = new Set(shelf);
-  for (const t of shelf) {
-    const n = t >> 1, i = n % nx, j = (n / nx) | 0, f = t & 1;
-    for (const [a, b] of [[i + f, j + f], [i + 1, j], [i, j + 1]]) {
-      // The six triangles that meet at this corner.
-      const round = [tri(a, b, 0), tri(a - 1, b, 0), tri(a - 1, b, 1), tri(a, b - 1, 0), tri(a, b - 1, 1), tri(a - 1, b - 1, 1)];
-      const ground = round.some((v) => v >= 0 && kind[v] !== 1 && !mine.has(v)), k = (b * W + a) * 4;
-      data[k + 1] = Math.min(data[k + 1], ground ? 0.03 : -0.3);
-    }
+    // (This map's walls are dealt with here, not by steepness: see mapSampler and colorNode. -4 more: the
+    // cell is split along its other diagonal, see alignWalls in layout.js.)
+    data[k + 3] = (tall[n] ? -2 : -1) - (flip?.[n] ? 4 : 0);
   }
 }
 
@@ -204,7 +172,7 @@ export function bakeSnowMap(L) {
   }
   markSteps(data, W, G.nx, G.ny);
   smoothStreets(data, W, G.nx, G.ny);
-  endAtWalls(data, W, G.nx, G.ny);
+  endAtWalls(data, W, G.nx, G.ny, G.flip);
   const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
   tex.minFilter = tex.magFilter = THREE.NearestFilter;
   tex.needsUpdate = true;
@@ -232,15 +200,18 @@ function mapSampler({ tex, fine: F, coarse: C, ski: K }, walls = false) {
     // In a cell with a wall in it (the fine map's), the triangle this is in: as it is, or if it's the
     // wall, just inside it, but never below the snow at its foot. (It meets the snow above and below
     // without a jump, so its edges don't depend on where the mesh's vertices fall.)
-    const near = u.add(v).lessThan(1), o = select(near, a, e), wb = select(near, u, v.oneMinus()), wc = select(near, v, u.oneMinus());
-    const flat = o.xy.mul(float(1).sub(wb).sub(wc)).add(b.xy.mul(wb)).add(c.xy.mul(wc));
-    const lo = min(o.x, min(b.x, c.x)), w = vec3(step(o.x, lo.add(0.3)), step(b.x, lo.add(0.3)), step(c.x, lo.add(0.3)));
-    const range = (p, q, r) => max(p, max(q, r)).sub(min(p, min(q, r)));
-    const split = inF.and(max(range(a.x, b.x, c.x), range(e.x, b.x, c.x)).greaterThan(CLIFF)).and(min(min(a.w, b.w), min(c.w, e.w)).lessThan(-1.5));
-    const dFoot = dot(w, vec3(o.y, b.y, c.y)).div(dot(w, vec3(1))), wt = vec3(float(1).sub(wb).sub(wc), wb, wc);
-    const inside = flat.x.add(dot(wt, mix(vec3(o.y, b.y, c.y), vec3(-0.5), w)));
+    // (p, q: the ends of the diagonal it's split along; o: the third corner of the triangle this is in, o2: of the other.)
+    const flip = a.w.lessThan(-3.5), near = select(flip, v.lessThan(u), u.add(v).lessThan(1)), tallAt = (t) => select(t.w.lessThan(-3.5), t.w.add(4), t.w);
+    const p = select(flip, a, b), q = select(flip, e, c), o1 = select(flip, b, a), o3 = select(flip, c, e), o = select(near, o1, o3), o2 = select(near, o3, o1);
+    const wb = select(flip, select(near, u, v).oneMinus(), select(near, u, v.oneMinus())), wc = select(flip, select(near, v, u), select(near, v, u.oneMinus()));
+    const flat = o.xy.mul(float(1).sub(wb).sub(wc)).add(p.xy.mul(wb)).add(q.xy.mul(wc));
+    const lo = min(o.x, min(p.x, q.x)), w = vec3(step(o.x, lo.add(0.3)), step(p.x, lo.add(0.3)), step(q.x, lo.add(0.3)));
+    const range = (r, s, t) => max(r, max(s, t)).sub(min(r, min(s, t)));
+    const split = inF.and(max(range(o.x, p.x, q.x), range(o2.x, p.x, q.x)).greaterThan(CLIFF)).and(min(min(tallAt(a), tallAt(b)), min(tallAt(c), tallAt(e))).lessThan(-1.5));
+    const dFoot = dot(w, vec3(o.y, p.y, q.y)).div(dot(w, vec3(1))), wt = vec3(float(1).sub(wb).sub(wc), wb, wc);
+    const inside = flat.x.add(dot(wt, mix(vec3(o.y, p.y, q.y), vec3(-0.5), w)));
     // (For the pixels, just the snow at the foot, and w = -2: see colorNode.)
-    const foot = vec2(walls === 'pixel' ? lo : max(lo, inside.sub(dFoot)), dFoot), wall = split.and(range(o.x, b.x, c.x).greaterThan(LEDGE));
+    const foot = vec2(walls === 'pixel' ? lo : max(lo, inside.sub(dFoot)), dFoot), wall = split.and(range(o.x, p.x, q.x).greaterThan(LEDGE));
     return vec4(select(split, select(wall, foot, flat), m.xy), m.z, select(inF, select(wall, float(-2), float(-1)), m.w));
   };
 }
