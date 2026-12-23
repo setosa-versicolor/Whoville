@@ -119,6 +119,24 @@ function endAtWalls(data, W, nx, ny, flip) {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const n = j * nx + i, k = (j * W + i) * 4;
     if (upper[n]) data[k + 1] = foot[n] ? -0.3 : Math.min(data[k + 1], 0.07);
+  }
+  // A deep bank at the foot buries the lowest of the wall: there the snow runs on level into it.
+  // (Sunk like the rest of the wall, those corners left a trench along the bank, with shards standing in it.)
+  for (let pass = 0; pass < 2; pass++) {
+    const bury = [];
+    for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) {
+      const n = j * nx + i; if (!upper[n]) continue;
+      const z = data[(j * W + i) * 4]; let sum = 0, m = 0;
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+        const k = ((j + b) * W + i + a) * 4;
+        if (!upper[n + b * nx + a] && data[k] < z) { sum += data[k] + data[k + 1]; m++; }
+      }
+      if (m && sum / m > z) bury.push(n, Math.max(0.1, sum / m - z));   // (0.1: deeper than any along a wall's top, which is how mapSampler knows it)
+    }
+    for (let q = 0; q < bury.length; q += 2) { const n = bury[q]; upper[n] = 0; data[(((n / nx) | 0) * W + (n % nx)) * 4 + 1] = bury[q + 1]; }
+  }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const n = j * nx + i, k = (j * W + i) * 4;
     // (This map's walls are dealt with here, not by steepness: see mapSampler and colorNode. -4 more: the
     // cell is split along its other diagonal, see alignWalls in layout.js.)
     data[k + 3] = (tall[n] ? -2 : -1) - (flip?.[n] ? 4 : 0);
@@ -205,10 +223,12 @@ function mapSampler({ tex, fine: F, coarse: C, ski: K }, walls = false) {
     const p = select(flip, a, b), q = select(flip, e, c), o1 = select(flip, b, a), o3 = select(flip, c, e), o = select(near, o1, o3), o2 = select(near, o3, o1);
     const wb = select(flip, select(near, u, v).oneMinus(), select(near, u, v.oneMinus())), wc = select(flip, select(near, v, u), select(near, v, u.oneMinus()));
     const flat = o.xy.mul(float(1).sub(wb).sub(wc)).add(p.xy.mul(wb)).add(q.xy.mul(wc));
-    const lo = min(o.x, min(p.x, q.x)), w = vec3(step(o.x, lo.add(0.3)), step(p.x, lo.add(0.3)), step(q.x, lo.add(0.3)));
+    const lo = min(o.x, min(p.x, q.x)), w = vec3(...[o, p, q].map((t) => max(step(t.x, lo.add(0.3)), step(0.09, t.y))));   // (w: the corners at the foot, or buried by the bank there)
     const range = (r, s, t) => max(r, max(s, t)).sub(min(r, min(s, t)));
     const split = inF.and(max(range(o.x, p.x, q.x), range(o2.x, p.x, q.x)).greaterThan(CLIFF)).and(min(min(tallAt(a), tallAt(b)), min(tallAt(c), tallAt(e))).lessThan(-1.5));
-    const dFoot = dot(w, vec3(o.y, p.y, q.y)).div(dot(w, vec3(1))), wt = vec3(float(1).sub(wb).sub(wc), wb, wc);
+    // (How deep the snow is at the foot: its surface there, blended between the foot's corners only, so
+    // it's the same on both sides of an edge that two triangles share.)
+    const wt = vec3(float(1).sub(wb).sub(wc), wb, wc), wf = w.mul(max(wt, 1e-3)), dFoot = dot(wf, vec3(o.x.add(o.y), p.x.add(p.y), q.x.add(q.y))).div(dot(wf, vec3(1))).sub(lo);
     const inside = flat.x.add(dot(wt, mix(vec3(o.y, p.y, q.y), vec3(-0.5), w)));
     // (For the pixels, just the snow at the foot, and w = -2: see colorNode.)
     const foot = vec2(walls === 'pixel' ? lo : max(lo, inside.sub(dFoot)), dFoot), wall = split.and(range(o.x, p.x, q.x).greaterThan(LEDGE));
