@@ -11,9 +11,9 @@
 //                key light that casts shadows, a cool rim from behind, ambient occlusion in
 //                every crease, and film-like tone mapping.
 import * as THREE from 'three/webgpu';
-import { texture, uv, attribute, vec2, vec3, vec4, float, mix, dot, smoothstep, clamp, fract, floor, sin, step, reference, positionLocal, normalMap, pass, mrt, output, normalView } from 'three/tsl';
+import { texture, uv, attribute, vec2, vec3, vec4, float, mix, dot, smoothstep, clamp, normalMap, pass, mrt, output, normalView } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
-import { furNodeMaterial, prepFurMesh } from './gpumats.js';
+import { cakeWithSnow, furNodeMaterial, prepFurMesh } from './gpumats.js';
 
 // ---------- hair cards ----------
 // A card's texture: u across it, v from root (0) to tip (1). alpha: G = coverage, R = each hair's
@@ -111,14 +111,9 @@ export function olive(c) {
 }
 // His bare skin (palms, soles, face) in the same olive.
 export function realSkinMaterial(m) { m.colorNode = olive(m.colorNode); return m; }
-// Snow caked on skin as he gets covered (the game's patches: cells of white that come in one by
-// one as coverU.value goes from 0 to 1).
+// Snow caked on skin as he gets covered (coverU.value goes from 0 to 1).
 export function withSnowCover(m, coverU) {
-  if (!coverU) return m;
-  const pk = fract(sin(dot(floor(positionLocal.mul(14)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
-  const cover = reference('value', 'float', coverU);
-  m.colorNode = mix(m.colorNode, vec3(0.96, 0.98, 1.0), step(pk.add(0.002), cover.mul(0.9)).mul(0.9));
-  return m;
+  return coverU ? cakeWithSnow(m, coverU) : m;
 }
 
 // ---------- the studio ----------

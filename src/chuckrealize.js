@@ -10,7 +10,7 @@ import { prepRealFur, realFurMaterial, realSkinMaterial } from './chuckreal.js';
 import { sculptHead } from './chuckhead.js';
 import { sculptHandsFeet } from './chuckhands.js';
 import { knitScarf } from './chuckscarf.js';
-import { skinSnowNodeMaterial } from './gpumats.js';
+import { clodNodeMaterial, skinSnowNodeMaterial } from './gpumats.js';
 
 // His coat's density for this look (the rig is built with it: new CharacterRig({ fur: REAL_FUR })).
 export const REAL_FUR = 1.8;
@@ -26,10 +26,11 @@ export function realizeChuck(rig, { furScale = REAL_FUR, lamps = null, head = tr
     const knit = knitScarf(rig), wind = rig.updateWind.bind(rig);
     rig.updateWind = (...a) => { wind(...a); knit.update(); };   // (thick tails follow the cloth)
   }
-  const conv = new Map();
+  const conv = new Map(), clod = clodNodeMaterial(rig.clodMats[0]);
   rig.root.traverse((o) => {
     const m = o.material; if (!m || m.isNodeMaterial) return;
-    if (m.userData?.fur) {
+    if (rig.clodMats.includes(m)) o.material = clod;
+    else if (m.userData?.fur) {
       const color = o.userData.furColor, key = color ? m.uuid + color.join() : m;
       prepRealFur(o, { len: color ? 1.3 : 1.55 });
       if (!conv.has(key)) conv.set(key, realFurMaterial(m, { color, lamps }));

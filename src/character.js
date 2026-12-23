@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshSurfaceSampler } from 'three/addons/math/MeshSurfaceSampler.js';
 import { canvasTexture } from './util3d.js';
 import { sackGeometry, SACK_MAT } from './heist.js';
+import { SNOW_PATCH_GLSL, clodGeometry } from './snowcoat.js';
 import { Spring, Gait, PointTracker, solveLeg, ANKLE_H } from './locomotion.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 
@@ -153,7 +154,7 @@ function furMaterial(uniforms) {
   m.userData.fur = uniforms;   // the WebGPU path rebuilds this as nodes (gpumats.js)
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
-    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind, uInertia; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + sh.vertexShader.replace(
+    sh.vertexShader = 'attribute float aT;\nuniform vec3 uWind, uInertia; uniform float uTime, uGust, uSnow, uCover;\nvarying float vSnowy;\n' + SNOW_PATCH_GLSL + sh.vertexShader.replace(
       '#include <project_vertex>', /* glsl */ `
   vec4 lp = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
@@ -183,8 +184,8 @@ function furMaterial(uniforms) {
   vSnowy = uSnow * smoothstep(-0.2, 0.7, upness) * smoothstep(0.35, 0.9, aT);
   // A coat of snow after a fall: whole strands go white in patches that thin out as it fades.
   #ifdef USE_INSTANCING
-    vec3 pc = instanceMatrix[3].xyz * 4.0;
-    float patchK = fract(sin(dot(floor(pc), vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 0.6 + fract(sin(dot(floor(pc * 2.3), vec3(39.3, 11.1, 73.7))) * 43758.5453) * 0.4;
+    vec3 pc = instanceMatrix[3].xyz;
+    float patchK = snowPatch(pc) * 0.85 + fract(sin(dot(pc, vec3(129.898, 782.33, 377.19))) * 43758.5453) * 0.15;
   #else
     float patchK = 0.5;
   #endif
@@ -531,7 +532,7 @@ export class CharacterRig {
       // Clumps of snow that build up on the foot in powder (scaled by footSnow).
       const clumps = new THREE.Group(); ankle.add(clumps);
       for (const [cx, cy, cz, cr] of [[0.05, 0.02, 0.2, 0.06], [-0.06, 0.03, 0.08, 0.055], [0.02, 0.05, -0.02, 0.05], [-0.03, 0.0, 0.3, 0.045]]) {
-        const cl = new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9 }));
+        const cl = new THREE.Mesh(clodGeometry(cr, [1, 0.85, 1], cx * 90 + cz * 40, 8), new THREE.MeshStandardMaterial({ color: '#f4f8ff', roughness: 0.9 }));
         cl.position.set(cx, cy, cz); clumps.add(cl);
       }
       clumps.scale.setScalar(0.001);
@@ -548,17 +549,19 @@ export class CharacterRig {
       m.onBeforeCompile = (sh) => {
         sh.uniforms.uCover = this.coverU;
         sh.vertexShader = 'varying vec3 vLocalP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLocalP = position;');
-        sh.fragmentShader = 'uniform float uCover;\nvarying vec3 vLocalP;\n' + sh.fragmentShader.replace('#include <color_fragment>',
-          '#include <color_fragment>\n  float pk = fract(sin(dot(floor(vLocalP * 14.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), step(pk + 0.002, uCover * 0.9) * 0.9);');   // (+ 0.002: a cell hashing to exactly 0, at each part\'s origin, was always white)
+        sh.fragmentShader = 'uniform float uCover;\nvarying vec3 vLocalP;\n' + SNOW_PATCH_GLSL + sh.fragmentShader.replace('#include <color_fragment>',
+          '#include <color_fragment>\n  float rag = sin(vLocalP.x * 71.0 + 2.1 * sin(vLocalP.y * 53.0 + vLocalP.z * 37.0)) * sin(vLocalP.y * 67.0 + 1.9 * sin(vLocalP.z * 59.0 + vLocalP.x * 41.0)) + 0.5 * sin(vLocalP.z * 143.0 + 2.3 * sin(vLocalP.x * 171.0 + vLocalP.y * 157.0));\n'
+          + '  float caked = smoothstep(0.0, 0.1, uCover * 1.15 - snowPatch(vLocalP) * 0.85 + rag * 0.09) * smoothstep(0.0, 0.05, uCover);\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.98, 1.0), caked * 0.95);');   // (a ragged edge; none at all with no cover)
       };
-      m.customProgramCacheKey = () => 'chuck-skin-snow';
+      m.customProgramCacheKey = () => 'chuck-skin-snow2';
       m.userData.skinSnow = this.coverU;
     }
     // Clumps of snow stuck on him, each dropping off at its own point as the coat fades.
     const clumpMat = new THREE.MeshStandardMaterial({ color: '#f6f9ff', roughness: 0.9 });
+    this.clodMats = [clumpMat, ...this.legs.flatMap((l) => l.clumps.children.map((c) => c.material))];
     this.clumps = [];
     const stick = (parent, x, y, z, r, th) => {
-      const g = new THREE.SphereGeometry(r, 8, 6); g.scale(1.3, 0.75, 1.1);
+      const g = clodGeometry(r, [1.3, 0.8, 1.12], x * 31 + y * 17 + z * 7);
       const m = new THREE.Mesh(g, clumpMat); m.position.set(x, y, z); m.rotation.set(Math.random(), Math.random() * 6, Math.random());
       m.visible = false; parent.add(m); this.clumps.push({ mesh: m, th });
     };

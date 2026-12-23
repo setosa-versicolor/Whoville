@@ -7,7 +7,8 @@ import {
   mix, smoothstep, floor, fract, sin, dot, abs, min, max, clamp, exp, step, length, normalize, mx_noise_float, bumpMap, materialColor,
 } from 'three/tsl';
 import { SNOW_UNIFORMS } from './snow/look.js';
-import { uv as uvT, normalMap as normalMapT } from 'three/tsl';
+import { uv as uvT, normalMap as normalMapT, positionView, normalView, normalWorldGeometry, faceDirection, sign } from 'three/tsl';
+import { snowPatch } from './snowcoat.js';
 
 // ---------- shared helpers ----------
 export const hash2 = Fn(([p]) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453)));
@@ -337,8 +338,7 @@ export function prepFurMesh(mesh) {
   for (let i = 0; i < n; i++) {
     mesh.getMatrixAt(i, m4);
     const l = Math.hypot(e[4], e[5], e[6]); len[i] = l; up[i] = e[5] / (l || 1);
-    const px = e[12] * 4, py = e[13] * 4, pz = e[14] * 4;
-    patch[i] = h(Math.floor(px), Math.floor(py), Math.floor(pz)) * 0.6 + h(Math.floor(px * 2.3), Math.floor(py * 2.3), Math.floor(pz * 2.3)) * 0.4;
+    patch[i] = snowPatch(e[12], e[13], e[14]) * 0.85 + h(e[12] * 10, e[13] * 10, e[14] * 10) * 0.15;   // (the skin's patches; each strand a little off)
   }
   mesh.geometry.setAttribute('aLen', new THREE.InstancedBufferAttribute(len, 1));
   mesh.geometry.setAttribute('aUp', new THREE.InstancedBufferAttribute(up, 1));
@@ -411,11 +411,51 @@ export function furNodeMaterial(src, { lamps = null } = {}) {
   m.emissiveNode = strandGlow.mul(mix(vertexColor().rgb, vec3(1), 0.3)).mul(uNight).add(vertexColor().rgb.mul(uNight).mul(0.035));
   return m;
 }
+// Snow caked on his skin as he gets covered (coverU.value from 0 to 1): it lies in the blots of
+// snowPatch, more on what faces up, thick with a ragged, crumbling edge, and hides the shine of
+// what's under it. Costs next to nothing while there's none on him: the noise is skipped.
+const snowPatchT = (p) => {
+  const a = sin(p.x.mul(29).add(sin(p.y.mul(19).add(p.z.mul(13))).mul(1.9))), b = sin(p.y.mul(32).add(2).add(sin(p.z.mul(21).add(p.x.mul(15))).mul(1.7))), c = sin(p.z.mul(30).add(4).add(sin(p.x.mul(20).add(p.y.mul(12))).mul(1.8)));
+  return smoothstep(0.08, 0.92, a.add(b).add(c).div(6).add(0.5));
+};
+export function cakeWithSnow(m, coverU) {
+  const cover = reference('value', 'float', coverU), p = positionGeometry;
+  const patch = varying(snowPatchT(p));   // (big and smooth: once per corner is enough)
+  // x: how much snow (0 to 1), y: its height in metres, z: its grain
+  const snow = Fn(() => {
+    const o = vec3(0).toVar();
+    If(cover.greaterThan(0.001), () => {
+      const lumps = mx_noise_float(p.mul(34)), grain = mx_noise_float(p.mul(150));
+      const s = cover.mul(1.15).sub(patch.mul(0.85)).add(lumps.mul(0.24)).add(normalWorldGeometry.y.mul(0.1)).toVar();
+      // (the height leaves the grain out: finer than a pixel or two, it lit up as squares)
+      o.assign(vec3(smoothstep(0, 0.09, s.add(grain.mul(0.12))).mul(smoothstep(0, 0.05, cover)), smoothstep(-0.05, 0.4, s).mul(lumps.mul(0.35).add(1)).mul(0.014), grain));
+    });
+    return o;
+  })().toVar();
+  const k = snow.x, bare = float(1).sub(k);
+  m.colorNode = mix(m.colorNode, vec3(0.95, 0.97, 1.0).mul(snow.z.mul(0.05).add(0.98)), k.mul(0.96));
+  m.roughnessNode = mix(m.roughnessNode ?? float(m.roughness), float(0.95), k);
+  for (const n of ['clearcoatNode', 'sheenNode', 'emissiveNode']) if (m[n]) m[n] = m[n].mul(bare);
+  m.normalNode = raised(m.normalNode ?? normalView, snow.y);
+  return m;
+}
+// The surface normal N with a height h (metres) on it, from how h changes across the screen.
+const raised = (N, h) => {
+  const dx = dFdx(positionView), dy = dFdy(positionView), r1 = cross(dy, N), r2 = cross(N, dx), det = dot(dx, r1).mul(faceDirection);
+  return normalize(max(abs(det), 1e-9).mul(N).sub(r1.mul(dFdx(h)).add(r2.mul(dFdy(h))).mul(sign(det))));
+};
+// The clods stuck on him: crumbly all over.
+export function clodNodeMaterial(src) {
+  const m = new THREE.MeshStandardNodeMaterial(), p = positionGeometry;
+  copyBasics(m, src);
+  const crumbs = mx_noise_float(p.mul(42)).mul(0.65).add(mx_noise_float(p.mul(95)).mul(0.35)).toVar();
+  m.colorNode = materialColor.rgb.mul(smoothstep(-0.5, 0.35, crumbs).mul(0.12).add(0.9));   // (hollows a little darker)
+  m.normalNode = raised(normalView, crumbs.mul(0.007));
+  return m;
+}
 export function skinSnowNodeMaterial(src) {
   const m = new THREE.MeshStandardNodeMaterial();
   copyBasics(m, src);
-  const cover = reference('value', 'float', src.userData.skinSnow);
-  const pk = fract(sin(dot(floor(positionGeometry.mul(14)), vec3(12.9898, 78.233, 37.719))).mul(43758.5453));
   // (Chuck's skin has his undercoat: a fur map and its normal map.)
   let base = materialColor.rgb;
   if (src.map) {
@@ -424,6 +464,6 @@ export function skinSnowNodeMaterial(src) {
     base = base.mul(texture(src.map, uvR).rgb);
     if (src.normalMap) m.normalNode = normalMapT(texture(src.normalMap, uvR), vec2(src.normalScale.x, src.normalScale.y));
   }
-  m.colorNode = mix(base, vec3(0.96, 0.98, 1.0), step(pk.add(0.002), cover.mul(0.9)).mul(0.9));   // (+: a cell hashing to exactly 0 was always white)
-  return m;
+  m.colorNode = base;
+  return cakeWithSnow(m, src.userData.skinSnow);
 }
